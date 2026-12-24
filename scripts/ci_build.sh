@@ -55,6 +55,8 @@ APP="$ROOT/build/xcode/Release-iphoneos/PlanetPort.app"
 [[ -d "$APP" ]] || { echo "error: PlanetPort.app not found" >&2; exit 1; }
 [[ -f "$APP/Frameworks/PlanetCore.framework/PlanetCore" ]] \
     || { echo "error: PlanetCore.framework was not embedded" >&2; exit 1; }
+[[ -f "$APP/LICENSE" && -f "$APP/licenses/components.json" ]] \
+    || { echo "error: license texts were not bundled" >&2; exit 1; }
 rm -rf "$ROOT/build/ipa"
 mkdir -p "$ROOT/build/ipa/Payload"
 cp -R "$APP" "$ROOT/build/ipa/Payload/"
