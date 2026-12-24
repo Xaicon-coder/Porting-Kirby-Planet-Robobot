@@ -151,7 +151,7 @@ bool save_backup_now(const std::string &suffix) {
             return false;
         }
     }
-    LOG("[saves] backed up to %s\n", dst.c_str());
+    LOG("[saves] backed up to %s\n", dst.string().c_str());
     return true;
 }
 

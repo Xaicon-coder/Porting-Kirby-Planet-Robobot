@@ -46,7 +46,7 @@ static std::string choose_game(const std::filesystem::path &games_dir, const std
         g.icon = smdh_icon(g.dir + "/exefs/icon.bin");
         games.push_back(std::move(g));
     }
-    if (games.empty()) FATAL("no games in %s\n", games_dir.c_str());
+    if (games.empty()) FATAL("no games in %s\n", games_dir.string().c_str());
     std::sort(games.begin(), games.end(), [](const auto &a, const auto &b) { return a.name < b.name; });
     const std::string last_file = g_save_base + "/last_game.txt";
     std::string want;

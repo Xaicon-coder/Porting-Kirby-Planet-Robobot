@@ -303,6 +303,11 @@ void frontend_init() {
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown");
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");  // dimmed; a swipe from the bottom edge needs two goes
 #endif
+#ifdef _WIN32
+    // Looking for DirectInput controllers held the start up for 30 s on a PC; XInput and SDL's own drivers cover today's.
+    // SDL_JOYSTICK_DIRECTINPUT=1 in the environment brings it back for an old one.
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
 #if HOST_MOBILE
     SDL_AddEventWatch(app_events, nullptr);
