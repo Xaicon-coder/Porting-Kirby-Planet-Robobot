@@ -40,7 +40,7 @@ contenere il gioco già tradotto, e la traduzione va fatta da chi possiede il du
 
 | Sistema | Percorso previsto | Da verificare |
 |---|---|---|
-| Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso ([come funziona](#preparazione-guidata)) | tempi con Robobot su PC diversi |
+| Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso ([come funziona](#preparazione-guidata)) | prova con Robobot su PC più lenti |
 | Android | app senza gioco, più la parte tradotta compilata per ARM64 | grafica Vulkan e prestazioni su un telefono vero; la CI prova l'emulatore con la grafica software |
 | iPhone | app senza gioco, più la parte tradotta come libreria, preparata sul computer e firmata da chi la installa | firma e memoria riservata su un iPhone vero |
 
@@ -71,6 +71,10 @@ La libreria non dipende da nulla, neppure dalla libreria C: il programma le pass
 
 `planetport/pacchetto.py` mette insieme il pacchetto e si ferma se contiene file di un gioco;
 `planetport/prova_preparazione.py` lo prova dal dump al gioco avviato, con il nostro programma al posto di Robobot.
+
+Con Robobot, il 24 dicembre 2026, su un PC con Ryzen 7 7800X3D: circa 97 secondi dal dump al launcher pronto (57 di
+traduzione, 38 di compilazione) e 3,9 GB di memoria al massimo, con 16 compilatori insieme. Rifare solo la libreria dopo
+un aggiornamento ha richiesto 91 secondi. Su PC più lenti non è stato misurato.
 
 ## Prove
 

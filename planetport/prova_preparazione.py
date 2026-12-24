@@ -187,6 +187,7 @@ def main():
     print('Tutto in una volta:')
     b.togli_gioco()
     controlla(b.apri(['aspetta:2', 'trascina:' + dump, 'aspetta:20', 'tasto:F5'], 'gioco.ppm'), 'dal dump al gioco avviato')
+    controlla(b.registro().rstrip().endswith('FATTO'), 'il registro è completo')
     controlla(not os.path.exists(os.path.join(b.gioco, 'lavoro')), 'i file intermedi sono stati tolti')
     with open(dump, 'rb') as f:
         controlla(f.read() == originale, 'il dump non è cambiato')

@@ -140,6 +140,10 @@ void sfondo() {
 void apri_finestra() {
     if (fin) return;
     SDL_SetHint(SDL_HINT_APP_NAME, "PlanetPort");
+#ifdef _WIN32
+    // (come frontend_init: la ricerca dei controller DirectInput può fermare l'avvio per 30 secondi)
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
     fin = SDL_CreateWindow("PlanetPort", 1120, 700, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!fin) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());

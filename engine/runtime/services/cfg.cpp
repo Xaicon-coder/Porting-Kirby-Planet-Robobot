@@ -1,4 +1,8 @@
 // cfg: system configuration blocks (language, region, user name, ...).
+#include <SDL3/SDL.h>
+
+#include <string>
+
 #include "../loader.h"
 #include "../service.h"
 #include "services.h"
@@ -8,7 +12,23 @@ namespace kernel {
 static int cfg_language() {
     // 0 JP, 1 EN, 2 FR, 3 DE, 4 IT, 5 ES, 6 ZH, 7 KO, 8 NL, 9 PT, 10 RU, 11 TW
     if (const char *l = getenv("RECOMP_LANGUAGE")) return atoi(l);
-    return 1;
+    // else this system's language, if a console of the game's region has it; English in scripted runs
+    static const int system_language = [] {
+        if (deterministic()) return 1;
+        int found = 1, n = 0;
+        SDL_Locale **locales = SDL_GetPreferredLocales(&n);
+        if (locales && n > 0) {
+            const std::string l = locales[0]->language;
+            const bool usa = g_game.region == 1, eur = g_game.region == 2;
+            if ((usa || eur) && l == "fr") found = 2;
+            else if ((usa || eur) && l == "es") found = 5;
+            else if (eur && l == "de") found = 3;
+            else if (eur && l == "it") found = 4;
+        }
+        SDL_free(locales);
+        return found;
+    }();
+    return system_language;
 }
 
 static u32 cfg_region() {

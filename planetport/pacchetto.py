@@ -74,7 +74,9 @@ def copia(da, a):
 
 
 def comando(*parole):
-    return subprocess.run(parole, check=True, stdout=subprocess.PIPE, text=True).stdout
+    # (in inglese anche su un PC in un'altra lingua: scrivi_licenze legge i campi di pacman)
+    ambiente = {**os.environ, 'LC_ALL': 'C.UTF-8', 'LANGUAGE': ''}
+    return subprocess.run(parole, check=True, stdout=subprocess.PIPE, encoding='utf-8', env=ambiente).stdout
 
 
 def scarica(url, impronta):
