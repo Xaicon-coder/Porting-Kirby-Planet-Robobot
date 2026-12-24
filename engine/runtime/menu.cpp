@@ -20,6 +20,7 @@
 #include "platform.h"
 #include "profile.h"
 #include "settings.h"
+#include "story.h"
 #include "swkbd.h"
 #include "text.h"
 #include "touch.h"
@@ -163,6 +164,7 @@ void cloud_rows(std::vector<Row> &r) {
                      confirm("Stop syncing on this device and forget the key? The saves in the bucket stay.", [] { cloud_disconnect(); });
                  }});
 }
+bool story_pending() { return story::available() && g_settings.story != story::active(); }
 bool restart_pending() { return g_settings.msaa != msaa_at_launch || g_settings.aniso != aniso_at_launch; }
 
 std::string clock_text(const char *fmt) {
@@ -188,6 +190,17 @@ std::vector<Row> rows(Page p) {
     case MAIN:
         r.push_back({"Resume", "", "", nullptr, [] { toggle(); }});
         r.push_back({"Saves", "", "", nullptr, [] { push(SAVES); }});
+        if (story::available()) {
+            r.push_back({"Story", story::name(s.story),
+                         s.story == story::HARD ? "The same story, much harder, with its own save."
+                                                : "The game as it was made.",
+                         [&s](int d) { s.story = (s.story + d + story::MODES) % story::MODES; }});
+            if (story_pending())
+                r.push_back({"Restart to change story", "", "", nullptr, [] {
+                                 confirm("Restart in the other story? Each keeps its own save; progress since the last "
+                                         "save is lost.", [] { frontend_restart(); });
+                             }});
+        }
         r.push_back({"Clock", clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
         r.push_back({"Graphics", "", "", nullptr, [] { push(GRAPHICS); }});
         r.push_back({"Speed & audio", "", "", nullptr, [] { push(SPEED); }});

@@ -32,6 +32,21 @@ def vicino(a, b, tolleranza=3):
     return all(abs(x - y) <= tolleranza for x, y in zip(a, b))
 
 
+def salvataggi_separati(programma, dati, cartella):
+    """La storia difficile ha una cartella dei salvataggi sua, e l'originale non la crea."""
+    ambiente = {k: v for k, v in os.environ.items() if not k.startswith(('RECOMP_', 'GPU_'))}
+    ambiente.update(SDL_VIDEO_DRIVER='dummy' if sys.platform == 'darwin' else 'offscreen', SDL_AUDIO_DRIVER='dummy',
+                    RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='10', GPU_BACKEND='sw')
+    trovate = {}
+    for storia in ('original', 'hard'):
+        qui = os.path.join(cartella, storia)
+        os.makedirs(qui)
+        subprocess.run([programma, dati], cwd=qui, env=dict(ambiente, RECOMP_STORY=storia), check=True, timeout=240,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        trovate[storia] = any('story-hard' in cartelle for _, cartelle, _ in os.walk(qui))
+    return trovate == {'original': False, 'hard': True}
+
+
 def esegui(programma, dati, cartella, gpu):
     ambiente = {k: v for k, v in os.environ.items() if not k.startswith(('RECOMP_', 'GPU_'))}
     ambiente.update(SDL_VIDEO_DRIVER='dummy' if sys.platform == 'darwin' else 'offscreen', SDL_AUDIO_DRIVER='dummy',
@@ -84,6 +99,8 @@ def main():
             errori.append('immagine %d: due esecuzioni danno immagini diverse' % n)
     if prima[60] == prima[120]:
         errori.append('la piramide non si muove')
+    if not salvataggi_separati(eseguibile, dati, os.path.join(base, 'storie')):
+        errori.append('le due storie non hanno salvataggi separati')
     print('Immagini: %s' % base)
     if errori:
         sys.exit('ERRORE:\n  ' + '\n  '.join(errori))

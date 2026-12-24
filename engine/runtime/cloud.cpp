@@ -22,6 +22,7 @@
 #include "platform.h"
 #include "rt.h"
 #include "s3.h"
+#include "story.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -609,6 +610,7 @@ void cloud_boot() {
     char tid[32];
     snprintf(tid, sizeof tid, "%016llx", (unsigned long long)g_game.program_id);
     g.key = tid;
+    if (story::active() == story::HARD) g.key += "-story-hard";  // (a save of its own in the cloud too)
     g.build = game_build();
     {
         std::lock_guard<std::mutex> l(g_lock);

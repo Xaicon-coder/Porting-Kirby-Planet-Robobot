@@ -1,0 +1,27 @@
+// The story modes (story.h).
+#include "story.h"
+
+#include <cstring>
+
+#include "loader.h"
+#include "settings.h"
+
+namespace story {
+static Mode mode = ORIGINAL;
+
+bool available() { return g_game.program_id == kPlanetRobobot; }
+
+void boot() {
+    mode = available() && g_settings.story == HARD ? HARD : ORIGINAL;
+    if (const char *v = getenv("RECOMP_STORY")) {  // (any game: the tests' own program has a save folder to check too)
+        if (!strcmp(v, "hard")) mode = HARD;
+        else if (!strcmp(v, "original")) mode = ORIGINAL;
+        else FATAL("RECOMP_STORY=%s: original or hard\n", v);
+    }
+    if (mode == HARD) LOG("[story] hard story, with its own save\n");
+}
+
+Mode active() { return mode; }
+const char *name(int m) { return m == HARD ? "Hard" : "Original"; }
+std::string save_folder() { return mode == HARD ? "/story-hard" : ""; }
+}  // namespace story
