@@ -20,7 +20,7 @@ struct Settings {
     bool vsync = true;      // presents wait for the display's refresh
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
     int aniso = 16;         // max anisotropy: 1 (off), 2, 4, 8, 16 (applies at launch)
-    int layout = TARGET_OS_IOS ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)
+    int layout = HOST_MOBILE ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)
     bool fullscreen = false;
     bool split = false;        // separate windows: the top screen in the main one, the bottom screen in a second
     bool fullscreen2 = false;  // the bottom screen's window
