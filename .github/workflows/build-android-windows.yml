@@ -15,6 +15,7 @@ on:
       - scripts/port_licenses.sh
       - scripts/build_android.sh
       - scripts/build_windows.sh
+      - scripts/release.sh
       - scripts/smoke_android.sh
       - scripts/smoke_windows.ps1
       - App/project.yml
@@ -24,12 +25,17 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+    inputs:
+      windows_version:
+        description: "Versione Windows da preparare come bozza, es. 1.0 (vuoto: compila soltanto)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-android-windows-${{ github.ref }}
+  group: build-android-windows-${{ github.ref }}-${{ inputs.windows_version }}
   cancel-in-progress: true
 
 env:
@@ -137,6 +143,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check the version to release
+        if: inputs.windows_version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.windows_version }}
+        run: bash scripts/release.sh check-windows "$VERSION"
+
       - name: Restore compiler cache
         uses: actions/cache/restore@v4
         with:
@@ -149,6 +163,9 @@ jobs:
 
       - name: Build
         shell: cmd
+        env:
+          # The updater's test also asks GitHub for the list of releases.
+          PLANETPORT_TEST_NETWORK: 1
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
           call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
@@ -205,3 +222,27 @@ jobs:
             --target "$GITHUB_SHA" --prerelease \
             --title "PlanetPort per Android e Windows - ultima build di prova" \
             --notes "Build automatica di main, sostituita a ogni modifica. Si compila e si apre, ma il gioco non è ancora stato provato su un telefono o un PC. Istruzioni: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/ANDROID_WINDOWS.md. Nessuna ROM, chiave o firmware inclusi."
+
+  # Started by hand from main with a version. Installed programs update themselves only after the
+  # draft is published from the Releases page.
+  draft-windows:
+    if: inputs.windows_version != ''
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download program
+        uses: actions/download-artifact@v4
+        with:
+          name: PlanetPort-windows
+          path: out
+      - name: Prepare draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.windows_version }}
+        run: |
+          (cd out && zip -qr ../PlanetPort-windows.zip PlanetPort)
+          bash scripts/release.sh draft-windows "$VERSION" PlanetPort-windows.zip

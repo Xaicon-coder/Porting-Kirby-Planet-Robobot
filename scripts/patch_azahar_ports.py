@@ -119,6 +119,100 @@ PATCHES = [
         [
             ('QStringLiteral("Azahar Developers")', 'QStringLiteral("PlanetPort")'),
             ('QStringLiteral("azahar_emu.org")', 'QStringLiteral("planetport.org")'),
+            # PlanetPort menu: graphics profiles, benchmark, updates (ports/qt/planetport).
+            (
+                '#include "citra_qt/qt_image_interface.h"\n',
+                '#include "citra_qt/planetport/controller.h"\n'
+                '#include "citra_qt/qt_image_interface.h"\n',
+            ),
+            (
+                "    physical_devices = GetVulkanPhysicalDevices();\n#endif\n",
+                "    physical_devices = GetVulkanPhysicalDevices();\n#endif\n\n"
+                "    planetport = new PlanetPort::Controller({\n"
+                "        .window = this,\n"
+                "        .settings_actions = {ui->action_Configure, "
+                "ui->action_Configure_Current_Game},\n"
+                "        .vulkan_devices = physical_devices,\n"
+                "        .gl_renderer = gl_renderer,\n"
+                "        .save_settings =\n"
+                "            [this] {\n"
+                "                config->Save();\n"
+                "                UpdateStatusButtons();\n"
+                "            },\n"
+                "        .may_change_speed =\n"
+                "            [this] {\n"
+                "                const auto member = Network::GetRoomMember().lock();\n"
+                "                return movie.GetPlayMode() == Core::Movie::PlayMode::None &&\n"
+                "                       !(member && member->IsConnected());\n"
+                "            },\n"
+                "    });\n"
+                "    connect(this, &GMainWindow::EmulationStarting, planetport,\n"
+                "            &PlanetPort::Controller::OnGameStarted);\n"
+                "    connect(this, &GMainWindow::EmulationStopping, planetport,\n"
+                "            &PlanetPort::Controller::OnGameStopping);\n",
+            ),
+            (
+                "    auto results = system.GetAndResetPerfStats();\n",
+                "    auto results = system.GetAndResetPerfStats();\n"
+                "    planetport->OnPerfStats(results.emulation_speed, results.game_fps,\n"
+                "                            !emu_thread->IsRunning());\n",
+            ),
+            (
+                "    InputCommon::Shutdown();\n    QWidget::closeEvent(event);\n",
+                "    InputCommon::Shutdown();\n"
+                "    planetport->OnClosing();\n"
+                "    QWidget::closeEvent(event);\n",
+            ),
+        ],
+    ),
+    (
+        "src/citra_qt/citra_qt.h",
+        [
+            (
+                "namespace Service::AM {\n",
+                "namespace PlanetPort {\nclass Controller;\n}\n\nnamespace Service::AM {\n",
+            ),
+            (
+                "    bool auto_paused = false;\n",
+                "    PlanetPort::Controller* planetport = nullptr;\n\n"
+                "    bool auto_paused = false;\n",
+            ),
+        ],
+    ),
+    (
+        "src/citra_qt/CMakeLists.txt",
+        [
+            (
+                "    precompiled_headers.h\n",
+                "    planetport/benchmark.cpp\n"
+                "    planetport/benchmark.h\n"
+                "    planetport/controller.cpp\n"
+                "    planetport/controller.h\n"
+                "    planetport/graphics.cpp\n"
+                "    planetport/graphics.h\n"
+                "    planetport/graphics_dialog.cpp\n"
+                "    planetport/graphics_dialog.h\n"
+                "    planetport/updater.cpp\n"
+                "    planetport/updater.h\n"
+                "    precompiled_headers.h\n",
+            ),
+            (
+                "target_link_libraries(citra_qt PRIVATE nihstro-headers Qt6::Multimedia "
+                "Qt6::Concurrent)\n",
+                "target_link_libraries(citra_qt PRIVATE nihstro-headers Qt6::Multimedia "
+                "Qt6::Concurrent)\n"
+                "target_link_libraries(citra_qt PRIVATE Qt6::Network)\n"
+                "add_subdirectory(planetport/tests)\n",
+            ),
+        ],
+    ),
+    (
+        "CMakeLists.txt",
+        [
+            (
+                "find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Concurrent)",
+                "find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Concurrent Network Test)",
+            )
         ],
     ),
     (
@@ -357,6 +451,7 @@ def main() -> None:
             if not (azahar / destination).is_file():
                 fail(f"{destination} not found")
             shutil.copyfile(PORTS / source, azahar / destination)
+    shutil.copytree(PORTS / "qt" / "planetport", qt / "planetport", dirs_exist_ok=True)
     for path in (PORTS / "android").glob("drawable-*/*.png"):
         shutil.copyfile(path, azahar / RES / path.parent.name / path.name)
 
