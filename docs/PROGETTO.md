@@ -22,8 +22,8 @@ preparare e curata su Windows, iPhone e Android.
 - **Partire da 3dsrecomp (scelta).** Copre già traduzione, sistema, grafica e audio, con Windows, Mac, Linux e iPhone
   nello stesso codice. In cambio, il codice derivato resta aperto sotto EUPL-1.2 e gli autori vanno citati.
 - **Scrivere tutto da zero.** Richiederebbe di rifare CPU, kernel, PICA200 e DSP prima di vedere il gioco.
-- **Partire da 3dsrecomp di fearkov con Zakuro.** Il traduttore non indica una licenza nel repository, quindi non è
-  riutilizzabile così com'è.
+- **Partire da [3dsrecomp di fearkov](https://github.com/fearkov/3dsrecomp) con Zakuro.** Anche questa è una buona base,
+  con licenza MIT, ma le sue build sono per Windows, Linux e Mac: l'iPhone sarebbe tutto da fare.
 
 Le parti nuove stanno in `planetport/`; quelle derivate in `engine/`. La cronologia di git mostra ogni modifica.
 
