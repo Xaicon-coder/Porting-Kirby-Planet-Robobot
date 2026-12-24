@@ -51,6 +51,7 @@ static int scale = 2;
 static u32 shot_frame = 0, shot_from = 0;  // RECOMP_SHOT every n frames, from RECOMP_SHOT_FROM
 static u64 frame_count = 0;
 static u64 game_frames = 0;  // new top-screen images (the game's frame rate)
+static u64 shown_frames = 0; // ... and with the ones in between (interpolation)
 static std::atomic<bool> paused;  // the menu is open: no VBlank, no audio frames, no input
 // Screen layouts (F2 or the menu): the logical canvas and where each screen goes on it (w 0: not shown)
 struct ScreenLayout {
@@ -218,7 +219,7 @@ static float bottom_cover = 1, bottom_opaque = 1;  // fractions of samples with 
 static int shown_layout() { return window2 ? 1 : layout; }
 // Metal internal resolution: 0 auto (from the window size), 1-4 fixed; F3 cycles; -1 without Metal
 static int scale_mode = -1;
-constexpr int kMaxAutoScale = 4;
+static int max_auto_scale() { return gpu::max_scale(); }
 
 static void apply_layout() {
     const ScreenLayout &l = layouts[shown_layout()];
@@ -445,7 +446,7 @@ static float present_factor() {
 // auto scale: the smallest internal scale that covers the window's pixels, once the size has settled, lowered
 // while the GPU is saturated (a heavy game at a high scale would otherwise drop its own frames)
 static void update_auto_scale() {
-    static int pending, stable, load_cap = kMaxAutoScale, hot, cool;
+    static int pending, stable, load_cap = 8, hot, cool;
     static u64 frames_before;
     if (scale_mode != 0) return;
     if (frame_count % 60 == 0 && !paused) {
@@ -463,13 +464,14 @@ static void update_auto_scale() {
             hot = 0;
             LOG("frontend: %llu fps with the GPU %.0f%% busy at %dx, automatic resolution lowered to %dx\n",
                 (unsigned long long)fps, b * 100, s, load_cap);
-        } else if (cool >= 20 && load_cap < kMaxAutoScale) {
+        } else if (cool >= 20 && load_cap < max_auto_scale()) {
             load_cap++;
             cool = 0;
         }
     }
     if (frame_count % 60 == 0) frames_before = game_frames;
-    const int want = std::min(load_cap, std::clamp((int)std::ceil(present_factor() - 0.05f), 1, kMaxAutoScale));
+    load_cap = std::min(load_cap, max_auto_scale());
+    const int want = std::min(load_cap, std::clamp((int)std::ceil(present_factor() - 0.05f), 1, max_auto_scale()));
     if (want == gpu::scale()) {
         stable = 0;
         return;
@@ -481,7 +483,7 @@ static void update_auto_scale() {
 
 static void cycle_scale() {
     if (scale_mode < 0) return;
-    scale_mode = (scale_mode + 1) % 5;
+    scale_mode = (scale_mode + 1) % (gpu::max_scale() + 1);
     if (scale_mode) gpu::set_scale(scale_mode);
     LOG("frontend: internal resolution %s\n", scale_mode ? std::to_string(scale_mode).append("x").c_str() : "auto");
 }
@@ -617,6 +619,39 @@ static void update_screen_tex(SDL_Texture *t, const u32 *px, int w, int h, int p
     SDL_UnlockTexture(t);
 }
 
+// Interpolation (120 fps): the main loop presents twice per VBlank, and a new image is shown in two steps: first the one
+// halfway from the last image, then, half the time between two images later, the image itself. Time is counted in half
+// VBlanks: a 60 fps game gives 120 different pictures a second, a scene at 30 fps gives 60.
+static bool doubling;           // the main loop presents twice per VBlank
+static u64 half_ticks;          // presents so far
+static u64 image_tick;          // when the image on screen came
+static u64 image_gap = 2;       // how long the one before stayed
+static bool halfway() { return doubling && half_ticks - image_tick < image_gap / 2; }
+static void pace_new_image() {
+    image_gap = std::clamp<u64>(half_ticks - image_tick, 2, 6);
+    image_tick = half_ticks;
+}
+static float display_rate() {
+    const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+    return m ? m->refresh_rate : 0;
+}
+constexpr float kFastDisplay = 118;  // (119.88 Hz displays too)
+std::string frontend_fps_note() {
+    if (!gpu::can_interpolate()) return "Needs the Vulkan graphics backend: it stays at 60 here.";
+    if (g_settings.speed > 100) return "Off while the game runs faster than normal.";
+    if (const float hz = display_rate(); hz < kFastDisplay)
+        return "This display refreshes " + std::to_string((int)std::lround(hz)) + " times a second: it stays at 60 here.";
+    return "";
+}
+static bool want_doubling() {
+    static const bool force = getenv("RECOMP_FPS120") != nullptr;  // (tests: whatever the display)
+    static float hz;
+    static u64 asked;
+    if (!asked || frame_count - asked >= 60) hz = display_rate(), asked = frame_count + 1;
+    if (g_settings.speed > 100 || !gpu::can_interpolate()) return false;
+    return force || (g_settings.fps > 60 && hz >= kFastDisplay);
+}
+
 // Uploads the screen image: the GPU backend's high-resolution one when it has it, else the guest framebuffer.
 // (the high-resolution image is uploaded only when it is a new one; to a renderer on the GPU's device, as a copy on
 // the GPU when it is shown as the backend made it)
@@ -659,7 +694,13 @@ static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires,
         if (!hires.image || !si.copy_to(hires.image)) update_screen_tex(hires.tex, img, si.w, si.h, pitch);
     });
     static u32 last_fb;
-    if (screen == 0 && (ver ? ver != shown[0] : f.addr_left != last_fb)) game_frames++;  // a new image: the game's fps
+    static u64 last_own;  // (the image's version, whichever of the two is shown)
+    if (screen == 0 && (ver ? ver != shown[0] : f.addr_left != last_fb)) shown_frames++;
+    if (screen == 0 && (ver ? (ver & ~gpu::kMidImage) != last_own : f.addr_left != last_fb)) {  // a new image: the game's fps
+        game_frames++;
+        pace_new_image();
+    }
+    if (screen == 0) last_own = ver & ~gpu::kMidImage;
     if (screen == 0) last_fb = f.addr_left;
     shown[screen] = ver;
     if (ver) return hires.tex;
@@ -1166,8 +1207,9 @@ static bool shot_due(u64 n) {
     return winshot && (std::string(",") + winshot + ",").find("," + std::to_string(n) + ",") != std::string::npos;
 }
 
-static void present() {
-    rdoc_frame(frame_count);  // RECOMP_RDOC_FRAME (rdoc_capture.h)
+// between: the second present of a VBlank (doubling): the same frame of the game, nothing counted
+static void present(bool between = false) {
+    if (!between) rdoc_frame(frame_count);  // RECOMP_RDOC_FRAME (rdoc_capture.h)
     static u32 top[400 * 240], bottom[320 * 240];
     // faster than the 3DS: draw at most every 12 ms (a display shows no more), except the frames being captured
     static auto last_drawn = steady_clock::now();
@@ -1179,10 +1221,14 @@ static void present() {
         return;
     }
     last_drawn = t;
+    half_ticks += between || !doubling ? 1 : 0;
+    if (!between) half_ticks++;
+    gpu::show_halfway(!doubling ? gpu::Halfway::Never : halfway() ? gpu::Halfway::Always : gpu::Halfway::WhenNew);
     SDL_Texture *t_top = upload_screen(renderer, 0, hi_top, tex_top, top);
     SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
                                     : upload_screen(renderer, 1, hi_bottom, tex_bottom, bottom);
     gpu::present_images_done();
+    gpu::show_halfway(gpu::Halfway::Never);
     {
         const double ms = std::chrono::duration<double, std::milli>(steady_clock::now() - t).count();
         ui_times.get += ms;
@@ -1261,6 +1307,7 @@ static void present() {
     menu::draw();
     write_window_shot(renderer, "window");
     present_renderer(renderer);
+    if (between) return;
     frame_count++;
     g_frame = frame_count;
     advance_script_clock();
@@ -1275,6 +1322,14 @@ static void present() {
         const u32 *img;
         int w, h;
         kernel::FramebufferInfo f = kernel::gsp_framebuffer(0);
+        if (doubling && f.valid) {  // (the picture halfway to this one)
+            gpu::show_halfway(gpu::Halfway::Always);
+            if (gpu::get_display_image_for(mem::vaddr_to_paddr(f.addr_left), f.stride, 400, &img, &w, &h)) {
+                snprintf(name, sizeof name, "shot_top_halfway_%06llu.ppm", (unsigned long long)frame_count);
+                write_ppm(name, img, w, h);
+            }
+            gpu::show_halfway(gpu::Halfway::Never);
+        }
         if (f.valid && gpu::get_display_image_for(mem::vaddr_to_paddr(f.addr_left), f.stride, 400, &img, &w, &h)) {
             snprintf(name, sizeof name, "shot_top_hires_%06llu.ppm", (unsigned long long)frame_count);
             write_ppm(name, img, w, h);
@@ -1741,6 +1796,7 @@ void frontend_run() {
     auto next_vblank = steady_clock::now() + frame;
     auto next_time = steady_clock::now();
     u64 max_frames = 0;
+    bool between_done = true;  // this VBlank's second present
     if (const char *s = getenv("RECOMP_FRAMES")) max_frames = strtoull(s, nullptr, 10);
     for (;;) {
         auto now = steady_clock::now();
@@ -1748,6 +1804,16 @@ void frontend_run() {
             det_frame_wait();
         } else {
             if (now < next_vblank) {
+                if (doubling && !between_done) {
+                    const auto half = next_vblank - frame / 2;
+                    if (now < half) {
+                        std::this_thread::sleep_until(half);
+                        continue;
+                    }
+                    between_done = true;
+                    if (!in_background) present(true);
+                    continue;
+                }
                 std::this_thread::sleep_until(next_vblank);
                 continue;
             }
@@ -1951,7 +2017,7 @@ void frontend_run() {
         }
         frame = nanoseconds(16715000ll * 100 / g_settings.speed);
         kernel::set_clock_speed((u32)g_settings.speed);
-        if (const int v = g_settings.speed <= 100 && !det && !getenv("RECOMP_NOVSYNC") && !window_hidden &&
+        if (const int v = g_settings.vsync && g_settings.speed <= 100 && !det && !getenv("RECOMP_NOVSYNC") && !window_hidden &&
                           steady_clock::now() >= vsync_held_until;
             v != vsync) {
             vsync = v;
@@ -1984,7 +2050,14 @@ void frontend_run() {
                 if (typing) SDL_StartTextInput(window);
                 else if (!menu::keyboard_open()) SDL_StopTextInput(window);
             }
+            if (doubling && !between_done) half_ticks++;  // (no time for the last VBlank's second present)
+            if (const bool d = want_doubling(); d != doubling) {
+                doubling = d;
+                gpu::set_interpolation(d);
+            }
             present();
+            between_done = false;
+            if (det && doubling) present(true), between_done = true;
             static const char *peek = getenv("RECOMP_PEEK");
             if (peek) {
                 static u32 last = 0xFFFFFFFF;
@@ -2015,9 +2088,9 @@ void frontend_run() {
             if (det ? frame_count % kFramesPerSecond == 0 : now >= next_time) {
                 update_shared_page_time();
                 next_time = now + seconds(1);
-                static u64 last_game_frames;
-                menu::set_fps((float)(game_frames - last_game_frames));
-                last_game_frames = game_frames;
+                static u64 last_shown_frames;
+                menu::set_fps((float)(shown_frames - last_shown_frames));
+                last_shown_frames = shown_frames;
                 static u64 last_frames, last_lists, last_ns, last_xfers;
                 static int sec;
                 // Watchdog: a game that stops submitting GPU work for 5 s is probably stuck; record why.
@@ -2037,6 +2110,9 @@ void frontend_run() {
                     u64 lists = kernel::gx_stats.cmdlists, ns = kernel::gx_stats.gpu_ns;
                     u64 xf = kernel::gx_stats.transfers;
                     static u64 last_games;
+                    static u64 last_shown;
+                    if (doubling) LOG("[stats] %llu different pictures shown\n", (unsigned long long)(shown_frames - last_shown));
+                    last_shown = shown_frames;
                     LOG("[stats] %llu vblanks/%.0fs, %llu game frames, %llu cmdlists, %llu display transfers, "
                         "command lists %.1f ms/s\n",
                         (unsigned long long)(frame_count - last_frames), span, (unsigned long long)(game_frames - last_games),

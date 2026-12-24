@@ -4,6 +4,8 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <string>
+
 namespace menu {
 void init(SDL_Window *window, SDL_Renderer *renderer);
 bool is_open();
@@ -22,7 +24,8 @@ const char *frontend_layout_name(int layout);
 void frontend_set_fullscreen(bool on);
 bool frontend_typing();  // the game's own keyboard is up and the host keyboard types into it (profile "keyboard")
 void frontend_set_split(bool on);  // separate windows, one per screen
-void frontend_set_scale_mode(int mode);  // 0 auto, 1-4
+void frontend_set_scale_mode(int mode);  // 0 auto, 1-8
+std::string frontend_fps_note();         // what stops the 120 fps setting from working here ("": nothing)
 int frontend_current_scale();            // the internal resolution in use (0 without Metal)
 [[noreturn]] void frontend_restart();
 [[noreturn]] void frontend_choose_game();  // back to the game list (a multi-game app)

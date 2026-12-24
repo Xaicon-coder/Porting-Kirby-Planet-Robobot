@@ -33,6 +33,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -73,6 +74,11 @@ bool has_stencil_export = false, has_local_read = false, has_logic_op = false;
 u32 S = 1;                     // internal resolution scale
 u32 MS = 1;                    // MSAA samples (GPU_MSAA)
 u32 aniso = 1;                 // max anisotropy (GPU_ANISO)
+#ifdef __ANDROID__
+constexpr int kMaxScale = 4;
+#else
+constexpr int kMaxScale = 8;   // (3200x1920 for the top screen)
+#endif
 bool scale_fixed = false;      // GPU_SCALE given
 constexpr u32 kDefaultMSAA = 4, kDefaultAniso = 16;
 std::atomic<u32> want_scale{0};
@@ -476,7 +482,7 @@ VkShaderModule make_module(const std::vector<u32> &spv) {
 }
 
 // compute kernels: storage buffers 0-3, storage images 4-5, push constants p, q (uvec4 each)
-enum Kern { K_ROT, K_ENC, K_DEC, K_DEC_DEPTH, K_ENC_DEPTH, K_TCONV, K_XFER, K_SNAP, K_COUNT };
+enum Kern { K_ROT, K_ENC, K_DEC, K_DEC_DEPTH, K_ENC_DEPTH, K_TCONV, K_XFER, K_SNAP, K_HIST, K_COUNT };
 VkDescriptorSetLayout k_dsl;
 VkPipelineLayout k_layout;
 VkPipeline kpipe[K_COUNT];
@@ -776,12 +782,53 @@ void save_pipeline_cache() {
 struct GRT : TargetState {  // (the bookkeeping in hwshared.h)
     ImgP tex;                // single-sample copy (what everything else reads)
     ImgP ms;                 // with MSAA: the multisampled target, resolved into tex at the end of each pass
+    // frame interpolation (below): the same picture half a frame earlier
+    ImgP mid, mid_ms;
+    bool mid_ms_valid = false;
+    u64 mid_version = 0;     // `version` when mid was last in step with tex
 };
+bool mid_valid(const GRT &r) { return r.mid && r.mid_version == r.version; }
 std::atomic<bool> clear_after_top{false};
 std::atomic<bool> key_black_bottom{false};
 TargetList<GRT> rts;
 GpuOutputs gpu_outs;  // (texture filter: guest memory holding GPU output)
 
+// ---------------------------------------------------------------- frame interpolation (PlanetPort)
+// The game draws at most 60 pictures a second. With interpolation on, every draw is drawn twice: as the game asked,
+// and into a second copy of its targets (GRT::mid) with each vertex halfway between where it was in the last picture
+// and where it is now. The display transfers then make two images, and the frontend shows the halfway one first.
+// Vertices are compared after the vertex programs ran, so models, skinning and cameras all move, whatever the game
+// does to them. A draw is matched with the last picture's by what it draws (HistKey), the k-th with the k-th; one
+// with no match, and triangles that moved too far (a cut, another object), are drawn where they are now.
+// Guest memory only ever gets the game's own pictures.
+std::atomic<bool> want_interp{false};
+bool interp = false;  // (GX thread)
+constexpr u32 kHistVerts = 1u << 19;  // vertices recorded per picture (16 bytes each); draws past them do not move
+struct HistKey {
+    const void *pipe;
+    u64 tex;
+    u32 count, target, state;
+    float vp[4];
+    bool operator<(const HistKey &o) const { return memcmp(this, &o, sizeof *this) < 0; }
+};
+static_assert(sizeof(HistKey) == 48, "compared bytewise: no padding but the last word");
+struct Hist {
+    BufP verts;
+    u32 used = 0;
+    std::map<HistKey, std::vector<u32>> draws;  // where each one's vertices start
+};
+Hist hist[2];  // the picture being drawn, the last one
+u32 st_moved = 0, st_still = 0;
+// the top screen's picture is complete
+void hist_next_frame() {
+    if (!interp) return;
+    std::swap(hist[0], hist[1]);
+    hist[0].used = 0;
+    hist[0].draws.clear();
+}
+void hist_reset() {
+    for (Hist &h : hist) h = Hist{};
+}
 
 
 GRT &get_rt(u32 addr, u32 w, u32 h, u32 fmt, bool depth) {
@@ -1565,9 +1612,11 @@ VkCompareOp cmp_op(u32 f) {
 struct DisplayImage : DisplayImageBase {  // (the bookkeeping in hwshared.h)
     BufP buf;     // the image (RGBA8 rows), host-cached
     u64 tl = 0;   // while the image is still being made: the timeline value that completes it
+    BufP mid;     // (interpolation) the image half a frame earlier
     bool direct = false;  // made by vk_display_transfer: guest memory is final already, only the image is pending
 };
 std::mutex disp_mtx;
+thread_local Halfway show_mid = Halfway::Never;
 DisplayImages<DisplayImage> displays;  // (disp_mtx held)
 
 // ---------------------------------------------------------------- deferred display transfers
@@ -1589,7 +1638,7 @@ std::vector<Buf *> disp_reading;  // under disp_mtx: images the UI reads outside
 bool recyclable(const BufP &b) {
     for (Buf *r : disp_reading)
         if (r == b.get()) return false;
-    return disp_free.size() < 6;
+    return disp_free.size() < (want_interp ? 12 : 6);
 }
 BufP take_buffer(std::vector<BufP> &fl, size_t n) {
     for (size_t i = 0; i < fl.size(); i++)
@@ -1818,6 +1867,21 @@ GRT *dest_surface(u32 addr, u32 w, u32 h, u32 fmt, GRT *src, u32 bytes) {
     return d;
 }
 
+// (interpolation) a copy from src into d: whether d's halfway copy is made from src's too; its other pixels first
+bool mid_follows(GRT &src, GRT &d) {
+    if (!interp || !mid_valid(src)) return false;
+    const bool ok = mid_valid(d);
+    if (!d.mid) {
+        d.mid = make_img(d.w * S, d.h * S, VK_FORMAT_R8G8B8A8_UNORM, 1, kColorUsage);
+        if (MS > 1)
+            d.mid_ms = make_img(d.w * S, d.h * S, VK_FORMAT_R8G8B8A8_UNORM, 1,
+                                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, MS);
+    }
+    if (!ok) copy_image(*d.tex, *d.mid, 0, 0, d.w * S, d.h * S, VK_IMAGE_ASPECT_COLOR_BIT);
+    d.mid_ms_valid = false;
+    return true;
+}
+
 void gpu_wrote(GRT &d, u32 paddr, u32 size) {
     d.gpu_newer = true;
     d.ms_valid = false;
@@ -1831,11 +1895,11 @@ struct Snap {
     ImgP tex;
     u64 id = 0, version = 0;
 };
-std::unordered_map<u64, Snap> snaps;
-const Img *surface_snapshot(u32 addr, u32 w, u32 h, u32 fmt) {
+std::unordered_map<u64, Snap> snaps, mid_snaps;
+const Img *surface_snapshot(u32 addr, u32 w, u32 h, u32 fmt, bool mid = false) {
     GRT *r = find_color(rts, addr, w, fmt);
-    if (!r || r->h < h) return nullptr;
-    Snap &sn = snaps[(u64)addr << 32 ^ (u64)w << 20 ^ (u64)h << 4 ^ fmt];
+    if (!r || r->h < h || (mid && !mid_valid(*r))) return nullptr;
+    Snap &sn = (mid ? mid_snaps : snaps)[(u64)addr << 32 ^ (u64)w << 20 ^ (u64)h << 4 ^ fmt];
     if (!sn.tex || sn.tex->w != w * S || sn.tex->h != h * S) {
         sn.tex = make_img(w * S, h * S, VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
         sn.id = 0;
@@ -1845,7 +1909,7 @@ const Img *surface_snapshot(u32 addr, u32 w, u32 h, u32 fmt) {
     VkCommandBuffer cb = rec();
     barrier(cb);
     const u32 p[4] = {w * S, h * S, fmt == 1 || fmt == 3 ? 1u : 0u, 0};  // RGB8, RGB565: no alpha
-    dispatch(cb, K_SNAP, {ki(4, *r->tex), ki(5, *sn.tex)}, p, nullptr, w * S, h * S);
+    dispatch(cb, K_SNAP, {ki(4, mid ? *r->mid : *r->tex), ki(5, *sn.tex)}, p, nullptr, w * S, h * S);
     sn.id = r->serial;
     sn.version = r->version;
     return sn.tex.get();
@@ -2131,8 +2195,8 @@ bool init_device() {
         VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &v_layout));
     }
     {
-        VkDescriptorSetLayoutBinding b[18];
-        for (u32 i = 0; i < 18; i++) {
+        VkDescriptorSetLayoutBinding b[19];
+        for (u32 i = 0; i < 19; i++) {
             VkDescriptorType t = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             if (i == 0) t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             else if (i <= 2 || i >= 15) t = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -2142,7 +2206,7 @@ bool init_device() {
         }
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         ci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        ci.bindingCount = 18;
+        ci.bindingCount = 19;
         ci.pBindings = b;
         VK_CHECK(vkCreateDescriptorSetLayout(dev, &ci, nullptr, &g_dsl));
         const VkPushConstantRange pr[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(VsDraw)},
@@ -2187,8 +2251,8 @@ bool vk_init() {
     vs_module = make_module(compile_glsl(kVkVertexGLSL, shaderc_vertex_shader, "vertex shader"));
     full_module = make_module(compile_glsl(kVkFullGLSL, shaderc_vertex_shader, "full-screen vertex shader"));
     const char *ksrc[K_COUNT] = {kVkRotGLSL,       kVkEncGLSL,   kVkDecGLSL,  kVkDecDepthGLSL,
-                                 kVkEncDepthGLSL,  kVkTconvGLSL, kVkXferGLSL, kVkSnapGLSL};
-    const char *kname[K_COUNT] = {"k_rot", "k_enc", "k_dec", "k_dec_depth", "k_enc_depth", "k_tconv", "k_xfer", "k_snap"};
+                                 kVkEncDepthGLSL,  kVkTconvGLSL, kVkXferGLSL, kVkSnapGLSL, kVkHistGLSL};
+    const char *kname[K_COUNT] = {"k_rot", "k_enc", "k_dec", "k_dec_depth", "k_enc_depth", "k_tconv", "k_xfer", "k_snap", "k_hist"};
     for (int i = 0; i < K_COUNT; i++)
         if (!(kpipe[i] = make_kernel((std::string(kVkKernelHead) + ksrc[i]).c_str(), kname[i]))) {
             LOG("gpu vulkan: kernel %s failed, using the software renderer\n", kname[i]);
@@ -2197,7 +2261,7 @@ bool vk_init() {
     if (!vs_module || !full_module) return false;
     const char *sc = getenv("GPU_SCALE");
     scale_fixed = sc && atoi(sc) > 0;
-    S = scale_fixed ? (u32)std::clamp(atoi(sc), 1, 4) : 2;
+    S = scale_fixed ? (u32)std::clamp(atoi(sc), 1, kMaxScale) : 2;
     storage_align = std::max<VkDeviceSize>(props.limits.minStorageBufferOffsetAlignment, 4);
     const char *ms = getenv("GPU_MSAA");
     MS = ms ? (u32)std::clamp(atoi(ms), 1, 8) : kDefaultMSAA;
@@ -2275,6 +2339,7 @@ void apply_scale(u32 ns) {
     rts.clear();
     scratch_depth.clear();
     snaps.clear();
+    mid_snaps.clear();
     {
         std::lock_guard<std::mutex> lk(disp_mtx);
         disp_free.clear();
@@ -2285,7 +2350,7 @@ void apply_scale(u32 ns) {
 }
 }  // namespace
 
-void vk_set_scale(int s) { want_scale = (u32)std::clamp(s, 1, 4); }
+void vk_set_scale(int s) { want_scale = (u32)std::clamp(s, 1, kMaxScale); }
 int vk_scale() { return active ? (int)(want_scale.load() ? want_scale.load() : S) : 0; }
 bool vk_scale_is_auto() { return active && !scale_fixed; }
 float vk_busy() { return active ? busy_frac.load() : 0; }
@@ -2368,6 +2433,13 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         gpu_outs.outs.clear();
     }
     flush_no++;
+    if (const bool wi = want_interp.load(); wi != interp) {
+        interp = wi;
+        hist_reset();
+        mid_snaps.clear();
+        for (auto &o : rts) o->mid.reset(), o->mid_ms.reset();
+        LOG("gpu vulkan: frame interpolation %s\n", interp ? "on" : "off");
+    }
     bool uses_depth = false;
     for (const MSeg &seg : mb.segs) uses_depth |= seg.ds->depth_test || seg.ds->depth_write || seg.ds->stencil;
     const bool has_dep = uses_depth && rt.depth_addr && pptr(rt.depth_addr);
@@ -2421,6 +2493,25 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     }
     LoadAction dla;
     if (dep) dla = sync_rt(*dep);
+    if (interp) {  // the halfway copies start from the same picture, when it is not a drawn one or was not followed
+        auto prepare = [&](GRT &r, bool cleared) {
+            const bool ok = mid_valid(r);
+            if (!r.mid) {
+                r.mid = make_img(r.w * S, r.h * S, r.depth ? depth_format : VK_FORMAT_R8G8B8A8_UNORM, 1, r.depth ? kDepthUsage : kColorUsage);
+                if (MS > 1)
+                    r.mid_ms = make_img(r.w * S, r.h * S, r.depth ? depth_format : VK_FORMAT_R8G8B8A8_UNORM, 1,
+                                        r.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                                                : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT,
+                                        MS);
+            }
+            if (ok || cleared) return;
+            copy_image(*r.tex, *r.mid, 0, 0, r.w * S, r.h * S,
+                       r.depth ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
+            r.mid_ms_valid = false;
+        };
+        prepare(col, cla.clear);
+        if (dep) prepare(*dep, dla.clear);
+    }
 
     // vertices (shaded by the CPU) and indices
     auto upload = [&](const void *p, size_t n) {
@@ -2499,11 +2590,30 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         }
     }
 
-    std::unordered_map<u64, const Img *> surf_tex;
+    std::unordered_map<u64, const Img *> surf_tex, surf_mid;
     for (const MSeg &seg : mb.segs)
         for (const TexUnitState &t : seg.ds->tex)
             if (t.surf && !surf_decoded.count(surf_key(t)) && !surf_tex.count(surf_key(t)))
+            {
                 surf_tex[surf_key(t)] = surface_snapshot(t.surf_addr, t.w, t.h, t.surf_fmt);
+                if (interp) surf_mid[surf_key(t)] = surface_snapshot(t.surf_addr, t.w, t.h, t.surf_fmt, true);
+            }
+
+    // this flush's vertices, one per index, as the next picture's draws will look for them
+    u32 hist_base = 0;
+    bool hist_on = interp && hist[0].used + mb.idx.size() <= kHistVerts;
+    if (hist_on) {
+        Hist &h = hist[0];
+        if (!h.verts) h.verts = make_buf((size_t)kHistVerts * 16, Mem::Device);
+        hist_base = h.used;
+        h.used += (u32)mb.idx.size();
+        VkCommandBuffer hcb = rec();
+        barrier(hcb);
+        const u32 n = (u32)mb.idx.size(), p[4] = {n, hist_base, 0, 0};
+        const u32 groups = (n + 255) / 256;  // (groups of 256 vertices, at most kHistVerts / 256 of them)
+        dispatch(hcb, K_HIST, {gbytes ? kb(0, *gbuf_dev, 0, gbytes) : kb(0, *dummy_buf), kb(1, cbuf, cbytes), kb(2, ibuf, ibytes),
+                               kb(3, *h.verts)}, p, nullptr, groups * 16, 16);
+    }
 
     // per segment: pipeline, uniforms, LUTs and textures, all made (and uploaded) before the pass begins
     struct Prep {
@@ -2515,6 +2625,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         bool lut = false, fog = false;
         VkImageView tv[3], fv[5];
         VkSampler sm[3];
+        VkImageView mtv[3];         // (interpolation) the halfway copies' textures
+        bool moves = false;         // ... and whether the last picture had this draw, its vertices from `from`
+        u32 from = 0;
     };
     std::vector<Prep> preps;
     preps.reserve(mb.segs.size());
@@ -2616,6 +2729,29 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                     }
             }
         }
+        for (int k = 0; k < 3; k++) pr.mtv[k] = pr.tv[k];
+        if (interp && ds.need_shade)
+            for (int k = 0; k < 3; k++)
+                if (ds.need_tex[k] && !ds.tex[k].null_tex && ds.tex[k].surf)
+                    if (auto mi = surf_mid.find(surf_key(ds.tex[k])); mi != surf_mid.end() && mi->second) pr.mtv[k] = mi->second->view;
+        if (hist_on) {
+            HistKey hk;
+            memset((void *)&hk, 0, sizeof hk);
+            hk.pipe = pipe;
+            const TexUnitState &t = ds.tex[0];
+            if (ds.need_tex[0]) hk.tex = t.surf ? 1 : (u64)(uintptr_t)t.face[0];
+            hk.count = seg.count;
+            hk.target = rt.w << 16 | rt.h;
+            hk.state = ds.cull | (u32)ds.depth_test << 4 | (u32)ds.depth_write << 5 | (u32)ds.stencil << 6;
+            hk.vp[0] = ds.vp_hw, hk.vp[1] = ds.vp_hh, hk.vp[2] = ds.vp_x, hk.vp[3] = ds.vp_y;
+            std::vector<u32> &now = hist[0].draws[hk];
+            if (auto pi = hist[1].draws.find(hk); hist[1].verts && pi != hist[1].draws.end() && now.size() < pi->second.size()) {
+                pr.moves = true;
+                pr.from = pi->second[now.size()] - seg.first;
+            }
+            now.push_back(hist_base + seg.first);
+            (pr.moves ? st_moved : st_still)++;
+        }
         preps.push_back(pr);
     }
     arena_trim(us, uoff);
@@ -2625,10 +2761,19 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     const bool msaa = MS > 1;
     const bool restore_c = msaa && !cla.clear && !col.ms_valid;
     const bool restore_d = msaa && dep && !dla.clear && !dep->ms_valid;
+    bool wrote_color = false, wrote_depth = false;
+    // (drawn once as the game asked and, with interpolation, once more into the halfway copies)
+    struct PassTarget {
+        const Img *tex, *ms;
+        bool *ms_valid;
+    };
+    auto draw_pass = [&](const PassTarget &ct, const PassTarget &dt, bool mid) {
+    const bool restore_c = msaa && !cla.clear && !*ct.ms_valid;
+    const bool restore_d = msaa && dep && !dla.clear && !*dt.ms_valid;
     VkCommandBuffer cb = rec();
     barrier(cb);
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    ca.imageView = msaa ? col.ms->view : col.tex->view;
+    ca.imageView = msaa ? ct.ms->view : ct.tex->view;
     ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     ca.loadOp = cla.clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : restore_c ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
     ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -2638,19 +2783,19 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     ca.clearValue.color.float32[3] = (cla.color >> 24) / 255.0f;
     if (msaa) {
         ca.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-        ca.resolveImageView = col.tex->view;
+        ca.resolveImageView = ct.tex->view;
         ca.resolveImageLayout = VK_IMAGE_LAYOUT_GENERAL;
     }
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     da.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     if (dep) {
-        da.imageView = msaa ? dep->ms->view : dep->tex->view;
+        da.imageView = msaa ? dt.ms->view : dt.tex->view;
         da.loadOp = dla.clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : restore_d ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         da.clearValue.depthStencil = {dla.depth, dla.stencil};
         if (msaa) {
             da.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-            da.resolveImageView = dep->tex->view;
+            da.resolveImageView = dt.tex->view;
             da.resolveImageLayout = VK_IMAGE_LAYOUT_GENERAL;
         }
     } else {
@@ -2711,7 +2856,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
             vkCmdSetDepthWriteEnable(cb, VK_FALSE);
             vkCmdSetDepthCompareOp(cb, VK_COMPARE_OP_ALWAYS);
             vkCmdSetStencilTestEnable(cb, VK_FALSE);
-            push_images(*col.tex, VK_NULL_HANDLE);
+            push_images(*ct.tex, VK_NULL_HANDLE);
             vkCmdDraw(cb, 3, 1, 0, 0);
         }
         if (restore_d) {
@@ -2725,8 +2870,8 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
             vkCmdSetStencilCompareMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0xff);
             vkCmdSetStencilWriteMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0xff);
             vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
-            VkDescriptorImageInfo ii[2] = {{VK_NULL_HANDLE, dep->tex->vdepth, VK_IMAGE_LAYOUT_GENERAL},
-                                           {VK_NULL_HANDLE, dep->tex->vstencil, VK_IMAGE_LAYOUT_GENERAL}};
+            VkDescriptorImageInfo ii[2] = {{VK_NULL_HANDLE, dt.tex->vdepth, VK_IMAGE_LAYOUT_GENERAL},
+                                           {VK_NULL_HANDLE, dt.tex->vstencil, VK_IMAGE_LAYOUT_GENERAL}};
             VkWriteDescriptorSet w[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
             for (int i = 0; i < 2; i++) {
                 w[i].dstBinding = 3 + i;
@@ -2753,14 +2898,13 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         if (restore_d) da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     }
     begin();
-    col.ms_valid = true;
-    if (dep) dep->ms_valid = true;
+    *ct.ms_valid = true;
+    if (dep) *dt.ms_valid = true;
     // the draws: PICA y up, so the viewport is flipped (Metal's NDC y up maps to the image's first rows)
     {
         const VkViewport v = {0, (float)(rt.h * S), (float)(rt.w * S), -(float)(rt.h * S), 0, 1};
         vkCmdSetViewport(cb, 0, 1, &v);
     }
-    bool wrote_color = false, wrote_depth = false;
     VkPipeline bound = VK_NULL_HANDLE;
     for (const Prep &pr : preps) {
         const DrawState &ds = *pr.seg->ds;
@@ -2788,11 +2932,11 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         const VsDraw vd = {{(float)rt.w, (float)rt.h, ds.depth_scale, ds.depth_offset},
                            {ds.vp_hw, ds.vp_hh, ds.vp_x, ds.vp_y},
                            {ds.clip[0], ds.clip[1], ds.clip[2], ds.clip[3]},
-                           {(u32)ds.clip_enable, 0, 0, 0}};
+                           {(u32)ds.clip_enable, mid && pr.moves ? 1u : 0u, pr.from, 0}};
         vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof vd, &vd);
         // the draw's resources
-        VkWriteDescriptorSet w[18];
-        VkDescriptorBufferInfo bi[6];
+        VkWriteDescriptorSet w[19];
+        VkDescriptorBufferInfo bi[7];
         VkDescriptorImageInfo ii[12];
         u32 nw = 0, nb = 0, nim = 0;
         auto put_buf = [&](u32 binding, VkDescriptorType t, VkBuffer b, VkDeviceSize off, VkDeviceSize range) {
@@ -2818,14 +2962,15 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         else put_buf(1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, dummy_buf->b, 0, VK_WHOLE_SIZE);
         if (pr.fog) put_buf(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, us.buf->b, us.off + pr.fo, 128 * 8);
         else put_buf(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, dummy_buf->b, 0, VK_WHOLE_SIZE);
-        for (int k = 0; k < 3; k++) put_img(3 + k, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pr.tv[k], VK_NULL_HANDLE);
+        for (int k = 0; k < 3; k++) put_img(3 + k, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, mid ? pr.mtv[k] : pr.tv[k], VK_NULL_HANDLE);
         for (int k = 0; k < 3; k++) put_img(6 + k, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, pr.sm[k]);
         for (int f = 0; f < 5; f++) put_img(9 + f, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pr.fv[f], VK_NULL_HANDLE);
-        if (pr.fetch) put_img(14, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, msaa ? col.ms->view : col.tex->view, VK_NULL_HANDLE);
+        if (pr.fetch) put_img(14, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, msaa ? ct.ms->view : ct.tex->view, VK_NULL_HANDLE);
         if (gbytes) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, gbuf_dev->b, 0, gbytes);  // (kernel-shaded vertices)
         else put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, dummy_buf->b, 0, VK_WHOLE_SIZE);
         put_buf(16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cbuf.buf->b, cbuf.off, cbytes);
         put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
+        put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mid && pr.moves ? hist[1].verts->b : dummy_buf->b, 0, VK_WHOLE_SIZE);
         vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, nw, w);
         if (pr.fetch) {  // the destination as earlier draws left it (draws overlapping themselves: not exact)
             VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -2844,9 +2989,19 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         if (ds.depth_write || (ds.stencil && ds.st_mask_w)) wrote_depth = true;
     }
     vkCmdEndRendering(cb);
+    };
+    draw_pass({col.tex.get(), col.ms.get(), &col.ms_valid},
+              dep ? PassTarget{dep->tex.get(), dep->ms.get(), &dep->ms_valid} : PassTarget{}, false);
+    if (interp)
+        draw_pass({col.mid.get(), col.mid_ms.get(), &col.mid_ms_valid},
+                  dep ? PassTarget{dep->mid.get(), dep->mid_ms.get(), &dep->mid_ms_valid} : PassTarget{}, true);
     if (wrote_color) col.gpu_newer = true;
     col.version++;
     if (dep && wrote_depth) dep->gpu_newer = true;
+    if (interp) {
+        col.mid_version = col.version;
+        if (dep) dep->mid_version = dep->version;
+    }
     if (eager_writeback) {
         if (col.gpu_newer) write_back_color(col);
         if (dep && dep->gpu_newer) write_back_depth(*dep);
@@ -2871,6 +3026,8 @@ void vk_poll() {
                 b * 1000 / ((t - last) / 1000), S, MS, (unsigned long long)cbs_made.exchange(0),
                 (unsigned long long)flushes.exchange(0), st_fetch);
             st_fetch = 0;
+            if (interp) LOG("[gpu] interpolation: %u draws moved, %u drawn where they are\n", st_moved, st_still);
+            st_moved = st_still = 0;
             LOG("[gpu] textures: %u decoded in %.2f ms, %u uploaded in %.2f ms; filter %s: %u upscaled + %u updated "
                 "(%u tiles) in %.2f ms, %zu MiB\n",
                 g_tex_decodes, g_tex_decode_ms, st_uploads, st_upload_ms, vk_texture_filter_name(tf_mode), st_upscaled,
@@ -2942,26 +3099,44 @@ void vk_guest_written(u32 paddr, u32 size, bool definite) {
 }
 
 namespace {
+void recycle_display(DisplayImage &d);
 void drop_displays(u32 paddr, u32 size, bool definite) {
     std::lock_guard<std::mutex> lk(disp_mtx);
-    displays.written(paddr, size, definite, "vulkan", [](const DisplayImage &d) { return !d.tl || d.direct; }, [](DisplayImage &d) {
-        if (!d.tl && recyclable(d.buf)) disp_free.push_back(std::move(d.buf));
-    });
+    displays.written(paddr, size, definite, "vulkan", [](const DisplayImage &d) { return !d.tl || d.direct; }, recycle_display);
 }
 
 
 // rows x TW (scaled) of a target as an upright image: TW its first columns (all of them, or fewer for a transfer
 // keeping only those), from row row0 (1x)
-void encode_rot(VkCommandBuffer cb, GRT &src, const Buf &dst, u32 rows, u32 TW, u32 flags, u32 row0) {
+void encode_rot(VkCommandBuffer cb, const Img &src, const Buf &dst, u32 rows, u32 TW, u32 flags, u32 row0) {
     const u32 key = key_black_bottom && rows == 320 * S ? 2 : 0;
     const u32 prm[4] = {TW, rows, (flags & 1) | key, row0 * S};
-    dispatch(cb, K_ROT, {ki(4, *src.tex), kb(0, dst)}, prm, nullptr, rows, TW);
+    dispatch(cb, K_ROT, {ki(4, src), kb(0, dst)}, prm, nullptr, rows, TW);
+}
+
+// (interpolation) the target's halfway copy as a display image (null: none), and the end of a picture
+BufP display_mid(VkCommandBuffer cb, GRT &src, u32 rows, u32 TW, u32 flags, u32 row0) {
+    BufP b;
+    if (interp && mid_valid(src) && !src.clear_next) {
+        {
+            std::lock_guard<std::mutex> lk(disp_mtx);
+            b = take_buffer(disp_free, (size_t)TW * rows * 4);
+        }
+        encode_rot(cb, *src.mid, *b, rows, TW, flags, row0);
+    }
+    if (rows == 400 * S) hist_next_frame();
+    return b;
+}
+
+// a display image's buffers can be used again
+void recycle_display(DisplayImage &d) {
+    if (d.tl) return;
+    for (BufP *b : {&d.buf, &d.mid})
+        if (*b && recyclable(*b)) disp_free.push_back(std::move(*b));
 }
 
 DisplayImage &new_display(u32 out_paddr, u32 out_size, u32 out_dims, u32 flags, u32 w, u32 h) {
-    return displays.add(out_paddr, out_size, out_dims, flags, w, h, S, [](DisplayImage &d) {
-        if (!d.tl && recyclable(d.buf)) disp_free.push_back(std::move(d.buf));
-    });
+    return displays.add(out_paddr, out_size, out_dims, flags, w, h, S, recycle_display);
 }
 
 void clear_now(GRT &r) {
@@ -3000,7 +3175,8 @@ bool vk_defer_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims, u
     }
     barrier(cb);
     encode_guest_color(cb, *src, *op->gbytes);
-    encode_rot(cb, *src, *op->disp, rows, TW, flags, row0);
+    encode_rot(cb, *src->tex, *op->disp, rows, TW, flags, row0);
+    const BufP mid = display_mid(cb, *src, rows, TW, flags, row0);
     barrier(cb);
     const u32 scaling = (flags >> 24) & 3;
     const u32 out_w = (out_dims & 0xffff) >> (scaling ? 1 : 0), out_h = (out_dims >> 16) >> (scaling == 2 ? 1 : 0);
@@ -3022,6 +3198,7 @@ bool vk_defer_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims, u
         DisplayImage &d = new_display(out_paddr, out_size, out_dims, flags, rows, TW);
         d.tl = op->tl;
         d.buf = op->disp;
+        d.mid = mid;
         d.incomplete = src->skipped > 0;
         src->skipped = 0;
     }
@@ -3054,7 +3231,10 @@ bool vk_texture_copy(u32 in_paddr, u32 out_paddr, u32 size, u32 in_width, u32 in
     GRT *d = dest_surface(out_paddr, wd, rows, src->fmt, src, bytes);
     if (!d) return false;
     copy_image(*src->tex, *d->tex, 0, (s32)(sy0 * S), cols * S, rows * S, VK_IMAGE_ASPECT_COLOR_BIT);
+    const bool mid = mid_follows(*src, *d);
+    if (mid) copy_image(*src->mid, *d->mid, 0, (s32)(sy0 * S), cols * S, rows * S, VK_IMAGE_ASPECT_COLOR_BIT);
     gpu_wrote(*d, out_paddr, bytes);
+    if (mid) d->mid_version = d->version;
     return true;
 }
 
@@ -3091,7 +3271,10 @@ bool vk_gpu_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims, u32
     const u32 p[4] = {out_w * S, out_h * S, sy0 * S, 0};
     const u32 q[4] = {hs, vs, flags & 1, in_fmt == 1 || in_fmt == 2 ? 1u : 0u};
     dispatch(cb, K_XFER, {ki(4, *src->tex), ki(5, *d->tex)}, p, q, out_w * S, out_h * S);
+    const bool mid = mid_follows(*src, *d);
+    if (mid) dispatch(cb, K_XFER, {ki(4, *src->mid), ki(5, *d->mid)}, p, q, out_w * S, out_h * S);
     gpu_wrote(*d, out_paddr, bytes);
+    if (mid) d->mid_version = d->version;
     return true;
 }
 
@@ -3128,7 +3311,8 @@ void vk_display_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims,
     VkCommandBuffer cb = new_cb();
     if (src->clear_next) clear_now(*src);
     barrier(cb);
-    encode_rot(cb, *src, *buf, rows, TW, flags, row0);
+    encode_rot(cb, *src->tex, *buf, rows, TW, flags, row0);
+    const BufP mid = display_mid(cb, *src, rows, TW, flags, row0);
     const u64 tl = submit();  // (not waited for: the UI waits if it reads the image before the GPU made it)
     const u32 hs = ((flags >> 24) & 3) ? 1 : 0, vs = ((flags >> 24) & 3) == 2 ? 1 : 0;
     const u32 out_size = (out_w0 >> hs) * (out_h0 >> vs) * pixel_bytes((flags >> 12) & 7);
@@ -3138,6 +3322,7 @@ void vk_display_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims,
     d.tl = tl;
     d.direct = true;
     d.buf = buf;
+    d.mid = mid;
     d.incomplete = src->skipped > 0;
     src->skipped = 0;
     src->own = false;
@@ -3265,6 +3450,8 @@ void view_pixels(const BufP &buf, u32 dw, u64 tl, const DisplayView<DisplayImage
 }
 }  // namespace
 
+void vk_set_interpolation(bool on) { want_interp = on; }
+void vk_show_halfway(Halfway h) { show_mid = h; }
 bool vk_present_device(PresentDevice *pd) {
     if (!active || !present_ok) return false;
     pd->instance = inst;
@@ -3329,8 +3516,9 @@ bool vk_get_display_image_for(u32 fb_paddr, u32 stride, u32 lines, const u32 **r
     DisplayView<DisplayImage> v;
     if (!displays.view(fb_paddr, stride, lines, v)) return false;
     wait_value(v.d->tl);
-    v.d->buf->invalidate();
-    const u32 *px = (const u32 *)v.d->buf->p + (size_t)v.y0 * v.d->w + v.x0;
+    const BufP &from = show_mid == Halfway::Always && v.d->mid ? v.d->mid : v.d->buf;
+    from->invalidate();
+    const u32 *px = (const u32 *)from->p + (size_t)v.y0 * v.d->w + v.x0;
     out.resize((size_t)v.w * v.h);
     for (u32 y = 0; y < v.h; y++) memcpy(&out[(size_t)y * v.w], px + (size_t)y * v.d->w, (size_t)v.w * 4);
     *w = (int)v.w;
@@ -3348,6 +3536,9 @@ u64 vk_use_display_image(u32 fb_paddr, u32 stride, u32 lines, u64 have, const st
     {
         std::unique_lock<std::mutex> lk(disp_mtx);
         if (!displays.view(fb_paddr, stride, lines, v)) return 0;
+        const bool mid = v.d->mid && (show_mid == Halfway::Always ||
+                                      (show_mid == Halfway::WhenNew && v.key != (have & ~kMidImage)));
+        if (mid) v.key |= kMidImage;
         if (v.key == have) return have;
         static int held[2];
         int &hc = held[lines == 400 ? 0 : 1];
@@ -3358,7 +3549,7 @@ u64 vk_use_display_image(u32 fb_paddr, u32 stride, u32 lines, u64 have, const st
         hc = 0;
         tl = v.d->tl;
         wait_value(tl);
-        buf = v.d->buf;
+        buf = mid ? v.d->mid : v.d->buf;
         dw = v.d->w;
         disp_reading.push_back(buf.get());
     }
@@ -3407,6 +3598,7 @@ const HwBackend *vulkan_backend() {
         .get_display_image = vk_get_display_image,
         .set_scale = vk_set_scale,
         .scale = vk_scale,
+        .max_scale = kMaxScale,
         .scale_is_auto = vk_scale_is_auto,
         .busy = vk_busy,
         .set_texture_filter = vk_set_texture_filter,
@@ -3419,6 +3611,9 @@ const HwBackend *vulkan_backend() {
         .present_image_create = vk_present_image_create,
         .present_image_destroy = vk_present_image_destroy,
         .present_hold = vk_present_hold,
+        .present_images_done = nullptr,
+        .set_interpolation = vk_set_interpolation,
+        .show_halfway = vk_show_halfway,
     };
     return &b;
 }

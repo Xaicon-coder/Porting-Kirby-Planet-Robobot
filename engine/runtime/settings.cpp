@@ -33,6 +33,8 @@ void settings_load() {
     };
     Settings &s = g_settings;
     num("scale", s.scale);
+    num("fps", s.fps);
+    num("vsync", s.vsync);
     num("msaa", s.msaa);
     num("aniso", s.aniso);
     num("layout", s.layout);
@@ -63,7 +65,8 @@ void settings_load() {
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
     num("camera_invert_y", s.camera_invert_y);
-    s.scale = std::clamp(s.scale, 0, 4);
+    s.scale = std::clamp(s.scale, 0, 8);
+    s.fps = s.fps > 60 ? 120 : 60;
     s.layout = std::max(s.layout, 0);  // (the frontend clamps it to its layouts)
     s.speed = std::clamp(s.speed, 25, 400);
     s.volume = std::clamp(s.volume, 0, 100);
@@ -81,7 +84,7 @@ void settings_save() {
     const Settings &s = g_settings;
     std::ofstream f(settings_path());
     f << "# written by the in-game menu (Esc)\n"
-      << "scale=" << s.scale << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout
+      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout
       << "\nfullscreen=" << s.fullscreen << "\nsplit=" << s.split << "\nfullscreen2=" << s.fullscreen2
       << "\nwindow=" << s.geom[0] << ',' << s.geom[1] << ',' << s.geom[2] << ',' << s.geom[3]
       << "\nwindow2=" << s.geom2[0] << ',' << s.geom2[1] << ',' << s.geom2[2] << ',' << s.geom2[3] << "\nspeed=" << s.speed << "\nvolume=" << s.volume
