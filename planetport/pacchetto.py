@@ -15,6 +15,7 @@ Si ferma se nella cartella finisce qualcosa che deriva da un gioco.
 import argparse
 import glob
 import hashlib
+import http.client
 import io
 import os
 import re
@@ -23,6 +24,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -80,7 +83,18 @@ def comando(*parole):
 
 
 def scarica(url, impronta):
-    dati = urllib.request.urlopen(url, timeout=120).read()
+    for attesa in (2, 5, 15, 30, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r:
+                dati = r.read()
+            break
+        except (OSError, http.client.HTTPException) as e:
+            # (il server occupato o la rete che cade passano da soli; un file che non c'è, no)
+            passeggero = not isinstance(e, urllib.error.HTTPError) or e.code == 429 or e.code >= 500
+            if attesa is None or not passeggero:
+                raise
+            print('%s: %s, riprovo tra %d secondi' % (url, e, attesa), flush=True)
+            time.sleep(attesa)
     if hashlib.sha256(dati).hexdigest() != impronta:
         sys.exit("ERRORE: %s non ha l'impronta attesa: %s" % (url, hashlib.sha256(dati).hexdigest()))
     return dati
