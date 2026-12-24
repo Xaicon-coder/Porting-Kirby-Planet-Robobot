@@ -1,16 +1,27 @@
 # PlanetPort
 
-App iOS nativa per giocare al **tuo** dump di *Kirby: Planet Robobot* su iPhone e iPad, con
-multiplayer. Funziona con qualsiasi gioco 3DS, ma l'interfaccia è pensata per Planet Robobot.
+<img src="docs/images/icona.svg" alt="Icona di PlanetPort: un pianeta rosa con un anello azzurro e il simbolo play" width="128">
+
+App per iPhone e iPad basata sul core dell'emulatore open source
+[Azahar](https://github.com/azahar-emu/azahar), con un'interfaccia in italiano pensata per giocare
+al **tuo** dump di *Kirby: Planet Robobot*.
+
+> **Stato: la build riesce, l'app non è ancora stata provata su un dispositivo.** Non abbiamo
+> ancora conferme su avvio, velocità, audio, controlli e multiplayer. I dettagli sono in
+> [Cosa è stato verificato](#cosa-è-stato-verificato).
 
 PlanetPort non contiene la ROM, chiavi, firmware o grafica Nintendo. Il gioco lo aggiungi tu
 dall'app, dopo averlo estratto dalla tua console e dalla tua cartuccia.
 
 ## Come funziona
 
-Un vero "porting" del codice sorgente di Planet Robobot non è possibile: il sorgente non è
-pubblico e non esiste una decompilazione. PlanetPort fa la cosa più vicina che si può fare in
-modo legale:
+Nonostante il nome del repository, **PlanetPort non è un porting nativo del gioco**. Il sorgente di
+Planet Robobot non è pubblico, quindi il gioco non è stato riscritto né ricompilato per iOS:
+PlanetPort emula un Nintendo 3DS ed esegue il gioco originale dal tuo dump. Non è nemmeno l'unico
+modo di farlo su iPhone, perché esistono altri emulatori 3DS per iOS, come Folium e Manic EMU.
+
+Di specifico PlanetPort ha l'interfaccia, costruita intorno a un solo gioco. Può aprire anche altri
+giochi 3DS, ma la compatibilità dipende da Azahar. È composto da:
 
 - **Interfaccia nativa iOS** in SwiftUI e UIKit: libreria giochi, controlli touch multitocco,
   controller Bluetooth, giroscopio, salvataggi rapidi, menu di pausa.
@@ -25,14 +36,14 @@ I dettagli tecnici sono in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Cosa ti serve
 
-- Un **Mac** con Xcode 16 o successivo. iOS si compila solo su macOS.
-- [Homebrew](https://brew.sh) con gli strumenti di build.
 - Un **iPhone o iPad** con iOS 17 o successivo (da iPhone XS/XR in poi). Le build per il
   simulatore non sono supportate.
 - Un **Apple ID**. Quello gratuito basta, ma l'app va reinstallata ogni 7 giorni.
 - Una **console 3DS** con la tua copia di Kirby: Planet Robobot, per fare il dump.
 
-Installa gli strumenti:
+Per installare l'IPA già pronto basta un computer, anche Windows: vai a
+[Installare senza Mac](#installare-senza-mac-da-windows). Per compilare l'app da te servono invece un
+**Mac** con Xcode 16 o successivo e [Homebrew](https://brew.sh), con questi strumenti:
 
 ```bash
 brew install cmake ninja xcodegen git python
@@ -75,18 +86,19 @@ un sorgente pulito.
 ## Installare senza Mac (da Windows)
 
 Non serve avere un Mac. GitHub compila l'app su un Mac virtuale a ogni modifica del repository,
-gratis per i repository pubblici. La prima compilazione dura circa un'ora; le successive sono più
-rapide grazie alla cache.
+gratis per i repository pubblici. La compilazione del 25 ottobre 2026 è durata circa 20
+minuti.
 
 Anche le pull request verso `main` vengono compilate, ma senza aggiornare le release: il loro IPA
 si scarica dagli *Artifacts* dell'esecuzione nella scheda **Actions**.
 
-1. Nel repository GitHub apri **Releases** e scarica `PlanetPort.ipa` dalla release *latest*.
-   La stessa build è anche nella scheda **Actions**, tra gli *Artifacts* dell'ultima esecuzione.
+1. Apri [Releases](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases) e scarica
+   il file `.ipa` dalla versione numerata più recente. Se non ce n'è ancora una, o se vuoi la build
+   più aggiornata, usa la release di prova *latest*, che viene sostituita a ogni modifica.
 2. Sul PC installa iTunes e iCloud scaricati dal sito Apple, non quelli del Microsoft Store, e
    poi [Sideloadly](https://sideloadly.io).
 3. Sull'iPhone attiva *Impostazioni > Privacy e sicurezza > Modalità sviluppatore* e riavvia.
-4. Collega l'iPhone via USB, trascina `PlanetPort.ipa` in Sideloadly, inserisci il tuo Apple ID
+4. Collega l'iPhone via USB, trascina il file `.ipa` in Sideloadly, inserisci il tuo Apple ID
    e premi **Start**. Con un Apple ID gratuito l'app va reinstallata ogni 7 giorni; Sideloadly
    può rinnovarla da solo quando l'iPhone è collegato.
 5. Al primo avvio iOS chiede di fidarsi dello sviluppatore: *Impostazioni > Generali > VPN e
@@ -115,21 +127,24 @@ Per importare il gioco hai due strade:
   *games*, e trascina lì il file. L'app lo trova al successivo aggiornamento della lista, che si
   fa tirando giù l'elenco dei giochi.
 
-## JIT: velocità piena
+## JIT e velocità
 
-iOS permette di generare codice eseguibile, cioè il JIT, solo se all'app è collegato un
-debugger. Senza JIT PlanetPort usa l'interprete di Azahar. Funziona sempre, ma è più lento: sui
-dispositivi recenti Planet Robobot può girare sotto la velocità piena.
+Per emulare il 3DS più in fretta serve il JIT, cioè la possibilità di generare codice eseguibile.
+iOS la concede solo se all'app è collegato un debugger. Senza JIT PlanetPort usa l'interprete di
+Azahar, che non richiede attivazioni ma è molto più lento: il gioco può restare sotto la velocità
+piena. Non abbiamo ancora misure su dispositivi reali.
 
-Per attivare il JIT:
+Per provare ad attivare il JIT:
 
-1. Installa l'app con SideStore oppure con Xcode.
-2. Avvia PlanetPort tramite **StikDebug** o la funzione *Enable JIT* di SideStore. Anche avviarla
-   da Xcode con il debugger collegato funziona.
+1. Installa l'app con Sideloadly, SideStore oppure Xcode.
+2. Avviala da Xcode con il debugger collegato, oppure tramite
+   [StikDebug](https://github.com/StephenDev0/StikDebug), che richiede iOS 17.4 o successivo e un
+   file di pairing.
 3. Nella schermata principale compare l'indicatore verde **JIT attivo**.
 
-Su iOS 26, con i chip dotati di TXM, il metodo di attivazione del JIT può non funzionare.
-PlanetPort lo verifica all'avvio e, se serve, torna da solo all'interprete invece di bloccarsi.
+Su **iOS 26** le app devono essere adattate apposta per il JIT e PlanetPort non lo è ancora: metti
+in conto di usare l'interprete. L'app controlla all'avvio se il JIT è utilizzabile e, se non lo è,
+passa da sola all'interprete.
 
 ## Multiplayer
 
@@ -182,15 +197,39 @@ nelle impostazioni.
 
 ## Cosa è stato verificato
 
-Il progetto è stato scritto confrontando ogni chiamata con il sorgente di Azahar al commit
-fissato. **Non è ancora stato compilato né provato su un dispositivo**, perché è stato preparato
-su Windows senza Xcode. Alla prima compilazione su Mac aspettati qualche correzione minore.
-I punti più delicati sono:
+| Cosa | Stato |
+|---|---|
+| Compilazione di core e app per iPhone e iPad (arm64) | Riuscita su GitHub Actions, la prima volta il 25 ottobre 2026 con Xcode 16.4 |
+| Creazione di un IPA non firmato, per iOS 17 o successivo | Riuscita |
+| Installazione e avvio su un dispositivo | **Non provati** |
+| Avvio di Planet Robobot, grafica e audio | **Non provati** |
+| Velocità, con e senza JIT | **Non misurata** |
+| Controlli touch, controller Bluetooth e giroscopio | **Non provati** |
+| Salvataggi del gioco e salvataggi rapidi | **Non provati** |
+| Multiplayer in Wi-Fi e via Internet | **Non provato** |
 
-- il collegamento statico di MoltenVK nel framework, incluse le eventuali librerie di sistema
-  mancanti;
-- le patch al core, che `patch_azahar.py` verifica in modo esatto;
-- la conversione degli assi del giroscopio.
+Le istruzioni di questa pagina descrivono ciò che l'app è progettata per fare. I punti tecnici più
+delicati sono MoltenVK collegato staticamente, le patch al core e la conversione degli assi del
+giroscopio.
+
+Se la provi, apri una [segnalazione](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues)
+con modello di iPhone o iPad, versione di iOS, versione di PlanetPort, JIT attivo o no e cosa è
+successo. Non allegare mai il gioco.
+
+## Pubblicare una versione
+
+Questa sezione serve a chi mantiene il progetto. Ogni modifica su `main` aggiorna la release di
+prova *latest*. Le versioni numerate, invece, restano tutte disponibili e si preparano così:
+
+1. Imposta `MARKETING_VERSION` in `App/project.yml`, per esempio `"1.1"`.
+2. Scrivi le note in `docs/releases/v1.1.md` e unisci tutto in `main`.
+3. In **Actions > Build iOS IPA > Run workflow** scegli `main` e scrivi `1.1` nel campo della
+   versione.
+4. A build finita, in **Releases** trovi la bozza `v1.1` con l'IPA. La vedi solo tu finché non premi
+   **Publish release**.
+
+Il workflow si ferma se la versione non coincide con quella dell'app, se mancano le note o se quella
+versione è già stata pubblicata.
 
 ## Struttura
 

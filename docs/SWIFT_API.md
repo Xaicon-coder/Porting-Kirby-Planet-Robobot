@@ -1,6 +1,6 @@
 # Swift service API (contract between App/PlanetPort/Core and App/PlanetPort/UI)
 
-Swift 5.9, iOS 16.0+, SwiftUI + UIKit. `import PlanetCore` gives the Objective-C API in
+Swift 5.9, iOS 17.0+, SwiftUI + UIKit. `import PlanetCore` gives the Objective-C API in
 `core-bridge/include/PlanetCore/*.h`. Value types live in `Core/Models.swift` (already written,
 do not redefine them). User-visible strings are Italian. Code comments are English.
 

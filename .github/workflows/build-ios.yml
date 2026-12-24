@@ -1,5 +1,8 @@
 # PlanetPort: builds an unsigned PlanetPort.ipa on a GitHub-hosted Mac (no Mac needed).
-# Pull requests are only compiled; the public releases are updated from main alone.
+# Pull requests are only compiled; releases are created from main alone:
+#   - every push to main replaces the rolling "latest" pre-release;
+#   - a manual run with a version (e.g. 1.0) prepares a DRAFT release v1.0, which stays private
+#     until someone publishes it. Published versions are never replaced or deleted.
 # Install the IPA with Sideloadly.
 
 name: Build iOS IPA
@@ -10,12 +13,17 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Versione da preparare come bozza, es. 1.0 (vuoto: compila soltanto)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-ios-${{ github.ref }}
+  group: build-ios-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +33,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Runs before the long build so that a wrong version fails in seconds.
+      - name: Check release version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: bash scripts/release.sh check "$VERSION"
 
       # Restore and save are separate so the cache is saved even when the build fails: the next
       # attempt then reuses the already compiled core (actions/cache only saves on success).
@@ -59,12 +76,20 @@ jobs:
           if-no-files-found: error
 
       - name: Publish "latest" release
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest PlanetPort.ipa --target "$GITHUB_SHA" --prerelease --title "PlanetPort - ultima build" --notes "IPA non firmato. Installalo con Sideloadly (vedi README). Nessuna ROM inclusa."
+          gh release create latest PlanetPort.ipa --target "$GITHUB_SHA" --prerelease --title "PlanetPort - ultima build di prova" --notes "Build automatica di main, sostituita a ogni modifica. IPA non firmato: installalo con Sideloadly (vedi README). Nessuna ROM inclusa."
+
+      - name: Prepare draft release
+        if: inputs.version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: bash scripts/release.sh draft "$VERSION" PlanetPort.ipa
 
       - name: Collect logs on failure
         if: failure()
