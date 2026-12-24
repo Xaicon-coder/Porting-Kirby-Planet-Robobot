@@ -170,7 +170,8 @@ def main():
         controlla('Fontconfig error' not in testo, 'i caratteri del launcher: ' + ' '.join(r.strip() for r in testo.splitlines() if ' text: ' in r))
 
     print('Annullare e riprendere:')
-    b.apri(['aspetta:2', 'foto:scelta.png', 'trascina:' + dump, 'aspetta:400', 'foto:avanzamento.png', 'esci'])
+    b.apri(['aspetta:2', 'foto:scelta.png', 'trascina:' + dump, 'esiste:' + os.path.join(b.gioco, 'lavoro', 'codice'),
+            'foto:avanzamento.png', 'esci'])
     controlla(os.path.exists(os.path.join(b.gioco, 'code.bin')) and not os.path.exists(os.path.join(b.gioco, LIBRERIA)),
               'chiusa a metà, i file letti restano')
     controlla(b.apri(['aspetta:20', 'tasto:F5'], 'ripresa.ppm'), 'riaperto, finisce da solo e il gioco parte')
