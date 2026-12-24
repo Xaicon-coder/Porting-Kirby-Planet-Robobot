@@ -13,6 +13,10 @@ al **tuo** dump di *Kirby: Planet Robobot*.
 PlanetPort non contiene la ROM, chiavi, firmware o grafica Nintendo. Il gioco lo aggiungi tu
 dall'app, dopo averlo estratto dalla tua console e dalla tua cartuccia.
 
+Ci sono anche build di prova per **Android** e **Windows**, con lo stesso core ma con l'interfaccia di
+Azahar: vedi [PlanetPort per Android e Windows](docs/ANDROID_WINDOWS.md). Il resto di questa pagina
+riguarda l'app per iPhone e iPad.
+
 ## Come funziona
 
 Nonostante il nome del repository, **PlanetPort non è un porting nativo del gioco**. Il sorgente di
@@ -238,6 +242,7 @@ PlanetPort/
   scripts/            bootstrap, download, patch e compilazione del core
   core-bridge/        framework PlanetCore (Objective-C++), API pubblica in include/PlanetCore
   App/                app SwiftUI (project.yml per XcodeGen)
+  ports/              icone e note delle build Android e Windows
   docs/               architettura e contratto delle API Swift
 ```
 
