@@ -33,6 +33,7 @@ PlanetPort/
     bootstrap.sh                 one command: check tools, fetch, patch, build core, xcodegen
     fetch_azahar.sh              clone azahar at the pinned commit + submodules
     patch_azahar.py              exact-anchor source patches (fails loudly if an anchor moved)
+    release.sh                   check a version and prepare its draft GitHub release (CI)
     build_core.sh                configure + build PlanetCore.framework for iphoneos arm64
   core-bridge/
     CMakeLists.txt               PlanetCore framework target (added INTO azahar's build tree)
