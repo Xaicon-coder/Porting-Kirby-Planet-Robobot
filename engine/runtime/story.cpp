@@ -1,6 +1,7 @@
 // The story modes (story.h).
 #include "story.h"
 
+#include <atomic>
 #include <cstring>
 
 #include "loader.h"
@@ -8,6 +9,7 @@
 
 namespace story {
 static Mode mode = ORIGINAL;
+static std::atomic<int> player_count{1};  // (set from the frontend's thread, read from the game's)
 
 bool available() { return g_game.program_id == kPlanetRobobot; }
 
@@ -24,4 +26,7 @@ void boot() {
 Mode active() { return mode; }
 const char *name(int m) { return m == HARD ? "Hard" : "Original"; }
 std::string save_folder() { return mode == HARD ? "/story-hard" : ""; }
+
+void set_players(int n) { player_count = n < 1 ? 1 : n; }
+int players() { return player_count; }
 }  // namespace story
