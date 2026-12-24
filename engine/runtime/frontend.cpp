@@ -271,7 +271,7 @@ static int pip_finger_at(float wx, float wy);
 static void pip_finger_gesture(int mode, int phase, float x0, float y0, float x1, float y1);
 static std::atomic<bool> in_background;  // (iOS) the app is not on screen: nothing runs or draws
 
-#if TARGET_OS_IOS
+#if HOST_MOBILE
 // Leaving the screen: the menu opens, which pauses the game and saves the settings, so the player comes back to a
 // paused game; nothing is drawn meanwhile (iOS refuses GPU work from the background). SDL calls this on the main
 // thread while the main loop polls events.
@@ -299,13 +299,18 @@ void frontend_init() {
         setenv("GPU_SCALE", "1", 0);
         kernel::det_set_hooks({det_vblank, hid_tick, kernel::dsp_tick});
     }
-    if (!TARGET_OS_IOS && touch::enabled()) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");  // the mouse is a finger
-#if TARGET_OS_IOS
+    if (!HOST_MOBILE && touch::enabled()) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");  // the mouse is a finger
+#if HOST_MOBILE
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown");
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");  // dimmed; a swipe from the bottom edge needs two goes
 #endif
+#ifdef _WIN32
+    // Looking for DirectInput controllers held the start up for 30 s on a PC; XInput and SDL's own drivers cover today's.
+    // SDL_JOYSTICK_DIRECTINPUT=1 in the environment brings it back for an old one.
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
-#if TARGET_OS_IOS
+#if HOST_MOBILE
     SDL_AddEventWatch(app_events, nullptr);
 #endif
     {  // a gamepad already connected (its "added" event may have gone to the game list of a multi-game app)
@@ -315,7 +320,7 @@ void frontend_init() {
         SDL_free(ids);
     }
     if (const char *s = getenv("RECOMP_SCALE")) scale = atoi(s);
-    else if (SDL_Rect u; !TARGET_OS_IOS && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &u)) {
+    else if (SDL_Rect u; !HOST_MOBILE && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &u)) {
         const ScreenLayout &l = layouts[std::clamp(g_settings.layout, 0, frontend_layout_count() - 1)];
         scale = std::clamp((int)std::min(u.w * 0.95f / l.w, u.h * 0.92f / l.h), 1, 6);  // (as large as the display takes)
     }
@@ -325,7 +330,7 @@ void frontend_init() {
     gpu::init();
     present_on = gpu::present_device(&present_dev);
     window = SDL_CreateWindow(g_game.name.c_str(), layouts[layout].w * scale, layouts[layout].h * scale,
-                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (TARGET_OS_IOS ? SDL_WINDOW_FULLSCREEN : 0) |
+                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (HOST_MOBILE ? SDL_WINDOW_FULLSCREEN : 0) |
                                   (present_on ? SDL_WINDOW_VULKAN : 0));
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     restore_geometry(window, g_settings.geom);
@@ -415,7 +420,7 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
     store_geometry(window2);
     settings_save();
     cloud_quit();  // (the save, if it changed, uploaded first)
-#if TARGET_OS_IOS
+#if HOST_MOBILE
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, g_game.title.c_str(), ios_message, window);
     _exit(0);
 #endif
@@ -456,7 +461,7 @@ static float present_factor() {
 // while the GPU is saturated (a heavy game at a high scale would otherwise drop its own frames)
 // Where it can keep up, the picture is drawn at twice the window's pixels and shrunk to them (supersampling).
 static int auto_scale_for(float factor) {
-    const float over = TARGET_OS_IOS ? 1 : 2;
+    const float over = HOST_MOBILE ? 1 : 2;
     return std::clamp((int)std::ceil(over * factor - 0.05f), 1, max_auto_scale());
 }
 static void update_auto_scale() {
@@ -2062,7 +2067,7 @@ void frontend_run() {
             update_touch_layout();
             // (on iOS only with a hardware keyboard: the game's own keyboard is tapped on the touch screen, and the
             // system's on-screen one would cover the controls)
-            if (const bool want = profile::keyboard_active() && (!TARGET_OS_IOS || SDL_HasKeyboard()); want != typing) {
+            if (const bool want = profile::keyboard_active() && (!HOST_MOBILE || SDL_HasKeyboard()); want != typing) {
                 typing = !typing;
                 key_taps.clear();
                 if (typing) SDL_StartTextInput(window);

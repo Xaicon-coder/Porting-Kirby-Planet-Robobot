@@ -62,12 +62,12 @@ std::vector<std::string> wrap(const std::string &s, float px, float w) {
 }  // namespace
 
 int launcher_choose(const std::vector<LauncherGame> &games, int selected) {
-#if TARGET_OS_IOS
+#if HOST_MOBILE
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown");
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
     SDL_Window *win = SDL_CreateWindow("Games", 760, 540, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
-                                                              (TARGET_OS_IOS ? SDL_WINDOW_FULLSCREEN : 0));
+                                                              (HOST_MOBILE ? SDL_WINDOW_FULLSCREEN : 0));
     if (!win) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     ren = SDL_CreateRenderer(win, nullptr);
     SDL_SetRenderVSync(ren, 1);

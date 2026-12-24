@@ -34,7 +34,7 @@ namespace {
 SDL_Window *win;
 SDL_Renderer *ren;
 bool open_ = false;
-constexpr const char *kDevice = TARGET_OS_IOS ? "device" : TARGET_OS_OSX ? "Mac" : "computer";  // whose clock the 3DS clock follows
+constexpr const char *kDevice = HOST_MOBILE ? "device" : TARGET_OS_OSX ? "Mac" : "computer";  // whose clock the 3DS clock follows
 float fps = 0;
 
 // ---- text
@@ -219,7 +219,7 @@ std::vector<Row> rows(Page p) {
                          confirm("Leave this game? Progress since its last save is lost.", [] { frontend_choose_game(); });
                      }});
 #endif
-#if !TARGET_OS_IOS  // (iOS apps are left from the app switcher)
+#if !HOST_MOBILE  // (iOS apps are left from the app switcher)
         r.push_back({"Quit", "", "", nullptr, [] {
                          confirm("Quit? Progress since the game's last save is lost.", [] { frontend_quit(); });
                      }});
@@ -235,7 +235,7 @@ std::vector<Row> rows(Page p) {
                          "After a crash or closing without saving, the game goes on from what it last wrote without "
                          "scolding you (Resetti). Applies at the next launch.",
                          [&s](int) { s.forgive_unsaved = !s.forgive_unsaved; }});
-#if !TARGET_OS_IOS
+#if !HOST_MOBILE
         r.push_back({TARGET_OS_OSX ? "Show in Finder" : "Show the folder", "", "", nullptr,
                      [] { platform::open_folder(kernel::save_root()); }});
 #endif
@@ -292,7 +292,7 @@ std::vector<Row> rows(Page p) {
         const int cur = frontend_current_scale();
         if (!cur) r.push_back({"The software renderer ignores these settings", "", "", nullptr, nullptr, true});
         r.push_back({"Internal resolution", s.scale ? std::to_string(s.scale) + "×" : "Auto (" + std::to_string(cur) + "×)",
-                     TARGET_OS_IOS ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
+                     HOST_MOBILE ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
                          std::vector<int> scales{0, 1, 2, 3, 4};
                          if (gpu::max_scale() >= 8) scales.insert(scales.end(), {5, 6, 8});
                          cycle(s.scale, scales, d);
@@ -317,7 +317,7 @@ std::vector<Row> rows(Page p) {
                              s.tex_filter = (s.tex_filter + d + n) % n;
                              gpu::set_texture_filter(s.tex_filter);
                          }});
-#if !TARGET_OS_IOS
+#if !HOST_MOBILE
         r.push_back({"Separate windows", s.split ? "One per screen" : "Off",
                      "Put each screen on its own display; F11 makes the window you are in fullscreen.", [&s](int) {
                          s.split = !s.split;
@@ -364,7 +364,7 @@ std::vector<Row> rows(Page p) {
                              "uses the stored item.",
                              [&s](int d) { cycle(s.hud, {0, 1, 2}, d); }});
         }
-#if !TARGET_OS_IOS
+#if !HOST_MOBILE
         r.push_back({"Fullscreen", onoff(s.fullscreen), "", [&s](int) {
                          s.fullscreen = !s.fullscreen;
                          frontend_set_fullscreen(s.fullscreen);
@@ -880,7 +880,7 @@ bool handle_event(const SDL_Event &ev) {
     }
     // the mouse events iOS makes from fingers are left out (the finger events above are used), and on a Mac
     // trying the touch controls, where the mouse makes the finger events, the mouse's own
-    const bool mouse_finger = !TARGET_OS_IOS && touch::enabled();
+    const bool mouse_finger = !HOST_MOBILE && touch::enabled();
     if ((ev.type == SDL_EVENT_MOUSE_MOTION && (ev.motion.which == SDL_TOUCH_MOUSEID || mouse_finger)) ||
         ((ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
          (ev.button.which == SDL_TOUCH_MOUSEID || mouse_finger)))
