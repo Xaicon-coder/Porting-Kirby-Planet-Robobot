@@ -2,7 +2,7 @@
 
 PlanetPort is a native iOS app (SwiftUI + UIKit) that plays the user's own decrypted dump of
 *Kirby: Planet Robobot* (or any other 3DS game) by embedding the open-source **Azahar** 3DS
-emulator core (GPLv2+). No ROM, key, firmware or Nintendo asset ships with the app.
+emulator core (GPLv3+ and GPLv2+). No ROM, key, firmware or Nintendo asset ships with the app.
 
 ```
 ┌──────────────────────────── PlanetPort.app (Swift) ────────────────────────────┐

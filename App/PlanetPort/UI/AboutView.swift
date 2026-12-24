@@ -46,16 +46,28 @@ struct AboutView: View {
             Section {
                 Text("Kirby e Nintendo 3DS sono marchi di Nintendo. PlanetPort è un progetto indipendente, non affiliato né approvato da Nintendo.")
                 Text("L'app non contiene codice, chiavi, firmware, giochi o risorse grafiche di Nintendo. Devi usare un dump decriptato del tuo gioco, ottenuto legalmente dalla tua cartuccia o dalla tua console.")
-                Text("PlanetPort è software libero distribuito secondo la GNU General Public License versione 2 (o successiva).")
             } header: {
                 Text("Nota legale")
             }
 
             Section {
-                creditRow("Azahar e Citra", "Core di emulazione 3DS (GPLv2+)")
-                creditRow("MoltenVK", "Vulkan su Metal")
-                creditRow("Dynarmic", "Ricompilatore dinamico ARM (JIT)")
-                creditRow("OpenAL Soft", "Uscita audio e microfono")
+                Text("Copyright 2026 PlanetPort contributors. Questa app è software libero: puoi ridistribuirla e modificarla secondo la GNU General Public License versione 3. È distribuita SENZA ALCUNA GARANZIA, nei limiti consentiti dalla legge.")
+                NavigationLink("Licenza (GPLv3)") {
+                    LicenseTextView(title: "GPLv3", files: ["LICENSE"])
+                }
+                NavigationLink("Licenze di terze parti") {
+                    ThirdPartyLicensesView()
+                }
+                Link("Codice sorgente", destination: URL(string: "https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot")!)
+            } header: {
+                Text("Licenze")
+            }
+
+            Section {
+                creditRow("Azahar e Citra", "Core di emulazione 3DS (GPLv3+ e GPLv2+)")
+                creditRow("MoltenVK", "Vulkan su Metal (Apache 2.0)")
+                creditRow("Dynarmic", "Ricompilatore dinamico ARM, JIT (0BSD)")
+                creditRow("OpenAL Soft", "Uscita audio e microfono (LGPLv2+)")
             } header: {
                 Text("Crediti")
             }
