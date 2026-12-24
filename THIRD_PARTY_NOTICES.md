@@ -1,7 +1,7 @@
 # Licenze di terze parti
 
 Questo elenco copre il codice e i dati di terze parti compilati in `PlanetPort.ipa`. È ricavato dal
-log della build riuscita del 25 ottobre 2026 e dai sorgenti ai commit che quella build ha scaricato. I testi
+log della build del 25 ottobre 2026, tolto LibreSSL, e dai sorgenti ai commit usati. I testi
 completi sono in [`licenses/`](licenses/) e si leggono anche nell'app, in *Info > Licenze di terze
 parti*, che usa [`licenses/components.json`](licenses/components.json).
 
@@ -20,13 +20,13 @@ Il codice sorgente dell'app è questo repository insieme ad Azahar al commit
 `12bde376ce8fc2012af61ea791f94172a82e67e0` con i suoi sottomoduli. `scripts/fetch_azahar.sh` lo
 scarica e `scripts/patch_azahar.py` applica le modifiche per iOS.
 
-## Punto aperto: LibreSSL
+## LibreSSL è escluso
 
-Azahar collega LibreSSL 3.8.0, che contiene codice sotto le vecchie licenze OpenSSL e SSLeay. La
-Free Software Foundation le considera
-[incompatibili con la GPL](https://www.gnu.org/licenses/license-list.html#OpenSSL), e nel `LICENSE.txt`
-di Azahar non c'è un'eccezione per OpenSSL. Il problema viene dal core e non si
-risolve con una nota: serve un'eccezione degli autori di Azahar o una build senza LibreSSL.
+Azahar collega di norma LibreSSL, che contiene codice sotto le vecchie licenze OpenSSL e SSLeay,
+[incompatibili con la GPL](https://www.gnu.org/licenses/license-list.html#OpenSSL). Per questo
+`scripts/patch_azahar.py` lo toglie dalla build per iOS, e `scripts/ci_build.sh` si ferma se
+ricompare nell'app. Di conseguenza le richieste HTTPS fatte dai giochi falliscono; HTTP semplice e
+stanze multiplayer non usano LibreSSL.
 
 ## Componenti
 
@@ -46,7 +46,6 @@ risolve con una nota: serve un'eccezione degli autori di Azahar o una build senz
 | [fmt](https://github.com/fmtlib/fmt) | 12.0.0 | Formattazione del testo | MIT | [fmt.txt](licenses/fmt.txt) |
 | [glslang](https://github.com/KhronosGroup/glslang) | 15.3.0 | Compilatore di shader | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 e GPL-3.0 con eccezione Bison | [glslang.txt](licenses/glslang.txt) |
 | [GNU Unifont](https://unifoundry.com/unifont/) | 10.0.05 | Caratteri del font di sistema sostitutivo | GPL-2.0-or-later con GNU Font Embedding Exception | [gpl-2.0.txt](licenses/gpl-2.0.txt) |
-| [LibreSSL](https://github.com/azahar-emu/ext-libressl-portable) | 3.8.0 | TLS e crittografia | OpenSSL, SSLeay e ISC | [libressl.txt](licenses/libressl.txt) |
 | [LodePNG](https://github.com/lvandeve/lodepng) | 20241228 | Immagini PNG | Zlib | [lodepng.txt](licenses/lodepng.txt) |
 | [mcl](https://github.com/azahar-emu/mcl) | 5fc4beaf | Libreria di supporto di Dynarmic | MIT | [mcl.txt](licenses/mcl.txt) |
 | [MicroProfile](https://bitbucket.org/jonasmeyer/microprofile) | incluso in Azahar | Profilazione | Unlicense | [microprofile.txt](licenses/microprofile.txt) |
@@ -75,7 +74,6 @@ risolve con una nota: serve un'eccezione degli autori di Azahar o una build senz
 - **Azahar e Citra**: Copyright Citra Emulator Project / Azahar Emulator Project
 - **FAAD2**: Code from FAAD2 is copyright (c) Nero AG, www.nero.com
 - **GNU Unifont**: Copyright (C) 1998-2017 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, et al.
-- **LibreSSL**: This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit (http://www.openssl.org/). This product includes cryptographic software written by Eric Young (eay@cryptsoft.com).
 - **MoltenVK**: Copyright (c) 2015-2025 The Brenwill Workshop Ltd.
 - **Montserrat**: Copyright 2011 - 2016 The Montserrat Project Authors (julieta.ulanovsky@gmail.com)
 - **SoundTouch**: Copyright (c) Olli Parviainen
