@@ -58,7 +58,7 @@ Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, 
 ## Tappe
 
 1. Motore importato e provato con il programma libero.
-2. Robobot avviato su PC dal dump: menu, partita nuova e filmato iniziale riusciti il 24 dicembre 2026. Manca il primo livello.
+2. Robobot avviato su PC dal dump: menu, partita nuova e filmato iniziale riusciti il 24 dicembre 2026. Primo livello giocato per oltre tre minuti, non ancora completato.
 3. Preparazione guidata su Windows, in italiano.
 4. Porting su Android.
 5. Prova su iPhone vero.
