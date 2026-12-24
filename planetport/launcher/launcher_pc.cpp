@@ -244,7 +244,7 @@ void collega_controller(const SDL_Event &ev) {
 }
 
 // Per le prove automatiche, PLANETPORT_PROVA_LAUNCHER="passo,passo,...", uno per fotogramma: tasto:<nome SDL>,
-// clic:<x>/<y> (unità della finestra 1120x700), foto:<file.png>, aspetta:<fotogrammi>, esci; un controller finto con
+// clic:<x>/<y> (unità della finestra 1120x700), foto:<file.png>, aspetta:<fotogrammi>, esiste:<file> (lo aspetta), esci; un controller finto con
 // trascina:<file> (sulla finestra), pad:<vendor>:<product> (esadecimali), che resta collegato anche nel gioco,
 // e premi:<tasto SDL> o lascia:<tasto SDL>
 struct Prova {
@@ -265,6 +265,11 @@ struct Prova {
         if (attesa > 0) return void(attesa--);
         if (i >= passi.size()) return;
         const std::string p = passi[i++], a = p.substr(std::min(p.size(), p.find(':') + 1));
+        if (p.rfind("esiste:", 0) == 0) {
+            std::error_code ec;
+            if (!std::filesystem::exists(a, ec)) i--;
+            return;
+        }
         SDL_Event ev{};
         if (p.rfind("tasto:", 0) == 0) {
             ev.type = SDL_EVENT_KEY_DOWN;

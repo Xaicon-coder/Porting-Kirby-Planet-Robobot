@@ -90,11 +90,6 @@ Fonts *get_fonts() {
     if (!fonts->regular) LOG("text: no system font, overlays have no text\n");
     return fonts->regular ? fonts : nullptr;
 }
-#ifdef _WIN32
-#define SANS "Segoe UI,sans-serif"  // (Fontconfig's own choice on Windows can be a monospaced font)
-#else
-#define SANS "sans-serif"
-#endif
 
 Face *face_for(Face *own, uint32_t cp) {
     if (FT_Get_Char_Index(own->ft, cp) || cp < 0x20) return own;
@@ -124,6 +119,11 @@ std::unique_ptr<Face> match(const char *pattern) {
     return f;
 }
 
+#ifdef _WIN32
+#define SANS "Segoe UI,sans-serif"  // (Fontconfig's own choice on Windows can be a monospaced font)
+#else
+#define SANS "sans-serif"
+#endif
 Fonts *get_fonts() {
     if (fonts) return fonts->regular ? fonts : nullptr;
     fonts = new Fonts;
