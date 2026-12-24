@@ -60,4 +60,8 @@ cp "$ROOT/ports/windows/LEGGIMI.txt" "$OUTPUT/"
     || { echo "error: Qt was not bundled" >&2; exit 1; }
 # LibreSSL is incompatible with the GPL (see THIRD_PARTY_NOTICES.md): it must stay out.
 if grep -qa "LibreSSL" "$OUTPUT/PlanetPort.exe"; then echo "error: LibreSSL is linked" >&2; exit 1; fi
+if find "$OUTPUT" -iname "libssl*" -o -iname "libcrypto*" | grep .; then
+    echo "error: OpenSSL or LibreSSL libraries were bundled" >&2
+    exit 1
+fi
 echo "==> Done: $OUTPUT"

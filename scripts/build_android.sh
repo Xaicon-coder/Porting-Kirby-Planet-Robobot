@@ -48,6 +48,10 @@ unzip -q "$OUTPUT" 'lib/*' 'assets/licenses/*' -d "$WORK"
 [[ -f "$WORK/lib/arm64-v8a/libcitra-android.so" ]] || { echo "error: arm64 core missing" >&2; exit 1; }
 [[ -f "$WORK/assets/licenses/LICENSE.txt" ]] || { echo "error: license texts missing" >&2; exit 1; }
 if grep -rqa "LibreSSL" "$WORK/lib"; then echo "error: LibreSSL is linked" >&2; exit 1; fi
+if find "$WORK/lib" -iname "libssl*" -o -iname "libcrypto*" | grep .; then
+    echo "error: OpenSSL or LibreSSL libraries were bundled" >&2
+    exit 1
+fi
 rm -rf "$WORK"
 ls -lh "$OUTPUT"
 echo "==> Done: $OUTPUT"
