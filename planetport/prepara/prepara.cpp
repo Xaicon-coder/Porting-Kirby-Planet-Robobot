@@ -258,6 +258,7 @@ Vista aggiorna() {
     } else {
         g.vista.fase = Fase::Fatto;
         g.vista.avanzamento = 1;
+        g.registro.close();  // (il programma sta per riavviarsi)
     }
     return g.vista;
 }

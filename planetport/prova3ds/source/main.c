@@ -2,6 +2,7 @@
 // In basso due immagini: a sinistra un cerchio fermo, a destra uno che cambia a ogni fotogramma, come un filmato.
 // Sfondo blu; mentre si tiene premuto A diventa verde. START chiude il programma.
 // Serve a provare traduzione, grafica e comandi del motore senza usare nessun gioco.
+#include <math.h>
 #include <3ds.h>
 #include <citro3d.h>
 
@@ -83,7 +84,7 @@ int main(void) {
 		Mtx_Identity(&modello);
 		Mtx_Translate(&modello, 0, 0, -3, true);
 		Mtx_RotateX(&modello, 0.4f, true);
-		Mtx_RotateY(&modello, angolo, true);
+		Mtx_RotateY(&modello, fabsf(angolo), true)  /* (vabs: Robobot la usa) */;
 		Mtx_Multiply(&totale, &proiezione, &modello);
 
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
