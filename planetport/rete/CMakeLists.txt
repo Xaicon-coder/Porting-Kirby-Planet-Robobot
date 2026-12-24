@@ -47,6 +47,7 @@ endif()
 add_executable(planetport-player2 secondo.cpp)
 target_compile_options(planetport-player2 PRIVATE -O2 -Wall -Wextra)
 target_link_libraries(planetport-player2 PRIVATE planetport_rete)
+set_target_properties(planetport-player2 PROPERTIES WIN32_EXECUTABLE ON)  # (senza la finestra nera della console)
 
 if(PROJECT_IS_TOP_LEVEL)
   enable_testing()

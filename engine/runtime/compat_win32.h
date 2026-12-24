@@ -7,6 +7,8 @@
 #include <io.h>
 #include <sys/types.h>
 
+#include <process.h>
+
 #include <cstdlib>
 #include <ctime>
 
@@ -23,6 +25,11 @@ inline int fsync(int fd) { return _commit(fd); }
 
 // POSIX mkdir takes a mode; Windows has no permission bits to give
 inline int mkdir(const char *path, int) { return _mkdir(path); }
+
+// Starts the program again in place of this one. The C library's own execv joins the arguments without quoting them, so
+// a folder with a space in its name would become two arguments. Returns only if it fails.
+int riavvia_processo(const char *path, char *const argv[]);
+#define execv riavvia_processo
 
 // reads and writes at an offset without moving the file position (thread-safe, as on POSIX)
 ssize_t pread(int fd, void *buf, size_t n, long long offset);

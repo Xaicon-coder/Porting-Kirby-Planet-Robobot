@@ -6,12 +6,13 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:  # (release.yml)
 
 permissions:
   contents: read
 
 concurrency:
-  group: motore-${{ github.ref }}
+  group: motore-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -46,7 +47,8 @@ jobs:
           sudo apt-get install -yq --no-install-recommends clang cmake ninja-build libvulkan-dev libshaderc-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libcurl4-openssl-dev libssl-dev mesa-vulkan-drivers \
             libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libxss-dev libxtst-dev \
-            libasound2-dev fonts-dejavu-core libvpx-dev libopus-dev libminiupnpc-dev
+            libasound2-dev libusb-1.0-0-dev ffmpeg pkg-config fonts-dejavu-core libvpx-dev libopus-dev \
+            libminiupnpc-dev
           git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl-b" -G Ninja -DCMAKE_BUILD_TYPE=Release
           sudo ninja -C "$RUNNER_TEMP/sdl-b" install
@@ -63,6 +65,16 @@ jobs:
         run: python3 planetport/prova.py prova3ds.3dsx --gpu vulkan --immagini prova-vulkan
       - name: Ricompilazione ed esecuzione, software
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-sw
+      - name: Launcher, controller e aggiornamenti
+        run: python3 planetport/prova_launcher.py --immagini prova-launcher
+      - name: Filmati in Full HD
+        run: python3 planetport/filmati/prova_filmati.py
+      - name: Preparazione guidata, dal dump al gioco
+        run: |
+          cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          ninja -C engine/build-senza
+          python3 planetport/pacchetto.py engine/build-senza/PlanetPort pacchetto/PlanetPort
+          python3 planetport/prova_preparazione.py pacchetto/PlanetPort prova3ds.3dsx --immagini prova-preparazione
       - name: Gioco a distanza
         run: |
           cmake -S planetport/rete -B build-rete -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -87,14 +99,37 @@ jobs:
           update: true
           pacboy: >-
             clang:p lld:p cmake:p ninja:p python:p sdl3:p freetype:p harfbuzz:p fontconfig:p curl:p openssl:p
-            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p libvpx:p opus:p miniupnpc:p
+            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p llvm-tools:p compiler-rt:p libusb:p
+            libvpx:p opus:p miniupnpc:p
       - name: Ricompilazione ed esecuzione
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-windows
+      - name: Launcher, controller e aggiornamenti
+        run: python3 planetport/prova_launcher.py --immagini prova-launcher
+      - name: Programma senza gioco e pacchetto
+        run: |
+          cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          ninja -C engine/build-senza
+          python3 planetport/pacchetto.py engine/build-senza/PlanetPort.exe pacchetto/PlanetPort --archivi --comprimi
+      - name: Preparazione guidata, dal dump al gioco
+        run: python3 planetport/prova_preparazione.py pacchetto/PlanetPort prova3ds.3dsx --immagini prova-preparazione
+      - name: Gioco per il telefono, con il compilatore del pacchetto
+        run: |
+          python3 engine/tools/extract.py prova3ds.3dsx dati --no-unpack
+          cp -r pacchetto/PlanetPort copia
+          copia/preparazione/python/python.exe copia/preparazione/telefono.py android dati prova.planetport
+          copia/preparazione/clang/bin/ld64.lld.exe --version
       - name: Gioco a distanza
         run: |
           cmake -S planetport/rete -B build-rete -G Ninja -DCMAKE_BUILD_TYPE=Release
           ninja -C build-rete && ./build-rete/prova_rete
           python3 planetport/prova_due.py --immagini prova-due
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlanetPort-windows-x64
+          path: |
+            pacchetto/PlanetPort-windows-x64.zip
+            pacchetto/PlanetPort-windows-x64.tar.gz
+          compression-level: 0
 
   apple:
     name: Mac (software) e compilazione iPhone
@@ -105,19 +140,40 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: prova3ds }
-      - run: brew install ninja sdl3
+      - run: brew install ninja sdl3 lld
       - name: Ricompilazione ed esecuzione su Mac
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-mac
-      - name: Compilazione per iPhone, senza firma
+      - name: Launcher e controller su Mac
+        run: python3 planetport/prova_launcher.py --immagini prova-launcher
+      - name: App iPhone senza gioco, per telefono e simulatore
         run: |
           git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
           sh engine/tools/build_sdl_ios.sh "$RUNNER_TEMP/sdl"
-          cd engine
-          cmake -S . -B build-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DGAME=prova3ds \
-            -DHOST_GAME="$PWD/build-prova3ds/prova3ds"
-          ninja -C build-ios prova3ds
-          xcrun vtool -show-build build-ios/prova3ds | grep -i 'platform IOS'
+          for sdk in iphoneos iphonesimulator; do
+            cmake -S engine -B engine/build-$sdk -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DSENZA_GIOCO=ON
+            ninja -C engine/build-$sdk PlanetPort
+          done
+          mkdir pacchetto
+          planetport/telefono/ipa.sh engine/build-iphoneos/PlanetPort pacchetto/PlanetPort-iphone-senza-gioco.ipa
+          planetport/telefono/ipa.sh engine/build-iphonesimulator/PlanetPort simulatore.ipa
+      - name: Gioco aggiunto all'app, come sul computer di chi gioca
+        run: |
+          python3 planetport/telefono/telefono.py iphone engine/data/prova3ds prova-telefono.ipa \
+            --ipa pacchetto/PlanetPort-iphone-senza-gioco.ipa
+          python3 planetport/telefono/telefono.py iphone engine/data/prova3ds prova-simulatore.ipa --ipa simulatore.ipa --emulatore
+          unzip -q prova-telefono.ipa -d prova-telefono
+          for f in PlanetPort Frameworks/gioco.dylib; do
+            xcrun vtool -show-build prova-telefono/Payload/PlanetPort.app/$f | grep -i 'platform IOS$'
+          done
+      - name: Esecuzione sul simulatore iPhone
+        timeout-minutes: 12
+        run: sh planetport/prova_iphone.sh prova-simulatore.ipa prova-iphone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlanetPort-iphone
+          path: pacchetto/PlanetPort-iphone-senza-gioco.ipa
+          compression-level: 0
 
   android:
     name: Android (software, emulatore) e compilazione ARM64
@@ -130,14 +186,26 @@ jobs:
         with: { name: prova3ds }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build
-      - name: Traduzione e app
+      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build clang lld
+      - name: App senza gioco
         working-directory: engine
+        env:  # la firma di chi pubblica; senza, quella di prova del runner
+          CHIAVE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          PLANETPORT_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          PLANETPORT_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          python3 tools/extract.py ../prova3ds.3dsx data/prova3ds --no-unpack
-          sh tools/regen.sh data/prova3ds prova3ds
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          tools/build_android.sh prova3ds arm64-v8a x86_64
+          if [ -n "$CHIAVE" ]; then
+            echo "$CHIAVE" | base64 -d > "$RUNNER_TEMP/chiave.jks"
+            export PLANETPORT_KEYSTORE="$RUNNER_TEMP/chiave.jks"
+          fi
+          tools/build_android.sh --senza-gioco arm64-v8a x86_64
+          mkdir ../pacchetto && cp build-android/PlanetPort.apk ../pacchetto/PlanetPort-android-senza-gioco.apk
+      - name: Gioco per l'app, come sul computer di chi gioca
+        run: |
+          python3 engine/tools/extract.py prova3ds.3dsx dati --no-unpack
+          python3 planetport/telefono/telefono.py android dati telefono.planetport
+          python3 planetport/telefono/telefono.py android dati emulatore.planetport --emulatore
       - name: Accelerazione dell'emulatore
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -151,4 +219,9 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: planetport/prova_android.sh engine/build-android/prova3ds.apk engine/data/prova3ds prova-android
+          script: planetport/prova_android.sh pacchetto/PlanetPort-android-senza-gioco.apk emulatore.planetport prova-android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlanetPort-android
+          path: pacchetto/PlanetPort-android-senza-gioco.apk
+          compression-level: 0

@@ -11,11 +11,14 @@ namespace launcher_pc {
 bool richiesto(int argc, char **argv);
 bool forzato(int argc, char **argv);
 
-// I file del gioco mancano: li chiede e li estrae dal dump in `cartella` (runtime/setup.h). Vero quando ci sono,
-// falso se il giocatore chiude la finestra.
-bool prepara(const std::string &cartella);
+// Il gioco va preparato (planetport/prepara): chiede il dump, se serve, e mostra l'avanzamento finché il gioco è pronto
+// in `cartella`. Vero quando lo è, falso se il giocatore chiude la finestra.
+bool prepara(const std::string &cartella, const std::string &mancanti);
 
 // Le impostazioni (g_settings, salvate mentre cambiano). Vero: gioca. Falso: esci.
 bool apri();
+
+// Il testo nella lingua del sistema
+const char *T(const char *it, const char *en);
 
 }  // namespace launcher_pc

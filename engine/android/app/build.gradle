@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.9.1' }
 
-// tools/build_android.sh passes: -Psdl=<SDL source folder> -Plibs=<folder of <abi>/*.so>
+// tools/build_android.sh passes: -Psdl=<SDL source folder> -Plibs=<folder of <abi>/*.so> -Prisorse=<assets>
 android {
     namespace 'io.github.xaiconcoder.planetport'
     compileSdk 35
@@ -8,12 +8,31 @@ android {
         applicationId 'io.github.xaiconcoder.planetport'
         minSdk 33  // the renderer needs Vulkan 1.3
         targetSdk 35
-        versionCode 1
-        versionName '0.1'
+        // 1.2.3 -> 10203
+        def versione = file('../../../planetport/VERSION').readLines()[0].trim()
+        def numeri = versione.tokenize('.')*.toInteger()
+        versionCode numeri[0] * 10000 + numeri[1] * 100 + numeri[2]
+        versionName versione
+        // l'app da pubblicare: il codice del gioco arriva con il pacchetto preparato sul computer (ImportaActivity)
+        resValue 'bool', 'senza_gioco', project.findProperty('senzaGioco') ?: 'false'
     }
     sourceSets.main {
         java.srcDir "${project.property('sdl')}/android-project/app/src/main/java"
         jniLibs.srcDir project.property('libs')
+        assets.srcDir project.property('risorse')
+    }
+    // PLANETPORT_KEYSTORE (file), _ALIAS, _PASS: la chiave di chi pubblica. Senza, quella di prova di questo computer:
+    // l'app si installa, ma non aggiorna una firmata altrove.
+    def chiave = System.getenv('PLANETPORT_KEYSTORE')
+    if (chiave) signingConfigs.create('pubblicazione') {
+        storeFile file(chiave)
+        storePassword System.getenv('PLANETPORT_KEYSTORE_PASS')
+        keyAlias System.getenv('PLANETPORT_KEYSTORE_ALIAS')
+        keyPassword System.getenv('PLANETPORT_KEYSTORE_PASS')
+    }
+    buildTypes.release {
+        minifyEnabled false
+        signingConfig signingConfigs.getByName(chiave ? 'pubblicazione' : 'debug')
     }
     lint { abortOnError false }
 }

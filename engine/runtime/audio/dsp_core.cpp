@@ -25,6 +25,7 @@ struct Dsp {
     u64 frames = 0;
     bool have_counter = false;  // a frame was processed since the DSP started: last_counter is its frame counter
     u16 last_counter = 0;
+    int repeat_status = 0;  // frames left to report buffer changes again
 };
 
 Dsp &dsp() {
@@ -88,6 +89,7 @@ void initialize(Dsp &d) {
     for (auto &s : d.sources) s.reset();
     reset_pipes(d);
     d.have_counter = false;
+    d.repeat_status = 0;
 }
 
 void sleep(Dsp &d) {
@@ -105,7 +107,12 @@ void wakeup(Dsp &d) {
     d.backup_mixer.reset();
     reset_pipes(d);
     d.have_counter = false;
+    d.repeat_status = 0;
 }
+
+// A late application may also be reading the status while the next one replaces it, so its own counter moving on does
+// not prove that it saw a change: changes are reported again for a few frames after it was last late.
+constexpr int kRepeatStatus = 4;
 
 StereoFrame generate_frame(Dsp &d) {
     const int ri = read_region_index();
@@ -114,7 +121,10 @@ StereoFrame generate_frame(Dsp &d) {
     // No new frame since the last one: the application, late, has not handled the last interrupt, nor read
     // the status written then (this frame's replaces it)
     const u16 counter = frame_counter(ri);
-    const bool status_unread = d.have_counter && counter == d.last_counter;
+    const bool late = d.have_counter && counter == d.last_counter;
+    if (late) d.repeat_status = kRepeatStatus;
+    const bool status_unread = d.repeat_status > 0;
+    if (d.repeat_status > 0) d.repeat_status--;
     d.have_counter = true;
     d.last_counter = counter;
 

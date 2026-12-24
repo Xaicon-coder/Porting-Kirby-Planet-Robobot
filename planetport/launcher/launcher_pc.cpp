@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "aggiorna.h"
+#include "../prepara/prepara.h"
 #include "loader.h"
 #include "platform.h"
 #include "settings.h"
@@ -44,7 +45,6 @@ bool italiano() {
     }();
     return it;
 }
-const char *T(const char *it, const char *en) { return italiano() ? it : en; }
 
 // ---- finestra e disegno
 SDL_Window *fin;
@@ -140,6 +140,10 @@ void sfondo() {
 void apri_finestra() {
     if (fin) return;
     SDL_SetHint(SDL_HINT_APP_NAME, "PlanetPort");
+#ifdef _WIN32
+    // (come frontend_init: la ricerca dei controller DirectInput può fermare l'avvio per 30 secondi)
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
     fin = SDL_CreateWindow("PlanetPort", 1120, 700, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!fin) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
@@ -244,7 +248,7 @@ void collega_controller(const SDL_Event &ev) {
 }
 
 // Per le prove automatiche, PLANETPORT_PROVA_LAUNCHER="passo,passo,...", uno per fotogramma: tasto:<nome SDL>,
-// clic:<x>/<y> (unità della finestra 1120x700), foto:<file.png>, aspetta:<fotogrammi>, esci; un controller finto con
+// clic:<x>/<y> (unità della finestra 1120x700), foto:<file.png>, aspetta:<fotogrammi>, esiste:<file> (lo aspetta), esci; un controller finto con
 // trascina:<file> (sulla finestra), pad:<vendor>:<product> (esadecimali), che resta collegato anche nel gioco,
 // e premi:<tasto SDL> o lascia:<tasto SDL>
 struct Prova {
@@ -265,6 +269,11 @@ struct Prova {
         if (attesa > 0) return void(attesa--);
         if (i >= passi.size()) return;
         const std::string p = passi[i++], a = p.substr(std::min(p.size(), p.find(':') + 1));
+        if (p.rfind("esiste:", 0) == 0) {
+            std::error_code ec;
+            if (!std::filesystem::exists(a, ec)) i--;
+            return;
+        }
         SDL_Event ev{};
         if (p.rfind("tasto:", 0) == 0) {
             ev.type = SDL_EVENT_KEY_DOWN;
@@ -356,6 +365,16 @@ const char *nome_scheda(int s) {
     }
 }
 
+bool filmati_convertiti() {  // (planetport/filmati)
+    static const bool ci_sono = [] {
+        std::error_code e;
+        for (std::filesystem::directory_iterator it(g_game.dir + "/filmati-hd", e), f; !e && it != f; it.increment(e))
+            if (it->path().extension() == ".mp4") return true;
+        return false;
+    }();
+    return ci_sono;
+}
+
 template <class V> void ruota(V &v, const std::vector<V> &scelte, int d) {
     auto it = std::find(scelte.begin(), scelte.end(), v);
     const int n = (int)scelte.size(), i = it == scelte.end() ? 0 : (int)(it - scelte.begin());
@@ -392,9 +411,9 @@ struct Qualita {
     int scale, msaa, aniso, tex_filter;
 };
 constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4, 0},
-                                {"Equilibrata", "Balanced", 0, 4, 16, 2},
-                                {"Alta", "High", 6, 4, 16, 2},
-                                {"Massima", "Maximum", 8, 8, 16, 2}};
+                                {"Equilibrata", "Balanced", 0, 4, 16, 1},
+                                {"Alta", "High", 6, 4, 16, 1},
+                                {"Massima", "Maximum", 8, 8, 16, 1}};
 constexpr int kNQualita = sizeof kQualita / sizeof kQualita[0];
 int qualita() {
     const Settings &s = g_settings;
@@ -414,7 +433,9 @@ Riga riga_qualita() {
     r.cambia = [q](int d) {
         const Qualita &n = kQualita[q < 0 ? 1 : (q + d + kNQualita) % kNQualita];
         g_settings.scale = n.scale, g_settings.msaa = n.msaa, g_settings.aniso = n.aniso;
-        if (!n.tex_filter || !g_settings.tex_filter) g_settings.tex_filter = n.tex_filter;  // (nitide o morbide: resta il gusto del giocatore)
+        // (il tipo di upscaling già scelto resta; se era spento, quello di serie)
+        if (!n.tex_filter) g_settings.tex_filter = 0;
+        else if (!g_settings.tex_filter) g_settings.tex_filter = Settings().tex_filter;
     };
     return r;
 }
@@ -447,8 +468,9 @@ Riga riga_fotogrammi() {
         r.nota = italiano() ? "Lo schermo può arrivare a " + max + " Hz ma ora è a " + questo + ": cambialo nelle impostazioni del sistema, o il gioco resta a 60."
                             : "The display can do " + max + " Hz but is set to " + questo + ": change it in the system's settings, or the game stays at 60.";
     else
-        r.nota = italiano() ? "Questo schermo è a " + questo + " Hz: per i 120 ne serve uno da almeno 120. Il gioco resta a 60."
-                            : "This display runs at " + questo + " Hz: 120 needs one of 120 Hz or more. The game stays at 60.";
+        r.nota = italiano() ? "Questo schermo " + (hz > 0 ? "è a " + questo + " Hz" : std::string("non dichiara la sua frequenza")) +
+                                  ": per i 120 ne serve uno da almeno 120. Il gioco resta a 60."
+                            : "This display " + (hz > 0 ? "runs at " + questo + " Hz" : std::string("does not say its refresh rate")) + ": 120 needs one of 120 Hz or more. The game stays at 60.";
     return r;
 }
 
@@ -586,13 +608,19 @@ std::vector<Riga> righe(int scheda) {
         an.cambia = [](int d) { ruota(s.aniso, {1, 2, 4, 8, 16}, d); };
         r.push_back(an);
         Riga tf;
-        const char *const filtri[] = {T("Originali", "Original"), T("Nitide", "Sharp"), T("Morbide", "Smooth")};
+        const char *const filtri[] = {T("Originali", "Original"), T("Pixel netti", "Sharp pixels"), T("Contorni lisci", "Smooth contours")};
         tf.nome = T("Upscaling delle texture", "Texture upscaling");
         tf.valore = filtri[std::clamp(s.tex_filter, 0, 2)];
-        tf.nota = T("Ridisegna in grande le piccole immagini del gioco, e i filmati con una scheda video dedicata. Nitide per i contorni netti.",
-                    "Redraws the game's small pictures larger, and videos on a dedicated graphics card. Sharp for crisp outlines.");
+        tf.nota = T("Ridisegna in grande le piccole immagini del gioco. Le scritte restano nitide in entrambi i modi.",
+                    "Redraws the game's small pictures larger. Lettering is crisp either way.");
         tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
         r.push_back(tf);
+        if (s.tex_filter || filmati_convertiti())
+            r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
+                                     filmati_convertiti() ? T("Le copie in Full HD che hai convertito prendono il posto dei filmati originali.",
+                                                              "The Full HD copies you converted take the place of the original videos.")
+                                                          : T("Un filtro delicato, che non accentua i difetti della compressione. Spento: come sul 3DS.",
+                                                              "A gentle filter that does not bring out compression artefacts. Off: as on the 3DS.")));
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));
@@ -1075,16 +1103,28 @@ bool richiesto(int argc, char **argv) {
     return !video || (strcmp(video, "dummy") && strcmp(video, "offscreen"));
 }
 
-bool prepara(const std::string &cartella) {
+const char *T(const char *it, const char *en) { return italiano() ? it : en; }
+
+bool prepara(const std::string &cartella, const std::string &mancanti) {
+    using preparazione::Fase;
     apri_finestra();
-    SDL_Process *figlio = nullptr;
-    std::string uscita, errore;
+    // solo il codice da rifare (un aggiornamento, o una preparazione interrotta): si parte senza chiedere niente
+    bool serve_dump = preparazione::serve(cartella, mancanti) == preparazione::Serve::Dump;
+    if (!serve_dump) preparazione::avvia("", cartella, mancanti);
     bool fatto = false, esci = false;
+    std::string avviso;
     SDL_FRect zona{};
-    auto chiedi = [&] {
-        if (figlio) return;
-        static const SDL_DialogFileFilter filtri[] = {{"Nintendo 3DS", "3ds;cci;cxi;app;cia"}, {"*", "*"}};
-        SDL_ShowOpenFileDialog(file_scelto, nullptr, fin, filtri, 2, nullptr, false);
+    auto premuto = [&] {
+        avviso.clear();
+        if (preparazione::in_corso()) {
+            preparazione::annulla();
+            serve_dump = preparazione::serve(cartella, mancanti) == preparazione::Serve::Dump;
+        } else if (!serve_dump) {
+            preparazione::avvia("", cartella, mancanti);
+        } else {
+            static const SDL_DialogFileFilter filtri[] = {{"Nintendo 3DS", "3ds;cci;cxi;app;cia"}, {"*", "*"}};
+            SDL_ShowOpenFileDialog(file_scelto, nullptr, fin, filtri, 2, nullptr, false);
+        }
     };
     while (!fatto && !esci) {
         std::string dump;
@@ -1093,68 +1133,63 @@ bool prepara(const std::string &cartella) {
             if (ev.type == SDL_EVENT_QUIT) esci = true;
             if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) dump = ev.drop.data;
             const float d = SDL_GetWindowPixelDensity(fin);
-            if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && dentro(zona, ev.button.x * d, ev.button.y * d)) chiedi();
-            if (const Azione a = azione(ev); a == CONFERMA || a == GIOCA_ORA) chiedi();
+            if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && dentro(zona, ev.button.x * d, ev.button.y * d)) premuto();
+            // (Annulla solo con il mouse: un tasto premuto per sbaglio non deve fermare tutto)
+            if (const Azione a = azione(ev); (a == CONFERMA || a == GIOCA_ORA) && !preparazione::in_corso()) premuto();
         }
         {
             std::lock_guard l(scelto_mtx);
             if (!scelto.empty()) dump.swap(scelto), scelto.clear();
         }
-        if (!dump.empty() && !figlio) {
-            const std::string exe = platform::exe_path();
-            const char *args[] = {exe.c_str(), "--setup", dump.c_str(), "--out", cartella.c_str(), nullptr};
-            const SDL_PropertiesID p = SDL_CreateProperties();
-            SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
-            SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-            SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
-            figlio = SDL_CreateProcessWithProperties(p);
-            SDL_DestroyProperties(p);
-            uscita.clear();
-            errore = figlio ? "" : SDL_GetError();
+        if (!dump.empty() && !preparazione::in_corso()) preparazione::avvia(dump, cartella, mancanti);
+        const preparazione::Vista v = preparazione::aggiorna();
+        if (v.fase == Fase::Errore) {
+            // i file letti restano buoni anche se la parte dopo si è fermata
+            serve_dump = preparazione::serve(cartella, mancanti) == preparazione::Serve::Dump;
+            avviso = v.errore;
         }
-        if (figlio) {
-            char b[512];
-            SDL_IOStream *io = SDL_GetProcessOutput(figlio);
-            for (size_t n; io && (n = SDL_ReadIO(io, b, sizeof b)) > 0;) uscita.append(b, n);
-            int codice = 0;
-            if (SDL_WaitProcess(figlio, false, &codice)) {
-                for (size_t n; io && (n = SDL_ReadIO(io, b, sizeof b)) > 0;) uscita.append(b, n);
-                SDL_DestroyProcess(figlio);
-                figlio = nullptr;
-                fatto = codice == 0;
-                if (!fatto) {  // l'ultima riga dice perché
-                    while (!uscita.empty() && isspace((unsigned char)uscita.back())) uscita.pop_back();
-                    errore = uscita.substr(uscita.rfind('\n') + 1);
-                    if (errore.empty()) errore = T("Il file non è stato letto.", "The file could not be read.");
-                }
-            }
-        }
+        fatto = v.fase == Fase::Fatto;
+        const bool lavora = preparazione::in_corso();
+
         inizia_fotogramma();
         disegna_logo(W / 2 - 60 * k, H / 2 - 270 * k, 120 * k);
         scrivi(T("Prepariamo il gioco", "Let's set the game up"), W / 2, H / 2 - 110 * k, 34, kBianco, true, CENTRO);
         float y = H / 2 - 62 * k;
-        for (const std::string &l : a_capo(T("PlanetPort non contiene il gioco. Scegli la copia fatta dalla tua cartuccia (.3ds, .cci, .cxi, .app o .cia), oppure trascinala qui. Il file non viene modificato e niente lascia il computer.",
-                                             "PlanetPort does not contain the game. Choose the copy made from your own cartridge (.3ds, .cci, .cxi, .app or .cia), or drop it here. The file is not changed and nothing leaves this computer."),
-                                           17, 760 * k)) {
+        const char *testo =
+            lavora ? T("Si fa una volta sola e può richiedere qualche minuto. Intanto puoi usare il computer.",
+                       "This is done only once and can take a few minutes. You can use the computer meanwhile.")
+            : serve_dump ? T("PlanetPort non contiene il gioco. Scegli la copia fatta dalla tua cartuccia (.3ds, .cci, .cxi, .app o .cia), oppure trascinala qui. Il file non viene modificato e niente lascia il computer.",
+                             "PlanetPort does not contain the game. Choose the copy made from your own cartridge (.3ds, .cci, .cxi, .app or .cia), or drop it here. The file is not changed and nothing leaves this computer.")
+                         : T("I file del gioco ci sono già: manca solo l'ultima parte, che riprende da dove era arrivata.",
+                             "The game files are already here: only the last part is missing, and it goes on from where it was.");
+        for (const std::string &l : a_capo(testo, 17, 760 * k)) {
             scrivi(l, W / 2, y, 17, kGrigio, false, CENTRO);
             y += 25 * k;
         }
-        zona = {W / 2 - 150 * k, H / 2 + 50 * k, 300 * k, 58 * k};
-        pulsante(zona, figlio ? T("Leggo il gioco…", "Reading the game…") : T("Scegli il file", "Choose the file"), !figlio, 20, !figlio);
-        y = H / 2 + 150 * k;
-        for (const std::string &l : a_capo(errore, 15, 860 * k)) {
-            scrivi(l, W / 2, y, 15, kPesca, false, CENTRO);
-            y += 22 * k;
+        if (lavora) {
+            const char *passo = v.fase == Fase::Lettura        ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
+                                : v.fase == Fase::Traduzione   ? T("2 di 3: traduco il gioco per il PC", "2 of 3: translating the game for the PC")
+                                                               : T("3 di 3: costruisco il programma", "3 of 3: building the program");
+            char percento[8];
+            snprintf(percento, sizeof percento, "%d%%", (int)(v.avanzamento * 100));
+            const SDL_FRect barra{W / 2 - 300 * k, H / 2 + 34 * k, 600 * k, 14 * k};
+            scrivi(passo, barra.x, barra.y - 14 * k, 16, kBianco);
+            scrivi(percento, barra.x + barra.w, barra.y - 14 * k, 16, kBianco, true, DX);
+            riquadro(barra, 7 * k, rgb(0xFFFFFF, 0.14f));
+            riquadro({barra.x, barra.y, std::max(barra.h, barra.w * v.avanzamento), barra.h}, 7 * k, rgb(0xF5568F), rgb(0xFFB199));
         }
+        zona = {W / 2 - 150 * k, H / 2 + (lavora ? 84 : 50) * k, 300 * k, 58 * k};
+        pulsante(zona, lavora ? T("Annulla", "Cancel") : serve_dump ? T("Scegli il file", "Choose the file") : T("Riprendi", "Continue"),
+                 !lavora, 20, !lavora);
+        y = H / 2 + 150 * k;
+        if (!lavora)
+            for (const std::string &l : a_capo(avviso, 15, 860 * k)) {
+                scrivi(l, W / 2, y, 15, kPesca, false, CENTRO);
+                y += 22 * k;
+            }
         mostra();
     }
-    if (figlio) {  // chiusa a metà: i file incompleti si rifanno la prossima volta
-        SDL_KillProcess(figlio, true);
-        SDL_WaitProcess(figlio, true, nullptr);
-        SDL_DestroyProcess(figlio);
-        std::error_code e;
-        std::filesystem::remove(std::filesystem::path(cartella) / "exheader.bin", e);
-    }
+    preparazione::annulla();
     chiudi_finestra();
     return fatto;
 }
