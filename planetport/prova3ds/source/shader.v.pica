@@ -1,0 +1,18 @@
+; Posizione per matrice, colore del vertice
+.fvec matrice[4]
+.constf uno(1.0, 1.0, 1.0, 1.0)
+.out posizione position
+.out colore color
+.alias inpos v0
+.alias incol v1
+
+.proc main
+	mov r0.xyz, inpos
+	mov r0.w, uno
+	dp4 posizione.x, matrice[0], r0
+	dp4 posizione.y, matrice[1], r0
+	dp4 posizione.z, matrice[2], r0
+	dp4 posizione.w, matrice[3], r0
+	mov colore, incol
+	end
+.end
