@@ -5,6 +5,10 @@
 
 Controlla lo sfondo blu, la piramide disegnata e in movimento, il tasto A (sfondo verde) e che due esecuzioni
 diano le stesse immagini, byte per byte.
+
+    python3 planetport/prova.py --controlla <cartella 1> <cartella 2>
+
+controlla le immagini di due esecuzioni fatte altrove (planetport/prova_android.sh).
 """
 import argparse
 import os
@@ -63,6 +67,10 @@ def esegui(programma, dati, cartella, gpu):
         sys.exit('ERRORE: il traduttore non ha trovato una parte del codice')
     if gpu and gpu != 'sw' and gpu not in r.stdout.lower():
         sys.exit('ERRORE: la grafica %s non è stata usata' % gpu)
+    return leggi(cartella)
+
+
+def leggi(cartella):
     immagini = {}
     for n in (60, 120, 180):
         percorso = os.path.join(cartella, 'shot_top_%06d.ppm' % n)
@@ -72,17 +80,24 @@ def esegui(programma, dati, cartella, gpu):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('programma')
+    a.add_argument('programma', nargs='?')
+    a.add_argument('--controlla', nargs=2, metavar='CARTELLA')
     a.add_argument('--gpu', choices=('sw', 'vulkan', 'metal'))
     a.add_argument('--immagini', help='cartella nuova in cui lasciare immagini e salvataggi')
     arg = a.parse_args()
-    subprocess.run([sys.executable, os.path.join(MOTORE, 'tools', 'port.py'), os.path.abspath(arg.programma), NOME,
-                    '--force'], check=True)
-    eseguibile = os.path.join(MOTORE, 'build-' + NOME, NOME + ('.exe' if os.name == 'nt' else ''))
-    dati = os.path.join(MOTORE, 'data', NOME)
-    base = os.path.abspath(arg.immagini) if arg.immagini else tempfile.mkdtemp(prefix='planetport-')
-    prima = esegui(eseguibile, dati, os.path.join(base, '1'), arg.gpu)
-    seconda = esegui(eseguibile, dati, os.path.join(base, '2'), arg.gpu)
+    if arg.controlla:
+        base = os.path.dirname(os.path.abspath(arg.controlla[0]))
+        prima, seconda = (leggi(c) for c in arg.controlla)
+    elif arg.programma:
+        subprocess.run([sys.executable, os.path.join(MOTORE, 'tools', 'port.py'), os.path.abspath(arg.programma), NOME,
+                        '--force'], check=True)
+        eseguibile = os.path.join(MOTORE, 'build-' + NOME, NOME + ('.exe' if os.name == 'nt' else ''))
+        dati = os.path.join(MOTORE, 'data', NOME)
+        base = os.path.abspath(arg.immagini) if arg.immagini else tempfile.mkdtemp(prefix='planetport-')
+        prima = esegui(eseguibile, dati, os.path.join(base, '1'), arg.gpu)
+        seconda = esegui(eseguibile, dati, os.path.join(base, '2'), arg.gpu)
+    else:
+        a.error('manca il programma')
 
     errori = []
     for n, sfondo in ((60, BLU), (120, BLU), (180, VERDE)):
@@ -99,7 +114,7 @@ def main():
             errori.append('immagine %d: due esecuzioni danno immagini diverse' % n)
     if prima[60] == prima[120]:
         errori.append('la piramide non si muove')
-    if not salvataggi_separati(eseguibile, dati, os.path.join(base, 'storie')):
+    if arg.programma and not salvataggi_separati(eseguibile, dati, os.path.join(base, 'storie')):
         errori.append('le due storie non hanno salvataggi separati')
     print('Immagini: %s' % base)
     if errori:

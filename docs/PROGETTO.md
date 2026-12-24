@@ -41,7 +41,7 @@ contenere il gioco già tradotto, e la traduzione va fatta da chi possiede il du
 | Sistema | Percorso previsto | Da verificare |
 |---|---|---|
 | Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso | dimensione e tempi |
-| Android | app senza gioco, più la parte tradotta compilata per ARM64 | porting di `runtime/`, che oggi non ha Android |
+| Android | app senza gioco, più la parte tradotta compilata per ARM64 | grafica Vulkan e prestazioni su un telefono vero; la CI prova l'emulatore con la grafica software |
 | iPhone | app senza gioco, più la parte tradotta come libreria, preparata sul computer e firmata da chi la installa | firma e memoria riservata su un iPhone vero |
 
 ## Prove
@@ -55,10 +55,26 @@ Senza il gioco, a ogni modifica:
 Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, sul computer di chi lo possiede:
 `engine/tests/games/0004000000183600/new-game.toml` avvia una partita nuova fino al filmato iniziale.
 
+## Storia difficile
+
+Una seconda storia, scelta nel launcher o nel menu in gioco, con un salvataggio suo (`story-hard/`). Le regole stanno in
+`engine/runtime/story_rules.cpp` e valgono solo nella storia, non in Arena, Meta Knightmare e sottogiochi.
+
+| Regola | Originale | Difficile |
+|---|---|---|
+| Danno a Kirby | con sconti quando ha poca vita | doppio, senza sconti |
+| Cibo | intero | metà; il pomodoro Maxim resta pieno |
+| Invulnerabilità dopo un colpo | 135 fotogrammi | 80 |
+| Vita dei nemici comuni e dei mid-boss | 100% | 150% |
+| Vita dei boss | 100%, meno dopo ogni sconfitta | 175%, sempre |
+
+Con due giocatori la vita dei nemici cresce di un altro 50%. `RECOMP_STORY=hard` forza la modalità e
+`RECOMP_STORY_TRACE=1` scrive nel log ogni colpo e ogni cura.
+
 ## Tappe
 
 1. Motore importato e provato con il programma libero.
-2. Robobot avviato su PC con il dump di Luciano, poi il primo livello.
+2. Robobot avviato su PC dal dump: menu, partita nuova e filmato iniziale riusciti il 24 dicembre 2026. Primo livello giocato per oltre tre minuti, non ancora completato.
 3. Preparazione guidata su Windows, in italiano.
 4. Porting su Android.
 5. Prova su iPhone vero.

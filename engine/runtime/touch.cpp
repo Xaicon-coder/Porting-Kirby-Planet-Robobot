@@ -228,7 +228,7 @@ void stroke(const SDL_FRect &r, float rad, float t, SDL_FColor c) {
 }  // namespace
 
 bool enabled() {
-    static const bool on = TARGET_OS_IOS || getenv("RECOMP_TOUCH");
+    static const bool on = HOST_MOBILE || getenv("RECOMP_TOUCH");
     return on;
 }
 

@@ -15,16 +15,22 @@
 #include <sys/stat.h>
 
 #include "platform.h"
-#if TARGET_OS_IOS
-#include <SDL3/SDL_main.h>  // UIKit owns the process: SDL starts the app and calls main() from it
+#if HOST_MOBILE
+#include <SDL3/SDL_main.h>  // the system owns the process: SDL starts the app and calls main() from it
 #endif
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
 #include "launcher.h"
-#if !defined(__APPLE__)
+#ifdef PLANETPORT_LAUNCHER
+#include "../../planetport/launcher/aggiorna.h"
+#include "../../planetport/launcher/launcher_pc.h"
+#endif
+#if !defined(__APPLE__) && !defined(__ANDROID__)
 #include "setup.h"
 #endif
 
@@ -47,7 +53,7 @@ static std::string choose_game(const std::filesystem::path &games_dir, const std
         g.icon = smdh_icon(g.dir + "/exefs/icon.bin");
         games.push_back(std::move(g));
     }
-    if (games.empty()) FATAL("no games in %s\n", games_dir.c_str());
+    if (games.empty()) FATAL("no games in %s\n", games_dir.string().c_str());
     std::sort(games.begin(), games.end(), [](const auto &a, const auto &b) { return a.name < b.name; });
     const std::string last_file = g_save_base + "/last_game.txt";
     std::string want;
@@ -85,10 +91,17 @@ static void fatal_dialog(const char *msg) {
 
 int main(int argc, char **argv) {
     g_argv = argv;
+#if defined(__ANDROID__)
+    platform::android_start();
+#endif
     if (argc > 1 && std::string(argv[1]) == "--emit-shaders") return gpu::emit_shaders(argc - 2, argv + 2);
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(__ANDROID__)
     // the game files from the player's own dump (runtime/setup.h), for the Windows packages that ship none
     if (argc > 1 && std::string(argv[1]) == "--setup") return setup::run(argc - 2, argv + 2);
+#endif
+#ifdef PLANETPORT_LAUNCHER
+    if (argc > 1 && std::string(argv[1]) == "--cerca-aggiornamenti") return aggiorna::da_riga_di_comando(false);
+    if (argc > 1 && std::string(argv[1]) == "--aggiorna") return aggiorna::da_riga_di_comando(true);
 #endif
     std::string dir = "data/" RECOMP_GAME;
     bool bundle = false;
@@ -97,13 +110,13 @@ int main(int argc, char **argv) {
     // Frameworks/, or lib/ on Linux), saves in platform::app_data_dir() (the app's own container on iOS)
     if (const std::string exe = platform::exe_path(); !exe.empty()) {
         const auto exe_dir = std::filesystem::path(exe).parent_path();
-        const auto res = TARGET_OS_IOS ? exe_dir : TARGET_OS_OSX ? exe_dir.parent_path() / "Resources" : exe_dir / "resources";
+        const auto res = HOST_MOBILE ? exe_dir : TARGET_OS_OSX ? exe_dir.parent_path() / "Resources" : exe_dir / "resources";
         const std::string app_support = platform::app_data_dir();
 #ifdef RECOMP_MODULES
         if (std::filesystem::exists(res / "games")) {
             bundle = true;
             g_save_base = app_support;
-            dir = choose_game(res / "games", TARGET_OS_IOS    ? exe_dir / "Frameworks"
+            dir = choose_game(res / "games", HOST_MOBILE    ? exe_dir / "Frameworks"
                                              : TARGET_OS_OSX ? exe_dir.parent_path() / "Frameworks"
                                                              : exe_dir / "lib");
         } else {
@@ -134,15 +147,34 @@ int main(int argc, char **argv) {
         // --save-dir=<folder>: the saves and settings somewhere else (a launcher keeps each game's in its own
         // folder; the packaged default is the app data folder)
         else if (a.rfind("--save-dir=", 0) == 0) g_save_base = a.substr(11);
+        else if (a == "--launcher" || a == "--play") continue;  // (planetport/launcher)
         else dir = a;
     }
     if (const char *v = getenv("RECOMP_VERBOSE")) g_verbose = atoi(v);
+#if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)
+    const bool launcher = launcher_pc::richiesto(argc, argv);
+#ifndef __APPLE__  // (runtime/setup.cpp is not in Mac builds)
+    if (launcher && !std::filesystem::exists(std::filesystem::path(dir) / "exheader.bin")) {
+        // a package's first start: the game files go where the next start finds them (resources/game)
+        const auto game = std::filesystem::path(platform::exe_path()).parent_path() / "resources" / "game";
+        if (!launcher_pc::prepara(game.string())) return 0;
+        execv(platform::exe_path().c_str(), argv);
+        FATAL("cannot restart: %s\n", strerror(errno));
+    }
+#endif
+#endif
     mem::init();
     load_game(dir);
     std::filesystem::create_directories(kernel::config_root());
     rt_log_open(kernel::config_root() + "/log.txt");
     if (bundle) g_fatal_hook = fatal_dialog;
     settings_load();
+#if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)
+    if (launcher && (g_settings.launcher || launcher_pc::forzato(argc, argv))) {
+        if (!launcher_pc::apri()) return 0;
+        settings_export();
+    }
+#endif
     story::boot();  // (before anything touches the save: each story has its own)
     std::filesystem::create_directories(kernel::save_root());
     cloud_boot();  // (a newer save from another device: runtime/cloud.cpp)

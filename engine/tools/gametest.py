@@ -68,8 +68,9 @@ def find_executable(name):
         except OSError:
             continue
         m = re.search(r'^GAME:STRING=(.*)$', text, re.M)
-        if m and m.group(1).strip() == name and os.access(os.path.join(d, name), os.X_OK):
-            return os.path.join(d, name)
+        exe = os.path.join(d, name + ('.exe' if os.name == 'nt' else ''))
+        if m and m.group(1).strip() == name and os.access(exe, os.X_OK):
+            return exe
     return None
 
 

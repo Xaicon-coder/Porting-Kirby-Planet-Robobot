@@ -20,11 +20,12 @@ static const char *const kVkVertexGLSL = "#version 450\n" VK_GLSL_ROUND R"(
 layout(std430, set = 0, binding = 15) readonly buffer GV { float gv[]; };
 layout(std430, set = 0, binding = 16) readonly buffer CV { float cv[]; };
 layout(std430, set = 0, binding = 17) readonly buffer IX { uint idx[]; };
+layout(std430, set = 0, binding = 18) readonly buffer LAST { vec4 last[]; };  // the last picture's (interpolation)
 layout(push_constant) uniform VsDraw {
     vec4 rt;    // w, h, depth scale, depth offset
     vec4 vp;    // viewport half width, half height, x, y
     vec4 clip;  // user clip plane
-    uvec4 flags;  // x: user clip plane enabled
+    uvec4 flags;  // x: user clip plane enabled, y: halfway from the last picture, z: vertex 0 in `last`
 } D;
 layout(location = 0) out vec4 v_color;
 layout(location = 1) out vec4 v_tc01;
@@ -37,7 +38,27 @@ float V(uint i, uint k) { return (i & 0x80000000u) != 0u ? cv[(i & 0x7fffffffu) 
 void main() {
     const uint vid = uint(gl_VertexIndex);
     const uint i = idx[vid];
-    const float x = V(i, 0u), y = V(i, 1u), z = V(i, 2u), w = V(i, 3u);
+    float x = V(i, 0u), y = V(i, 1u), z = V(i, 2u), w = V(i, 3u);
+    if (D.flags.y != 0u) {
+        // halfway between the last picture and this one, unless the triangle went too far to be the same one moving
+        // (a tenth of the screen), or is partly behind the camera; its three vertices decide alike
+        const uint t0 = vid - vid % 3u;
+        bool same = true;
+        for (uint k = t0; k < t0 + 3u; k++) {
+            const uint j = idx[k];
+            const vec4 a = last[D.flags.z + k];
+            const float bw = V(j, 3u);
+            if (!(a.w > 0.0 && bw > 0.0)) same = false;
+            else if (any(greaterThan(abs(a.xy / a.w - vec2(V(j, 0u), V(j, 1u)) / bw), vec2(0.2)))) same = false;
+        }
+        if (same) {
+            const vec4 a = last[D.flags.z + vid];
+            x = (a.x + x) * 0.5;
+            y = (a.y + y) * 0.5;
+            z = (a.z + z) * 0.5;
+            w = (a.w + w) * 0.5;
+        }
+    }
     vec4 pos;
     float px, py;
     if (w > 0.0) {
@@ -296,6 +317,21 @@ uvec4 g_decode_bytes(uint f, uint p0, uint p1, uint p2, uint p3) {
         else if (ff == 3u) v = ((cc.r >> 3) << 11) | ((cc.g >> 3) << 6) | ((cc.b >> 3) << 1) | (cc.a >> 7); \
         else v = ((cc.r >> 4) << 12) | ((cc.g >> 4) << 8) | ((cc.b >> 4) << 4) | (cc.a >> 4); \
         B[oo] = uint8_t(v & 255u); B[oo + 1u] = uint8_t((v >> 8) & 255u); } }
+)";
+
+// (interpolation) the clip positions of a flush's vertices, one per index, kept for the next picture: p = how many, where
+static const char *const kVkHistGLSL = R"(
+layout(std430, set = 0, binding = 0) readonly buffer B0 { float gv[]; };
+layout(std430, set = 0, binding = 1) readonly buffer B1 { float cv[]; };
+layout(std430, set = 0, binding = 2) readonly buffer B2 { uint idx[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer B3 { vec4 dst[]; };
+void main() {
+    const uint n = gl_WorkGroupID.x * 256u + gl_LocalInvocationIndex;
+    if (n >= p.x) return;
+    const uint i = idx[n], o = (i & 0x7fffffffu) * 24u;
+    dst[p.y + n] = (i & 0x80000000u) != 0u ? vec4(cv[o], cv[o + 1u], cv[o + 2u], cv[o + 3u])
+                                           : vec4(gv[o], gv[o + 1u], gv[o + 2u], gv[o + 3u]);
+}
 )";
 
 // upright display image: p = texture width, rows used, flip (bit 0) and black keyed out (bit 1), first row
