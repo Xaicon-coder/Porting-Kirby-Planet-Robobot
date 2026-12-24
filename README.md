@@ -204,13 +204,17 @@ PlanetPort/
 
 ## Licenza e marchi
 
-PlanetPort è software libero sotto **GPLv2 o successiva**, la stessa licenza di Azahar, che
-include e collega. Componenti di terze parti:
+L'app compilata è software libero sotto **GPLv3** ([LICENSE](LICENSE)), perché include parti di
+Azahar sotto GPLv3 o successiva. I sorgenti propri di PlanetPort restano sotto **GPLv2 o successiva**.
 
-- Azahar e Citra (GPLv2+)
+L'elenco completo dei componenti, con licenze e testi, è in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) e nell'app, in *Info > Licenze di terze parti*. I
+principali sono:
+
+- Azahar e Citra (GPLv3 o successiva e GPLv2 o successiva)
 - MoltenVK (Apache 2.0)
-- Dynarmic e oaknut (BSD/MIT)
-- OpenAL Soft (LGPL)
+- Dynarmic (0BSD) e oaknut (MIT)
+- OpenAL Soft (LGPLv2 o successiva)
 
 Kirby, Nintendo 3DS e i relativi marchi appartengono a Nintendo. PlanetPort non è affiliato a
 Nintendo né ad HAL Laboratory. Usa solo giochi che possiedi e di cui hai fatto il dump tu.

@@ -20,6 +20,12 @@ targets:
     platform: iOS
     sources:
       - PlanetPort
+      # License texts shown in Info > Licenze: single copy, shared with GitHub.
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../licenses
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: PlanetPort
