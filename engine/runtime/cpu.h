@@ -44,9 +44,13 @@ typedef struct {
     GuestFn fn;
     u32 entry;
 } GuestIC;
+#ifdef RECOMP_MODULO  // the game's code in a library of its own (runtime/modulo.h)
+#include "modulo.h"
+#else
 extern GuestIC *rt_ic;
 extern u32 rt_dispatch_gen;
 void rt_dispatch_ic(CPU *c, u32 unused);
+#endif
 #define IC_HIT(ic, t) __builtin_expect((ic).addr == (t) && (ic).gen == rt_dispatch_gen, 1)
 
 // A C++ class of the game, from its RTTI (tools/recomp/rtti.py): the address its objects' vtable pointer holds
@@ -60,8 +64,18 @@ typedef struct {
     const char *name;
     u32 base, size;
 } GuestCro;
+#ifdef RECOMP_MODULO
+extern RT_ESPORTA const GuestEntry guest_entries[];
+extern RT_ESPORTA const u32 guest_entry_count;
+extern RT_ESPORTA const GuestCro guest_cros[];
+extern RT_ESPORTA const u32 guest_cro_count;
+extern RT_ESPORTA const GuestClass guest_classes[];
+extern RT_ESPORTA const u32 guest_class_count;
+#endif
 
+#ifndef RECOMP_MODULO
 extern u8 *g_mem;  // 4 GiB host reservation mirroring the guest address space
+#endif
 #define MEMBASE g_mem
 
 typedef u16 __attribute__((aligned(1), may_alias)) u16_u;
@@ -75,6 +89,7 @@ typedef u64 __attribute__((aligned(1), may_alias)) u64_u;
 #define WR16(a, v) (*(u16_u *)(M + (u32)(a)) = (u16)(v))
 #define WR32(a, v) (*(u32_u *)(M + (u32)(a)) = (u32)(v))
 
+#ifndef RECOMP_MODULO
 void rt_dispatch(CPU *c, u32 unused);
 void rt_svc(CPU *c, u32 imm);
 // Set by the host when a thread with a higher priority than the running one became ready (an interrupt woke it):
@@ -82,6 +97,7 @@ void rt_svc(CPU *c, u32 imm);
 extern volatile u32 rt_preempt_flag;
 void rt_preempt(CPU *c);
 void rt_undefined(CPU *c, u32 addr, u32 word);
+#endif
 
 static inline u32 F2U(float f) { u32 u; memcpy(&u, &f, 4); return u; }
 static inline float U2F(u32 u) { float f; memcpy(&f, &u, 4); return f; }

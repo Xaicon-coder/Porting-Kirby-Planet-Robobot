@@ -3,6 +3,9 @@
 
 #include "cloud.h"
 #include "frontend.h"
+#ifdef PLANETPORT_SENZA_GIOCO
+#include "gioco.h"
+#endif
 #include "gpu_iface.h"
 #include "kernel.h"
 #include "loader.h"
@@ -28,6 +31,7 @@
 #ifdef PLANETPORT_LAUNCHER
 #include "../../planetport/launcher/aggiorna.h"
 #include "../../planetport/launcher/launcher_pc.h"
+#include "../../planetport/prepara/prepara.h"
 #endif
 #if !defined(__APPLE__) && !defined(__ANDROID__)
 #include "setup.h"
@@ -153,16 +157,32 @@ int main(int argc, char **argv) {
 #if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)
     const bool launcher = launcher_pc::richiesto(argc, argv);
 #ifndef __APPLE__  // (runtime/setup.cpp is not in Mac builds)
-    if (launcher && !std::filesystem::exists(std::filesystem::path(dir) / "exheader.bin")) {
-        // a package's first start: the game files go where the next start finds them (resources/game)
-        const auto game = std::filesystem::path(platform::exe_path()).parent_path() / "resources" / "game";
-        if (!launcher_pc::prepara(game.string())) return 0;
-        execv(platform::exe_path().c_str(), argv);
-        FATAL("cannot restart: %s\n", strerror(errno));
+    {
+        // a package's first start, or its first after an update that changes how the game is made: the game goes where
+        // the next start finds it (resources/game)
+        namespace fs = std::filesystem;
+        const std::string game = (fs::path(platform::exe_path()).parent_path() / "resources" / "game").string();
+        const std::string missing = g_save_base + "/missing_functions.txt";
+#ifdef PLANETPORT_SENZA_GIOCO
+        const auto needed = preparazione::serve(bundle ? dir : game, missing);
+#else
+        const auto needed = fs::exists(fs::path(dir) / "exheader.bin") ? preparazione::Serve::Niente : preparazione::Serve::Dump;
+#endif
+        if (needed != preparazione::Serve::Niente && launcher) {
+            if (!launcher_pc::prepara(game, missing)) return 0;
+            execv(platform::exe_path().c_str(), argv);
+            FATAL("cannot restart: %s\n", strerror(errno));
+        }
     }
 #endif
 #endif
     mem::init();
+#ifdef PLANETPORT_SENZA_GIOCO
+    if (std::string why; !gioco::carica(gioco::libreria(dir), why)) {
+        g_fatal_hook = fatal_dialog;
+        FATAL("cannot load the game (%s): start PlanetPort without --play to set it up\n", why.c_str());
+    }
+#endif
     load_game(dir);
     std::filesystem::create_directories(kernel::save_root());
     rt_log_open(kernel::save_root() + "/log.txt");

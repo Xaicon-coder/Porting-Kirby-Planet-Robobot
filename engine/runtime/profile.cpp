@@ -164,7 +164,7 @@
 #include "loader.h"
 
 // the game's classes (tools/recomp/rtti.py), for symbols
-#ifdef RECOMP_MODULES  // several games in one app: the loaded game's (set_game_classes)
+#ifdef RECOMP_CODICE_ESTERNO  // several games in one app: the loaded game's (set_game_classes)
 static const GuestClass *game_classes;
 static u32 game_class_count;
 void set_game_classes(const GuestClass *c, u32 count) {

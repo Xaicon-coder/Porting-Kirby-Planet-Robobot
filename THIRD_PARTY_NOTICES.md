@@ -27,6 +27,16 @@ Gli autori di 3dsrecomp non hanno approvato PlanetPort e non ne sono responsabil
 SDL3, FreeType, HarfBuzz, Fontconfig, curl, OpenSSL, shaderc e il loader Vulkan si installano a parte. Un pacchetto
 che li contiene deve includere anche le loro licenze.
 
+## Nel pacchetto per Windows
+
+Il pacchetto creato da `planetport/pacchetto.py` contiene anche, con le licenze in `licenses/`:
+
+| Che cosa | A che cosa serve | Licenza |
+|---|---|---|
+| clang, lld e compiler-rt ([LLVM](https://llvm.org), da MSYS2) | compilano il gioco sul computer di chi gioca | Apache-2.0 con eccezione LLVM |
+| [Python](https://www.python.org) | esegue il traduttore | PSF-2.0 |
+| [citra_system_archives](https://github.com/B3n30/citra_system_archives) di B3n30 | sostituti liberi degli archivi di sistema del 3DS | GPL-2.0 |
+
 ## Logo
 
 La scritta usa il carattere [Outfit](https://github.com/Outfitio/Outfit-Fonts), SIL Open Font License.

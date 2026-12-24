@@ -40,9 +40,25 @@ contenere il gioco già tradotto, e la traduzione va fatta da chi possiede il du
 
 | Sistema | Percorso previsto | Da verificare |
 |---|---|---|
-| Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso | dimensione e tempi |
+| Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso ([come funziona](#preparazione-guidata)) | tempi con Robobot su PC diversi |
 | Android | app senza gioco, più la parte tradotta compilata per ARM64 | grafica Vulkan e prestazioni su un telefono vero; la CI prova l'emulatore con la grafica software |
 | iPhone | app senza gioco, più la parte tradotta come libreria, preparata sul computer e firmata da chi la installa | firma e memoria riservata su un iPhone vero |
+
+### Preparazione guidata
+
+Il programma distribuito (`cmake -DSENZA_GIOCO=ON`) non contiene il gioco. Al primo avvio il launcher chiede il dump e:
+
+1. ne estrae i file in `resources/game` (`engine/runtime/setup.cpp`);
+2. traduce il codice in C e lo compila in una libreria, `gioco.dll`, con il Python e il clang del pacchetto
+   (`planetport/prepara/prepara.py`);
+3. si riavvia e la carica (`engine/runtime/gioco.cpp`).
+
+La libreria non dipende da nulla, neppure dalla libreria C: il programma le passa una tabella con ciò che le serve
+(`engine/runtime/modulo.h`). Lo stesso formato vale per ogni sistema. `gioco.txt` dice con quale versione degli strumenti
+è stata fatta: se un aggiornamento la cambia, o se una partita trova codice mancante, si ripete solo il passo 2.
+
+`planetport/pacchetto.py` mette insieme il pacchetto e si ferma se contiene file di un gioco;
+`planetport/prova_preparazione.py` lo prova dal dump al gioco avviato, con il nostro programma al posto di Robobot.
 
 ## Prove
 

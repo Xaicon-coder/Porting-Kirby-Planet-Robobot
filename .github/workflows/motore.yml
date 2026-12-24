@@ -63,6 +63,12 @@ jobs:
         run: python3 planetport/prova.py prova3ds.3dsx --gpu vulkan --immagini prova-vulkan
       - name: Ricompilazione ed esecuzione, software
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-sw
+      - name: Preparazione guidata, dal dump al gioco
+        run: |
+          cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          ninja -C engine/build-senza
+          python3 planetport/pacchetto.py engine/build-senza/PlanetPort pacchetto/PlanetPort
+          python3 planetport/prova_preparazione.py pacchetto/PlanetPort prova3ds.3dsx --immagini prova-preparazione
 
   windows:
     name: Windows (software)
@@ -82,9 +88,23 @@ jobs:
           update: true
           pacboy: >-
             clang:p lld:p cmake:p ninja:p python:p sdl3:p freetype:p harfbuzz:p fontconfig:p curl:p openssl:p
-            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p
+            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p llvm-tools:p compiler-rt:p
       - name: Ricompilazione ed esecuzione
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-windows
+      - name: Programma senza gioco e pacchetto
+        run: |
+          cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          ninja -C engine/build-senza
+          python3 planetport/pacchetto.py engine/build-senza/PlanetPort.exe pacchetto/PlanetPort --archivi --comprimi
+      - name: Preparazione guidata, dal dump al gioco
+        run: python3 planetport/prova_preparazione.py pacchetto/PlanetPort prova3ds.3dsx --immagini prova-preparazione
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlanetPort-windows-x64
+          path: |
+            pacchetto/PlanetPort-windows-x64.zip
+            pacchetto/PlanetPort-windows-x64.tar.gz
+          compression-level: 0
 
   apple:
     name: Mac (software) e compilazione iPhone
