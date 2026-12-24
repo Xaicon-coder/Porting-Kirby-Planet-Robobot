@@ -14,6 +14,7 @@
 
 #include "audio_iface.h"
 #include "cloud.h"
+#include "coop.h"
 #include "freecam.h"
 #include "gpu_iface.h"
 #include "loader.h"
@@ -64,7 +65,7 @@ struct Row {
     std::function<void()> activate;   // action rows
     bool header = false;              // section title, not selectable
 };
-enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SPEED, CONFIRM };
+enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SPEED, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -191,6 +192,7 @@ std::vector<Row> rows(Page p) {
         r.push_back({"Clock", clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
         r.push_back({"Graphics", "", "", nullptr, [] { push(GRAPHICS); }});
         r.push_back({"Speed & audio", "", "", nullptr, [] { push(SPEED); }});
+        if (coop::available()) r.push_back({"Play with a friend", "", "", nullptr, [] { push(COOP); }});
         if (!profile::stacks().kinds.empty())
             r.push_back({"Stack items", onoff(s.stack_items),
                          "Several of the same item share one pocket, as in New Horizons. Off: stacks go back to "
@@ -268,6 +270,28 @@ std::vector<Row> rows(Page p) {
                          });
                      }});
         break;
+    case COOP: {  // a second player over the network (coop.h)
+        const coop::View v = coop::view();
+        if (!v.open) {
+            r.push_back({"Open the game to a friend", "", "The game runs here; your friend joins with PlanetPort Player 2 and needs no "
+                                                          "copy of the game. For now they can only watch: their Kirby is in the works.",
+                         nullptr, [] {
+                             if (!coop::open()) say(coop::view().message);
+                         }});
+            if (!v.message.empty()) r.push_back({v.message, "", "", nullptr, nullptr, true});
+            break;
+        }
+        r.push_back({v.connected ? "Your friend is in" : "Waiting for your friend", v.details, "", nullptr, nullptr, true});
+        if (!v.connected) {
+            r.push_back({"Copy the invite", "", "Send it to your friend only: whoever has it can come in. It changes every time you "
+                                                "open the game.",
+                         nullptr, [v] { say(!v.invite.empty() && SDL_SetClipboardText(v.invite.c_str()) ? "Copied" : "No invite: check the network"); }});
+            if (!v.message.empty())
+                r.push_back({"Same network or VPN only", "", v.message, nullptr, [] {}});
+        }
+        r.push_back({"Stop playing together", "", "", nullptr, [] { coop::close(); }});
+        break;
+    }
     case CLOCK: {
         const s64 o = s.clock_offset;
         r.push_back({"3DS clock", clock_text("%a %d %b %Y, %H:%M:%S"),

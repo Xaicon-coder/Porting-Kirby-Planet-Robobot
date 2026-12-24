@@ -3,6 +3,7 @@
 #include "frontend.h"
 
 #include "cloud.h"
+#include "coop.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -416,6 +417,7 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
 #endif
     LOG("frontend: restarting\n");
     unsetenv("RECOMP_INPUT");  // a test script runs once
+    coop::close();
     if (const std::string exe = platform::exe_path(); !exe.empty()) execv(exe.c_str(), g_argv);
     FATAL("cannot restart: %s\n", strerror(errno));
 }
@@ -432,6 +434,7 @@ void frontend_quit() {
     store_geometry(window2);
     settings_save();
     cloud_quit();
+    coop::close();
     rt_exit(0);
 }
 
@@ -625,7 +628,8 @@ static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires,
     kernel::FramebufferInfo f = kernel::gsp_framebuffer(screen);
     int width = screen ? 320 : 400;
     const u32 fb = f.valid ? mem::vaddr_to_paddr(f.addr_left) : 0;
-    const u64 ver = !fb ? 0 : gpu::use_display_image(fb, f.stride, screen ? 320 : 400, hires.tex ? shown[screen] : 0, [&](const gpu::ScreenImage &si) {
+    const u64 ver = !fb ? 0 : gpu::use_display_image(fb, f.stride, screen ? 320 : 400, hires.tex && !coop::wants_screen(screen) ? shown[screen] : 0, [&](const gpu::ScreenImage &si) {
+        coop::screen(screen, si.px, si.w, si.h, si.pitch);
         int pitch = si.pitch;
         const u32 *img = screen == 1 ? bottom_stats(si.px, si.w, si.h, pitch) : si.px;
         if (!img) return;  // (keeps the texture as it is)
@@ -664,6 +668,7 @@ static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires,
     shown[screen] = ver;
     if (ver) return hires.tex;
     convert_fb(f, width, buf);
+    coop::screen(screen, buf, width, 240, width);
     int pitch = width;
     const u32 *pic = screen == 1 ? bottom_stats(buf, width, 240, pitch) : buf;  // (opaque: no alpha in guest memory)
     if (pic) update_screen_tex(native, pic, width, 240, pitch);
@@ -1183,6 +1188,7 @@ static void present() {
     SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
                                     : upload_screen(renderer, 1, hi_bottom, tex_bottom, bottom);
     gpu::present_images_done();
+    coop::frame();
     {
         const double ms = std::chrono::duration<double, std::milli>(steady_clock::now() - t).count();
         ui_times.get += ms;
@@ -1731,6 +1737,7 @@ void watch_poll();
 void frontend_run() {
     parse_script();
     watch_init();
+    coop::init();
     const bool det = kernel::deterministic();
     if (!det) {
         std::thread(audio_thread).detach();
@@ -1967,6 +1974,12 @@ void frontend_run() {
             u16 tx = 0, ty = 0;
             s16 sx, sy;
             poll_input(b, cx, cy, touch, tx, ty, sx, sy);
+            coop::poll();
+            if (coop::shared_pad()) {
+                const coop::Pad p2 = coop::second_pad();
+                b |= p2.buttons;
+                if (p2.cx || p2.cy) cx = p2.cx, cy = p2.cy;
+            }
             if (paused || menu::keyboard_open()) b = 0, cx = cy = sx = sy = 0, touch = false;
             {
                 std::lock_guard<std::mutex> lk(input_m);
