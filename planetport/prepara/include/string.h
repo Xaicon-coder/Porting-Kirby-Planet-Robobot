@@ -1,0 +1,5 @@
+// Quello che il codice tradotto usa di <string.h>: vedi math.h qui accanto.
+#pragma once
+#include <stddef.h>
+void *memcpy(void *, const void *, size_t);
+void *memset(void *, int, size_t);

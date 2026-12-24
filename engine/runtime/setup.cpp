@@ -591,6 +591,11 @@ int run(int argc, char **argv) {
     j += "  \"ncch_program_id\": \"" + hex64(u64(&nh[0x118])) + "\",\n";
     j += "  \"product_code\": \"" + json_text(&nh[0x150], 16) + "\",\n";
     j += "  \"compressed\": " + std::string(exheader[0xD] & 1 ? "true" : "false") + ",\n";
+    // where the program goes in memory: the recompiler reads it from here (tools/recomp/image.py)
+    for (const auto &[name, at] : {std::pair{"text", 0x10}, {"rodata", 0x20}, {"data", 0x30}})
+        j += "  \"" + std::string(name) + "\": {\"addr\": " + std::to_string(u32(&exheader[at])) + ", \"pages\": " +
+             std::to_string(u32(&exheader[at + 4])) + ", \"size\": " + std::to_string(u32(&exheader[at + 8])) + "},\n";
+    j += "  \"bss_size\": " + std::to_string(u32(&exheader[0x3C])) + ",\n";
     j += "  \"exheader_size\": " + std::to_string(exh_size) + ",\n";
     j += "  \"code_size\": " + std::to_string(code.size()) + ",\n";
     j += "  \"romfs_level3_offset\": " + std::to_string(l3_off) + ",\n";
