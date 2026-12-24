@@ -64,6 +64,10 @@ PlanetPort/
    so the bridge is configured inside azahar's directory scope (inherits `include_directories(src)`,
    compile definitions such as `ENABLE_VULKAN`, and `CMAKE_SOURCE_DIR` stays azahar's root,
    which azahar's externals rely on).
+4. `externals/CMakeLists.txt`, `ssl_c.cpp`, `am.cpp`, `http_c.cpp`: LibreSSL is left out on iOS,
+   because its old OpenSSL and SSLeay licenses are incompatible with the GPL. Random bytes come
+   from `arc4random_buf`; HTTPS requests made by games (`http:C`) complete as failed. Plain HTTP
+   and the multiplayer rooms (ENet) do not use it. `ci_build.sh` fails if LibreSSL is linked.
 
 No other non-Qt core file uses macOS-only APIs (verified by grep at the pinned commit).
 oaknut (JIT code blocks) already handles `TARGET_OS_IPHONE` with RW<->RX `mprotect` toggling.
