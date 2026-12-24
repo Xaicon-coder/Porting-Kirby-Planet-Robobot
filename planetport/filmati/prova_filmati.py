@@ -37,9 +37,18 @@ def main():
             errori.append('impronte: %d fotogrammi su 150' % fotogrammi)
         for primo, attesi in ((0, 120), (60, 60)):  # dall'inizio, e da metà filmato
             r = subprocess.run([programma, hd, crudo, str(primo), '33'], stdout=subprocess.PIPE, text=True, check=True).stdout.split()
-            print('dal fotogramma %d: %s mostrati, %s in Full HD, differenza massima %s' % (primo, *r))
+            print('dal fotogramma %d: %s mostrati, %s in Full HD, differenza massima %s' % (primo, *r[:3]))
             if int(r[1]) < attesi or float(r[2]) > 12:
                 errori.append('dal fotogramma %d i fotogrammi in Full HD non sono quelli giusti' % primo)
+        # una pausa a metà: ffmpeg si chiude da sé, e alla ripresa i fotogrammi tornano in Full HD
+        with subprocess.Popen([programma, hd, crudo, '0', '33', '60'], stdout=subprocess.PIPE, text=True) as p:
+            p.stdout.readline()
+            aperti = [s for s in subprocess.run(['ps', '-o', 'stat=', '--ppid', str(p.pid)], stdout=subprocess.PIPE, text=True)
+                      .stdout.split() if not s.startswith('Z')]
+            r = p.stdout.readline().split()
+        print('con una pausa: %d ffmpeg aperti, %s fotogrammi su 90 in Full HD dopo, differenza massima %s' % (len(aperti), r[3], r[2]))
+        if aperti or int(r[3]) < 60 or float(r[2]) > 12:
+            errori.append('la pausa del filmato')
         if errori:
             sys.exit('ERRORE:\n  ' + '\n  '.join(errori))
         print('PROVA SUPERATA')

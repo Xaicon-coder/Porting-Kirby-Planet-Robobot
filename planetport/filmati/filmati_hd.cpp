@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <condition_variable>
 #include <cstdio>
@@ -30,6 +31,10 @@ constexpr int kColonne = 20, kRighe = 12, kCelle = kColonne * kRighe;  // l'impr
 constexpr int kW = 1080, kH = 1800;  // il fotogramma convertito, ruotato come nella memoria del gioco
 constexpr int kTolleranza = 4;       // differenza media di luminosità per riquadro, su 255
 constexpr size_t kPronti = 8;        // fotogrammi letti in anticipo
+constexpr int kPiuChiaro = 1;        // la texture del gioco è più chiara della copia di circa un livello su 255
+constexpr int kVantaggio = kCelle / 6;  // quanto può essere meno simile il fotogramma atteso e vincere lo stesso
+constexpr int kTenuta = 6;           // fotogrammi non ancora letti per cui resta l'ultimo mostrato
+constexpr auto kInattivo = std::chrono::seconds(5);  // senza richieste per tanto, il filmato è stato saltato
 
 struct Filmato {
     std::string file;
@@ -109,7 +114,13 @@ struct Lettore {
             {
                 std::unique_lock<std::mutex> l(m);
                 if (n < voluto) continue;  // in ritardo: si salta
-                cv.wait(l, [&] { return ferma || coda.size() < kPronti; });
+                if (!cv.wait_for(l, kInattivo, [&] { return ferma || coda.size() < kPronti; })) {
+                    // saltato, o in pausa: ffmpeg non resta aperto; se il filmato riprende si riapre da lì
+                    SDL_KillProcess(p, true);
+                    coda.clear();
+                    fine = true;
+                    return;
+                }
                 if (ferma) break;
             }
             Immagine i = converti(yuv.data());
@@ -165,6 +176,8 @@ struct Lettore {
 std::unique_ptr<Lettore> lettore;
 int in_corso = -1, ultimo = -1;  // il filmato e il suo ultimo fotogramma riconosciuto
 int sconosciuti = 0;             // texture di fila che non sono di nessun filmato
+Immagine mostrata;               // l'ultimo fotogramma dato, e quanti ne sono mancati da allora
+int mancati = 0;
 
 // La texture tiene il fotogramma ruotato di 90 gradi e capovolto: il punto dritto (x, y) è alla riga 511 - x e alla
 // colonna 239 - y
@@ -179,7 +192,7 @@ void impronta(const uint32_t *t, uint8_t *celle) {
                     somma += 77 * (p & 255) + 150 * (p >> 8 & 255) + 29 * (p >> 16 & 255);
                 }
             }
-            celle[r * kColonne + c] = (uint8_t)(somma / 400 >> 8);
+            celle[r * kColonne + c] = (uint8_t)std::max(0, (int)(somma / 400 >> 8) - kPiuChiaro);
         }
 }
 int distanza(const uint8_t *a, const uint8_t *b, int limite) {
@@ -187,13 +200,17 @@ int distanza(const uint8_t *a, const uint8_t *b, int limite) {
     for (int i = 0; i < kCelle && d < limite; i++) d += std::abs(a[i] - b[i]);
     return d;
 }
-// il fotogramma più simile tra da e a; a parità, il più vicino a `atteso`
+// il fotogramma più simile tra da e a; a parità, il più vicino a `atteso`. `atteso` stesso vince anche se è un poco
+// meno simile: nelle scene quasi ferme i fotogrammi vicini si distinguono appena
 int cerca(const Filmato &f, const uint8_t *q, int da, int a, int atteso, int &migliore) {
     int n = -1;
     for (int i = std::max(0, da); i < std::min(a, f.fotogrammi); i++) {
         const int d = distanza(q, &f.impronte[(size_t)i * kCelle], migliore + 1);
         if (d < migliore || (d == migliore && (n < 0 || std::abs(i - atteso) < std::abs(n - atteso)))) migliore = d, n = i;
     }
+    if (n >= 0 && n != atteso && atteso >= da && atteso < std::min(a, f.fotogrammi) &&
+        distanza(q, &f.impronte[(size_t)atteso * kCelle], INT_MAX) <= migliore + kVantaggio)
+        return atteso;
     return n;
 }
 
@@ -238,18 +255,21 @@ void apri(const std::string &cartella) {
 }
 bool pronti() { return !elenco.empty(); }
 
-Immagine fotogramma(const uint32_t *texture) {
+namespace {
+
+Immagine riconosci(const uint32_t *texture) {
     if (elenco.empty()) return nullptr;
     uint8_t q[kCelle];
     impronta(texture, q);
     int d = kTolleranza * kCelle, n = -1;
-    if (in_corso >= 0) n = cerca(elenco[in_corso], q, ultimo - 2, ultimo + 30, ultimo + 1, d);
+    if (in_corso >= 0) n = cerca(elenco[in_corso], q, ultimo - 15, ultimo + 30, ultimo + 1, d);
     if (n < 0) {
         // un'immagine quasi uniforme (nero, dissolvenze) sta in troppi posti per dire quale filmato è
         const auto [lo, hi] = std::minmax_element(q, q + kCelle);
         if (*hi - *lo >= 24)
             for (int i = 0; i < (int)elenco.size(); i++)
-                if (const int k = cerca(elenco[i], q, 0, INT_MAX, 0, d); k >= 0) n = k, in_corso = i;
+                if (const int k = cerca(elenco[i], q, 0, INT_MAX, -1, d); k >= 0) n = k, in_corso = i;
+        mostrata.reset();
         if (n < 0) {
             if (lettore && ++sconosciuti > 30) lettore.reset(), in_corso = -1;
             return nullptr;
@@ -262,7 +282,7 @@ Immagine fotogramma(const uint32_t *texture) {
         std::unique_lock<std::mutex> l(lettore->m);
         const bool vuoto = lettore->fine && lettore->coda.empty();
         l.unlock();
-        if (vuoto && n + 30 < elenco[in_corso].fotogrammi) lettore.reset();
+        if (vuoto && n + 30 < elenco[in_corso].fotogrammi) lettore.reset(), mostrata.reset();
     }
     if (!lettore) {
         lettore = std::make_unique<Lettore>();
@@ -270,7 +290,22 @@ Immagine fotogramma(const uint32_t *texture) {
         if (da >= elenco[in_corso].fotogrammi || !lettore->avvia(elenco[in_corso].file, da)) return nullptr;
         return nullptr;
     }
-    return lettore->prendi(n);
+    if (Immagine i = lettore->prendi(n)) {
+        mancati = 0;
+        return mostrata = std::move(i);
+    }
+    if (++mancati > kTenuta) mostrata.reset();
+    return mostrata;
+}
+
+}  // namespace
+
+Immagine fotogramma(const uint32_t *texture) {
+    Immagine i = riconosci(texture);
+    static const bool registro = getenv("PLANETPORT_FILMATI_LOG") != nullptr;
+    if (registro && !elenco.empty())
+        fprintf(stderr, "filmati: filmato %d fotogramma %d %s\n", in_corso, ultimo, i ? "Full HD" : "originale");
+    return i;
 }
 
 }  // namespace filmati
