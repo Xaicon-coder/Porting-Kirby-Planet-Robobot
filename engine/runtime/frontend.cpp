@@ -270,7 +270,7 @@ static int pip_finger_at(float wx, float wy);
 static void pip_finger_gesture(int mode, int phase, float x0, float y0, float x1, float y1);
 static std::atomic<bool> in_background;  // (iOS) the app is not on screen: nothing runs or draws
 
-#if TARGET_OS_IOS
+#if HOST_MOBILE
 // Leaving the screen: the menu opens, which pauses the game and saves the settings, so the player comes back to a
 // paused game; nothing is drawn meanwhile (iOS refuses GPU work from the background). SDL calls this on the main
 // thread while the main loop polls events.
@@ -298,13 +298,13 @@ void frontend_init() {
         setenv("GPU_SCALE", "1", 0);
         kernel::det_set_hooks({det_vblank, hid_tick, kernel::dsp_tick});
     }
-    if (!TARGET_OS_IOS && touch::enabled()) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");  // the mouse is a finger
-#if TARGET_OS_IOS
+    if (!HOST_MOBILE && touch::enabled()) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");  // the mouse is a finger
+#if HOST_MOBILE
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown");
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");  // dimmed; a swipe from the bottom edge needs two goes
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
-#if TARGET_OS_IOS
+#if HOST_MOBILE
     SDL_AddEventWatch(app_events, nullptr);
 #endif
     {  // a gamepad already connected (its "added" event may have gone to the game list of a multi-game app)
@@ -320,7 +320,7 @@ void frontend_init() {
     gpu::init();
     present_on = gpu::present_device(&present_dev);
     window = SDL_CreateWindow(g_game.name.c_str(), layouts[layout].w * scale, layouts[layout].h * scale,
-                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (TARGET_OS_IOS ? SDL_WINDOW_FULLSCREEN : 0) |
+                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (HOST_MOBILE ? SDL_WINDOW_FULLSCREEN : 0) |
                                   (present_on ? SDL_WINDOW_VULKAN : 0));
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     restore_geometry(window, g_settings.geom);
@@ -410,7 +410,7 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
     store_geometry(window2);
     settings_save();
     cloud_quit();  // (the save, if it changed, uploaded first)
-#if TARGET_OS_IOS
+#if HOST_MOBILE
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, g_game.title.c_str(), ios_message, window);
     _exit(0);
 #endif
@@ -1978,7 +1978,7 @@ void frontend_run() {
             update_touch_layout();
             // (on iOS only with a hardware keyboard: the game's own keyboard is tapped on the touch screen, and the
             // system's on-screen one would cover the controls)
-            if (const bool want = profile::keyboard_active() && (!TARGET_OS_IOS || SDL_HasKeyboard()); want != typing) {
+            if (const bool want = profile::keyboard_active() && (!HOST_MOBILE || SDL_HasKeyboard()); want != typing) {
                 typing = !typing;
                 key_taps.clear();
                 if (typing) SDL_StartTextInput(window);

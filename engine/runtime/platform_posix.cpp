@@ -25,6 +25,34 @@
 
 namespace platform {
 
+#if defined(__ANDROID__)
+// Android/data/<package>/files: game/ holds the game files, saves/ the saves
+static std::string android_files() {
+    const char *p = SDL_GetAndroidExternalStoragePath();
+    if (!p) p = SDL_GetAndroidInternalStoragePath();
+    return p ? p : ".";
+}
+
+void android_start() {
+    if (chdir(android_files().c_str()) != 0) return;
+    FILE *f = fopen("ambiente.txt", "r");
+    if (!f) return;
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (char *eq = strchr(line, '=')) {
+            *eq = 0;
+            setenv(line, eq + 1, 1);
+        }
+    }
+    fclose(f);
+}
+
+// (the process is the system's: the game files are looked for next to this name, which no file has)
+std::string exe_path() { return android_files() + "/planetport"; }
+
+std::string app_data_dir() { return android_files() + "/saves"; }
+#else
 std::string exe_path() {
     char buf[PATH_MAX];
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
@@ -36,6 +64,7 @@ std::string app_data_dir() {
     const char *home = getenv("HOME");
     return std::string(home ? home : ".") + "/.local/share/3dsrecomp";
 }
+#endif
 
 const char *module_suffix() { return ".so"; }
 

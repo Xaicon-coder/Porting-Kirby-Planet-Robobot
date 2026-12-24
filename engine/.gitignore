@@ -13,3 +13,5 @@ shots/
 games/*/vsprograms.bin
 external/
 pgo/
+android/.gradle/
+android/app/build/

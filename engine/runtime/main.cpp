@@ -14,8 +14,8 @@
 #include <sys/stat.h>
 
 #include "platform.h"
-#if TARGET_OS_IOS
-#include <SDL3/SDL_main.h>  // UIKit owns the process: SDL starts the app and calls main() from it
+#if HOST_MOBILE
+#include <SDL3/SDL_main.h>  // the system owns the process: SDL starts the app and calls main() from it
 #endif
 
 #include <algorithm>
@@ -23,7 +23,7 @@
 #include <fstream>
 
 #include "launcher.h"
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(__ANDROID__)
 #include "setup.h"
 #endif
 
@@ -84,8 +84,11 @@ static void fatal_dialog(const char *msg) {
 
 int main(int argc, char **argv) {
     g_argv = argv;
+#if defined(__ANDROID__)
+    platform::android_start();
+#endif
     if (argc > 1 && std::string(argv[1]) == "--emit-shaders") return gpu::emit_shaders(argc - 2, argv + 2);
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(__ANDROID__)
     // the game files from the player's own dump (runtime/setup.h), for the Windows packages that ship none
     if (argc > 1 && std::string(argv[1]) == "--setup") return setup::run(argc - 2, argv + 2);
 #endif
@@ -96,13 +99,13 @@ int main(int argc, char **argv) {
     // Frameworks/, or lib/ on Linux), saves in platform::app_data_dir() (the app's own container on iOS)
     if (const std::string exe = platform::exe_path(); !exe.empty()) {
         const auto exe_dir = std::filesystem::path(exe).parent_path();
-        const auto res = TARGET_OS_IOS ? exe_dir : TARGET_OS_OSX ? exe_dir.parent_path() / "Resources" : exe_dir / "resources";
+        const auto res = HOST_MOBILE ? exe_dir : TARGET_OS_OSX ? exe_dir.parent_path() / "Resources" : exe_dir / "resources";
         const std::string app_support = platform::app_data_dir();
 #ifdef RECOMP_MODULES
         if (std::filesystem::exists(res / "games")) {
             bundle = true;
             g_save_base = app_support;
-            dir = choose_game(res / "games", TARGET_OS_IOS    ? exe_dir / "Frameworks"
+            dir = choose_game(res / "games", HOST_MOBILE    ? exe_dir / "Frameworks"
                                              : TARGET_OS_OSX ? exe_dir.parent_path() / "Frameworks"
                                                              : exe_dir / "lib");
         } else {
