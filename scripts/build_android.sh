@@ -52,6 +52,7 @@ if find "$WORK/lib" -iname "libssl*" -o -iname "libcrypto*" | grep .; then
     echo "error: OpenSSL or LibreSSL libraries were bundled" >&2
     exit 1
 fi
+ls -sh "$WORK"/lib/* "$WORK/assets/licenses"
 rm -rf "$WORK"
 ls -lh "$OUTPUT"
 echo "==> Done: $OUTPUT"

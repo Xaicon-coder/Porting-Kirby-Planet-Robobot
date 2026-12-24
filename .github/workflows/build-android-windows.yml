@@ -98,7 +98,10 @@ jobs:
       - name: Start Android emulator
         env:
           IMAGE: system-images;android-34;google_apis;x86_64
+          # avdmanager and the emulator otherwise look in different folders on these machines.
+          ANDROID_AVD_HOME: ${{ github.workspace }}/avd
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           sudo chmod 666 /dev/kvm
           TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" >/dev/null
@@ -107,7 +110,8 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -memory 4096 >emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
-            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
+            || { cat emulator.log; exit 1; }
       - name: Open the app
         run: bash scripts/smoke_android.sh PlanetPort-android.apk android.png
       - name: Upload screenshot

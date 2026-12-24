@@ -35,7 +35,7 @@ cartella che hai scelto al primo avvio.
 
 ## Windows
 
-Serve Windows 10 o 11 a 64 bit, con una scheda grafica che supporti OpenGL 4.3 o Vulkan.
+Serve Windows 11, oppure Windows 10 dalla versione 1903, a 64 bit, con una scheda grafica che supporti OpenGL 4.3 o Vulkan.
 
 1. Estrai tutto `PlanetPort-windows.zip` e apri `PlanetPort.exe`.
 2. Se Windows segnala che manca `VCRUNTIME140.dll` o `MSVCP140.dll`, installa

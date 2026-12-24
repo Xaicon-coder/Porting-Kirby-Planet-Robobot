@@ -52,6 +52,11 @@ cmake --build "$BUILD_DIR" --target bundle
 rm -rf "$OUTPUT"
 mkdir -p "$OUTPUT"
 cp -R "$BUILD_DIR/bundle/." "$OUTPUT/"
+# windeployqt also copies libraries that this program never loads: FFmpeg (its Qt plugin is removed
+# by azahar's bundling) and the DirectX 12 shader compiler, whose dxil.dll is not free software.
+# icuuc.dll is a copy of the one in Windows, which has it since Windows 10 version 1903.
+rm -f "$OUTPUT"/av{codec,format,util}-*.dll "$OUTPUT"/sw{resample,scale}-*.dll \
+    "$OUTPUT"/dxcompiler.dll "$OUTPUT"/dxil.dll "$OUTPUT"/icuuc.dll
 bash "$ROOT/scripts/port_licenses.sh" windows "$AZAHAR_DIR" "$OUTPUT/licenze"
 cp "$ROOT/ports/windows/LEGGIMI.txt" "$OUTPUT/"
 
@@ -64,4 +69,5 @@ if find "$OUTPUT" -iname "libssl*" -o -iname "libcrypto*" | grep .; then
     echo "error: OpenSSL or LibreSSL libraries were bundled" >&2
     exit 1
 fi
+(cd "$OUTPUT" && find . -type f -exec ls -s {} +)
 echo "==> Done: $OUTPUT"
