@@ -88,7 +88,7 @@ jobs:
           update: true
           pacboy: >-
             clang:p lld:p cmake:p ninja:p python:p sdl3:p freetype:p harfbuzz:p fontconfig:p curl:p openssl:p
-            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p llvm-tools:p compiler-rt:p
+            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p llvm-tools:p compiler-rt:p libusb:p
       - name: Ricompilazione ed esecuzione
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-windows
       - name: Programma senza gioco e pacchetto
