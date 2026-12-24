@@ -1,11 +1,16 @@
 #!/bin/sh
-# La prova di planetport/prova.py su un dispositivo Android collegato con adb (nella CI, l'emulatore):
+# La prova di planetport/prova.py sull'emulatore Android. Usa adb root, che i telefoni normali non hanno: i file copiati
+# con adb appartengono alla shell e l'app non li può leggere, quindi vanno assegnati all'app.
 #   planetport/prova_android.sh <app.apk> <cartella dati del programma> <cartella per le immagini>
 set -e
 APK=$1 DATI=$2 FUORI=$3
 APP=io.github.xaiconcoder.planetport
-CASA=/sdcard/Android/data/$APP/files
+CARTELLA=/data/media/0/Android/data/$APP
+CASA=$CARTELLA/files
+adb root
+adb wait-for-device
 adb install -r "$APK"
+UTENTE=$(adb shell stat -c %u /data/data/$APP | tr -d '\r')
 mkdir -p "$FUORI"
 cat > "$FUORI/ambiente.txt" <<FINE
 SDL_AUDIO_DRIVER=dummy
@@ -21,6 +26,8 @@ for giro in 1 2; do
   adb shell mkdir -p "$CASA/game"
   for f in exheader.bin code.bin info.json; do adb push "$DATI/$f" "$CASA/game/$f" >/dev/null; done
   adb push "$FUORI/ambiente.txt" "$CASA/ambiente.txt" >/dev/null
+  adb shell chown -R "$UTENTE:ext_data_rw" "$CARTELLA"
+  adb shell restorecon -R "$CARTELLA"
   adb logcat -c
   adb shell am start -W -n $APP/.PlanetPortActivity
   i=0
