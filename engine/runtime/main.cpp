@@ -96,6 +96,9 @@ int main(int argc, char **argv) {
     g_argv = argv;
 #if defined(__ANDROID__)
     platform::android_start();
+#elif TARGET_OS_IOS
+    // a folder that can be written, for what the tests ask for (RECOMP_SHOT, ...)
+    if (const char *home = getenv("HOME")) (void)chdir((std::string(home) + "/tmp").c_str());
 #endif
     if (argc > 1 && std::string(argv[1]) == "--emit-shaders") return gpu::emit_shaders(argc - 2, argv + 2);
 #if !defined(__APPLE__) && !defined(__ANDROID__)
@@ -180,6 +183,9 @@ int main(int argc, char **argv) {
 #ifdef PLANETPORT_SENZA_GIOCO
     if (std::string why; !gioco::carica(gioco::libreria(dir), why)) {
         g_fatal_hook = fatal_dialog;
+        if (HOST_MOBILE)
+            FATAL("This app does not contain the game, or it was made for another version of PlanetPort: prepare it again "
+                  "on your computer (%s)\n", why.c_str());
         FATAL("cannot load the game (%s): start PlanetPort without --play to set it up\n", why.c_str());
     }
 #endif

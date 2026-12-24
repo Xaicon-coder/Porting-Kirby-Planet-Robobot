@@ -39,7 +39,8 @@ fotogrammi al secondo e comandi ripensati per ogni schermo. Sono obiettivi, non 
 | Robobot: primo livello giocato per tre minuti su Windows, a circa 60 fps | Fatto |
 | Preparazione guidata su Windows: scegli il dump e PlanetPort fa il resto | Provata con Robobot su un PC Windows: circa 97 secondi dal dump al launcher pronto |
 | Gioco completabile su PC | Da fare |
-| Versioni iPhone e Android | Da fare |
+| App iPhone e Android senza gioco, a cui il computer aggiunge il gioco preparato dal dump | Provate con il nostro programma, su emulatore e simulatore |
+| Kirby su un telefono vero | Da provare |
 
 Non c'è una data di uscita. Questa tabella cambia solo quando una tappa è stata provata davvero.
 

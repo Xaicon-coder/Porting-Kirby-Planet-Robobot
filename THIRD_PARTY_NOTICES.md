@@ -37,6 +37,17 @@ Il pacchetto creato da `planetport/pacchetto.py` contiene anche, con le licenze 
 | [Python](https://www.python.org) | esegue il traduttore | PSF-2.0 |
 | [citra_system_archives](https://github.com/B3n30/citra_system_archives) di B3n30 | sostituti liberi degli archivi di sistema del 3DS | GPL-2.0 |
 
+## Nelle app per telefono
+
+Le licenze sono nell'app, nella cartella `licenze/`. Nessuna delle due contiene il gioco.
+
+| Che cosa | App | Licenza |
+|---|---|---|
+| [SDL3](https://libsdl.org) | Android e iPhone | zlib |
+| [FreeType](https://freetype.org) | Android | FreeType License |
+| [HarfBuzz](https://harfbuzz.github.io) | Android | Old MIT |
+| [shaderc](https://github.com/google/shaderc), con glslang e SPIRV-Tools | Android | Apache-2.0, BSD e MIT |
+
 ## Logo
 
 La scritta usa il carattere [Outfit](https://github.com/Outfitio/Outfit-Fonts), SIL Open Font License.

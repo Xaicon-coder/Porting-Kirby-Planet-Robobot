@@ -138,9 +138,14 @@ if(GAMES)
   endforeach()
 elseif(SENZA_GIOCO)
   # PlanetPort as it is given to players: no game in it. The game's code is a library made on their computer
-  # (planetport/prepara), loaded at the start (runtime/gioco.cpp).
+  # (planetport/prepara; planetport/telefono for phones), loaded at the start (runtime/gioco.cpp).
   set(APP PlanetPort)
-  add_executable(${APP} ${RT_SRC})
+  if(ANDROID)
+    add_library(${APP} SHARED ${RT_SRC})
+    set_target_properties(${APP} PROPERTIES OUTPUT_NAME main)
+  else()
+    add_executable(${APP} ${RT_SRC})
+  endif()
   target_compile_definitions(${APP} PRIVATE RECOMP_CODICE_ESTERNO PLANETPORT_SENZA_GIOCO RECOMP_GAME="planetport"
                              RECOMP_TITLE_ID="${SENZA_GIOCO_TITOLO}")
   if(WIN32)
