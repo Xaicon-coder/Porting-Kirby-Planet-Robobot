@@ -6,9 +6,11 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSignalSpy>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include "citra_qt/planetport/benchmark.h"
@@ -28,18 +30,26 @@ const QString Prefix = QStringLiteral("https://example.org/download/");
 const QString GoodDigest = QStringLiteral("sha256:") + QString(64, QLatin1Char('a'));
 
 QByteArray ReleaseJson(const QString& tag, const QString& url, const QString& digest, qint64 size,
-                       const char* extra = "") {
-    return QStringLiteral(R"({"tag_name":"%1","html_url":"https://example.org/%1",%5
-        "assets":[{"name":"altro.txt","browser_download_url":"%2","digest":"%3","size":1},
-        {"name":"PlanetPort-windows.zip","browser_download_url":"%2","digest":"%3","size":%4}]})")
-        .arg(tag, url, digest)
-        .arg(size)
-        .arg(QLatin1String(extra))
-        .toUtf8();
+                       const QString& flag = {}) {
+    const auto asset = [&](const QString& name) {
+        return QJsonObject{{QStringLiteral("name"), name},
+                           {QStringLiteral("browser_download_url"), url},
+                           {QStringLiteral("digest"), digest},
+                           {QStringLiteral("size"), size}};
+    };
+    QJsonObject release{
+        {QStringLiteral("tag_name"), tag},
+        {QStringLiteral("html_url"), QStringLiteral("https://example.org/") + tag},
+        {QStringLiteral("assets"), QJsonArray{asset(QStringLiteral("altro.txt")),
+                                              asset(QStringLiteral("PlanetPort-windows.zip"))}}};
+    if (!flag.isEmpty()) {
+        release[flag] = true;
+    }
+    return QJsonDocument(release).toJson();
 }
 
-QByteArray Good(const QString& tag, const char* extra = "") {
-    return ReleaseJson(tag, Prefix + tag + QStringLiteral(".zip"), GoodDigest, 10, extra);
+QByteArray Good(const QString& tag, const QString& flag = {}) {
+    return ReleaseJson(tag, Prefix + tag + QStringLiteral(".zip"), GoodDigest, 10, flag);
 }
 
 void WriteFile(const QString& path, const QByteArray& content) {
@@ -215,8 +225,8 @@ private slots:
                                 Good(QStringLiteral("latest-android-windows")) + "," +
                                 Good(QStringLiteral("windows-v1.2")) + "," +
                                 Good(QStringLiteral("windows-v1.10")) + "," +
-                                Good(QStringLiteral("windows-v3.0"), R"("draft":true,)") + "," +
-                                Good(QStringLiteral("windows-v4.0"), R"("prerelease":true,)") +
+                                Good(QStringLiteral("windows-v3.0"), QStringLiteral("draft")) + "," +
+                                Good(QStringLiteral("windows-v4.0"), QStringLiteral("prerelease")) +
                                 "," + Good(QStringLiteral("windows-v5.0-beta")) + "]";
         const auto release = NewestRelease(feed, Prefix);
         QVERIFY(release);
@@ -233,7 +243,7 @@ private slots:
         QVERIFY(refused(ReleaseJson(tag, QStringLiteral("https://evil.example/a.zip"), GoodDigest, 10)));
         QVERIFY(refused(ReleaseJson(tag, url, QString{}, 10)));
         QVERIFY(refused(ReleaseJson(tag, url, GoodDigest, 0)));
-        QVERIFY(refused(ReleaseJson(tag, url, GoodDigest, 5'000'000'000)));
+        QVERIFY(refused(ReleaseJson(tag, url, GoodDigest, 5000000000LL)));
         QVERIFY(!NewestRelease("not json", Prefix));
     }
 
