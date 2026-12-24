@@ -20,7 +20,9 @@ void boot() {
         else if (!strcmp(v, "original")) mode = ORIGINAL;
         else FATAL("RECOMP_STORY=%s: original or hard\n", v);
     }
+    if (const char *v = getenv("RECOMP_STORY_PLAYERS")) set_players(atoi(v));  // (tests)
     if (mode == HARD) LOG("[story] hard story, with its own save\n");
+    if (available() && (mode == HARD || getenv("RECOMP_STORY_TRACE"))) install_rules();
 }
 
 Mode active() { return mode; }

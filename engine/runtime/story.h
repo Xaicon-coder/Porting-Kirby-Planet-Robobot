@@ -19,4 +19,8 @@ std::string save_folder();     // where this run's save is, under the game's fol
 // How many Kirbys play (1 unless a second player joined): the hard story gives enemies more health for each.
 void set_players(int n);
 int players();
+
+// The hard story's rules (story_rules.cpp): hooks in the game's code, called by boot(). RECOMP_STORY_TRACE=1 also
+// installs them in the original story, only to log what they would see.
+void install_rules();
 }  // namespace story
