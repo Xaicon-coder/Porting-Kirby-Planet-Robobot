@@ -77,7 +77,13 @@ cp ../THIRD_PARTY_NOTICES.md "$L/"
 cp "$SRC/sdl/LICENSE.txt" "$L/SDL3.txt"
 cp "$SRC/freetype/docs/FTL.TXT" "$L/FreeType.txt"
 cp "$SRC/harfbuzz/COPYING" "$L/HarfBuzz.txt"
-cp "$NDK/sources/third_party/shaderc/LICENSE" "$L/shaderc.txt"
+# (the NDK's copy of shaderc lacks its own licence, but has those of glslang and SPIRV-Tools)
+[ -f "$SRC/shaderc-LICENSE" ] ||
+  curl -sSfL -o "$SRC/shaderc-LICENSE" https://raw.githubusercontent.com/google/shaderc/v2024.4/LICENSE
+cp "$SRC/shaderc-LICENSE" "$L/shaderc.txt"
+find "$NDK/sources/third_party/shaderc" -name 'LICENSE*' -type f | while read -r f; do
+  cp "$f" "$L/shaderc-$(basename "$(dirname "$f")").txt"
+done
 gradle -q -p android assembleRelease "-Psdl=$SRC/sdl" "-Plibs=$ROOT/build-android/libs" "-Prisorse=$ROOT/build-android/risorse" "-PsenzaGioco=$SENZA"
 cp android/app/build/outputs/apk/release/app-release.apk "build-android/$N.apk"
 echo "built build-android/$N.apk ($(du -h "build-android/$N.apk" | cut -f1))"
