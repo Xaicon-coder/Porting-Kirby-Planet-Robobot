@@ -165,11 +165,23 @@ def main():
             print(b.spiega(), flush=True)
         controlla(not os.path.exists(b.gioco) and not os.path.exists(b.gioco + '-nuova'), nome + ': non resta niente a metà')
 
+    with open(b.foto('uscita.txt'), encoding='utf-8', errors='replace') as f:
+        testo = f.read()
+        controlla('Fontconfig error' not in testo, 'i caratteri del launcher: ' + ' '.join(r.strip() for r in testo.splitlines() if ' text: ' in r))
+
     print('Annullare e riprendere:')
     b.apri(['aspetta:2', 'foto:scelta.png', 'trascina:' + dump, 'aspetta:400', 'foto:avanzamento.png', 'esci'])
     controlla(os.path.exists(os.path.join(b.gioco, 'code.bin')) and not os.path.exists(os.path.join(b.gioco, LIBRERIA)),
               'chiusa a metà, i file letti restano')
     controlla(b.apri(['aspetta:20', 'tasto:F5'], 'ripresa.ppm'), 'riaperto, finisce da solo e il gioco parte')
+
+    print('Pacchetto incompleto:')
+    collega = os.path.join(b.qui, 'preparazione', 'collega.c')
+    os.rename(collega, collega + '.via')
+    b.togli_gioco()
+    b.apri(['aspetta:2', 'trascina:' + dump, 'aspetta:900', 'foto:incompleto.png', 'esci'])
+    controlla('ERRORE' in b.registro() and 'La preparazione si è fermata' in b.registro(), 'se manca un pezzo, il launcher lo dice')
+    os.rename(collega + '.via', collega)
 
     print('Tutto in una volta:')
     b.togli_gioco()

@@ -12,6 +12,7 @@ La avvia il launcher (prepara.cpp), che legge lo standard output, una riga per v
 
     AVANZAMENTO <fase> <da 0 a 1>    fase: traduzione, compilazione, unione
     ERRORE <codice> <dettagli>       codice: dati, compilatore, memoria, disco, interno
+    FATTO                            l'ultima riga, solo se è riuscita
 
 Lascia nella cartella gioco.dll (o .so, .dylib) e gioco.txt, che dice con quale versione degli strumenti è fatta: se
 un aggiornamento la cambia, il launcher ripete questa parte senza chiedere il dump. I file intermedi stanno in lavoro/
@@ -332,6 +333,7 @@ def main():
             gioco = os.path.abspath(arg.gioco)
             return scrivi_codice(gioco, os.path.abspath(arg.codice), os.path.join(gioco, 'funzioni.txt'))
         prepara(os.path.abspath(arg.gioco), arg.mancanti and os.path.abspath(arg.mancanti), processi)
+        di('FATTO')
     except Errore as e:
         di('ERRORE', e.codice, ' '.join(str(e).split()))
         sys.exit(1)

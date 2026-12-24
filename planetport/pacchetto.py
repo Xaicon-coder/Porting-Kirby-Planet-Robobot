@@ -215,6 +215,7 @@ def main():
             msys.prendi(libreria, qui)
         # (SDL la carica da sé per i controller Switch 2: ldd non la vede)
         msys.prendi('/clang64/bin/libusb-1.0.dll', qui)
+        copia(os.path.join(QUI, 'windows', 'fonts.conf'), os.path.join(qui, 'etc', 'fonts', 'fonts.conf'))
         metti_compilatore(msys, os.path.join(attrezzi, 'clang'))
         metti_python(os.path.join(attrezzi, 'python'), licenze)
         msys.scrivi_licenze()
