@@ -80,6 +80,7 @@ void settings_load() {
     num("auto_focus", s.auto_focus);
     num("hud", s.hud);
     num("texture_upscaling", s.tex_filter);  // (a new key: on by default, whatever "tex_filter" said)
+    num("video_upscaling", s.video_upscaling);
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
     num("camera_invert_y", s.camera_invert_y);
@@ -108,9 +109,10 @@ void settings_load() {
 
 void settings_export() {
     // the GPU backend reads these once at startup; an environment variable given at launch wins
-    static const bool own_msaa = getenv("GPU_MSAA"), own_aniso = getenv("GPU_ANISO");
+    static const bool own_msaa = getenv("GPU_MSAA"), own_aniso = getenv("GPU_ANISO"), own_video = getenv("GPU_TF_VIDEO");
     if (!own_msaa) setenv("GPU_MSAA", std::to_string(g_settings.msaa).c_str(), 1);
     if (!own_aniso) setenv("GPU_ANISO", std::to_string(g_settings.aniso).c_str(), 1);
+    if (!own_video) setenv("GPU_TF_VIDEO", g_settings.video_upscaling ? "1" : "0", 1);
 }
 
 void settings_save() {
@@ -125,7 +127,7 @@ void settings_save() {
       << "\nforgive_unsaved=" << s.forgive_unsaved
       << "\npip=" << s.pip << "\npip_corner=" << s.pip_corner << "\npip_x=" << s.pip_x << "\npip_y=" << s.pip_y
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
-      << "\ntexture_upscaling=" << s.tex_filter << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
+      << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nupdates=" << s.updates << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";

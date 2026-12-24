@@ -11,7 +11,7 @@ layout(local_size_x = 16, local_size_y = 16) in;
 layout(set = 0, binding = 0) uniform texture2D src;
 layout(set = 0, binding = 1, rgba8) uniform writeonly image2D dst;
 layout(std430, set = 0, binding = 2) readonly buffer RC { uvec4 rc[]; };
-layout(push_constant) uniform TFP { uint sw, sh, dw, dh, wrap_s, wrap_t, factor, pad; } P;
+layout(push_constant) uniform TFP { uint sw, sh, dw, dh, wrap_s, wrap_t, factor, video; } P;
 
 int tf_wrap(int v, int n, uint m) {
     if (m == 1u) { v %= n; return v < 0 ? v + n : v; }
@@ -117,7 +117,9 @@ float tf_lanczos2(float r2) {
     const float x = sqrt(r2) * 3.14159265358979;
     return 2.0 * sin(x) * sin(x * 0.5) / (x * x);
 }
-// one pass, any integer factor
+// one pass, any integer factor. Metal's filter, plus: an edge between two flat areas (lettering, outlines) keeps the
+// width of a source texel when interpolated, which shows as blur; it is made about 1.5 output texels wide, around the
+// same contour. Gradients stay as they are, and so do videos (P.video), whose compression blocks it would bring out.
 void main() {
     TF_RECT(P.dw, P.dh);
     const vec2 p = (vec2(gid) + 0.5) / float(P.factor) - 0.5;
@@ -181,6 +183,18 @@ void main() {
         chi = hi.rgb;
     }
     o = vec4(clamp(o.rgb, clo, chi), clamp(o.a, lo.a, hi.a));
+    if (P.video == 0u) {
+        vec4 near = vec4(chi - clo, hi.a - lo.a), l4 = vec4(1.0), h4 = vec4(0.0);  // ranges of 2x2 and 4x4 texels
+        for (int j = 0; j < 4; j++)
+            for (int i = 0; i < 4; i++) {
+                const vec4 v = c[j][i];
+                l4 = min(l4, any && v.a <= 0.02 ? vec4(1.0, 1.0, 1.0, v.a) : v);
+                h4 = max(h4, any && v.a <= 0.02 ? vec4(0.0, 0.0, 0.0, v.a) : v);
+            }
+        const vec4 r4 = max(h4 - l4, vec4(1.0 / 255.0));
+        const vec4 s = clamp(((o - l4) / r4 - 0.5) * max(1.0, 0.65 * float(P.factor)) + 0.5, 0.0, 1.0);
+        o = mix(o, l4 + r4 * s, smoothstep(vec4(0.3), vec4(0.5), near / r4) * smoothstep(vec4(0.2), vec4(0.45), r4));
+    }
     imageStore(dst, ivec2(gid), o);
 }
 )";

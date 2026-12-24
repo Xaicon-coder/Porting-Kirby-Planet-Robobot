@@ -392,9 +392,9 @@ struct Qualita {
     int scale, msaa, aniso, tex_filter;
 };
 constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4, 0},
-                                {"Equilibrata", "Balanced", 0, 4, 16, 2},
-                                {"Alta", "High", 6, 4, 16, 2},
-                                {"Massima", "Maximum", 8, 8, 16, 2}};
+                                {"Equilibrata", "Balanced", 0, 4, 16, 1},
+                                {"Alta", "High", 6, 4, 16, 1},
+                                {"Massima", "Maximum", 8, 8, 16, 1}};
 constexpr int kNQualita = sizeof kQualita / sizeof kQualita[0];
 int qualita() {
     const Settings &s = g_settings;
@@ -447,8 +447,9 @@ Riga riga_fotogrammi() {
         r.nota = italiano() ? "Lo schermo può arrivare a " + max + " Hz ma ora è a " + questo + ": cambialo nelle impostazioni del sistema, o il gioco resta a 60."
                             : "The display can do " + max + " Hz but is set to " + questo + ": change it in the system's settings, or the game stays at 60.";
     else
-        r.nota = italiano() ? "Questo schermo è a " + questo + " Hz: per i 120 ne serve uno da almeno 120. Il gioco resta a 60."
-                            : "This display runs at " + questo + " Hz: 120 needs one of 120 Hz or more. The game stays at 60.";
+        r.nota = italiano() ? "Questo schermo " + (hz > 0 ? "è a " + questo + " Hz" : std::string("non dichiara la sua frequenza")) +
+                                  ": per i 120 ne serve uno da almeno 120. Il gioco resta a 60."
+                            : "This display " + (hz > 0 ? "runs at " + questo + " Hz" : std::string("does not say its refresh rate")) + ": 120 needs one of 120 Hz or more. The game stays at 60.";
     return r;
 }
 
@@ -589,10 +590,14 @@ std::vector<Riga> righe(int scheda) {
         const char *const filtri[] = {T("Originali", "Original"), T("Nitide", "Sharp"), T("Morbide", "Smooth")};
         tf.nome = T("Upscaling delle texture", "Texture upscaling");
         tf.valore = filtri[std::clamp(s.tex_filter, 0, 2)];
-        tf.nota = T("Ridisegna in grande le piccole immagini del gioco, e i filmati con una scheda video dedicata. Nitide per i contorni netti.",
-                    "Redraws the game's small pictures larger, and videos on a dedicated graphics card. Sharp for crisp outlines.");
+        tf.nota = T("Ridisegna in grande le piccole immagini del gioco. Le scritte restano nitide in entrambi i modi.",
+                    "Redraws the game's small pictures larger. Lettering is crisp either way.");
         tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
         r.push_back(tf);
+        if (s.tex_filter)
+            r.push_back(interruttore(T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
+                                     T("Un filtro delicato, che non accentua i difetti della compressione. Spento: i filmati come sul 3DS.",
+                                       "A gentle filter that does not bring out compression artefacts. Off: videos as on the 3DS.")));
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));
@@ -1125,6 +1130,7 @@ bool prepara(const std::string &cartella) {
                 if (!fatto) {  // l'ultima riga dice perché
                     while (!uscita.empty() && isspace((unsigned char)uscita.back())) uscita.pop_back();
                     errore = uscita.substr(uscita.rfind('\n') + 1);
+                    if (errore.rfind("setup: ", 0) == 0) errore = T("Questo file non va bene: ", "This file won't do: ") + errore.substr(7);
                     if (errore.empty()) errore = T("Il file non è stato letto.", "The file could not be read.");
                 }
             }

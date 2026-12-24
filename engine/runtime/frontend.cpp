@@ -1349,6 +1349,10 @@ static void present(bool between = false) {
             write_ppm(name, img, w, h);
         }
         f = kernel::gsp_framebuffer(1);
+        if (f.valid && gpu::get_display_image_for(mem::vaddr_to_paddr(f.addr_left), f.stride, 320, &img, &w, &h)) {
+            snprintf(name, sizeof name, "shot_bottom_hires_%06llu.ppm", (unsigned long long)frame_count);
+            write_ppm(name, img, w, h);
+        }
         if (getenv("RECOMP_SHOT_ALPHA") && f.valid &&
             gpu::get_display_image_for(mem::vaddr_to_paddr(f.addr_left), f.stride, 320, &img, &w, &h)) {
             std::vector<u32> a(img, img + w * h);

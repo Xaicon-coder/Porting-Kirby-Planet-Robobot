@@ -540,7 +540,7 @@ struct TfRect {
     u32 x, y, w, h;
 };
 struct TFP {
-    u32 sw, sh, dw, dh, wrap_s, wrap_t, factor, pad;
+    u32 sw, sh, dw, dh, wrap_s, wrap_t, factor, video;
 };
 
 // one dispatch over the rectangles rc (source rectangles scaled by num / den, in output texels)
@@ -581,7 +581,7 @@ void tf_dispatch(VkCommandBuffer cb, VkTfKernel k, VkImageView in, VkImageView o
 // by alpha-aware 2x2 reduction; as texfilter_encode (rects: source texels, all if none; mid: the sharp filter's 2x
 // image at 4x, a partial update needing the previous one's). False without the kernels.
 bool tf_encode(int mode, Img &src, Img &dst, Img *mid, u32 factor, u32 wrap_s, u32 wrap_t, const TfRect *rects = nullptr,
-               u32 nrects = 0) {
+               u32 nrects = 0, bool video = false) {
     if (!tf_ok || (factor != 2 && factor != 4)) return false;
     const u32 w = src.w, h = src.h;
     const TfRect all = {0, 0, w, h};
@@ -594,7 +594,7 @@ bool tf_encode(int mode, Img &src, Img &dst, Img *mid, u32 factor, u32 wrap_s, u
     VkImageView top = level_view(dst, 0);
     ImgP tmp;
     if (mode == kVkTfSmooth) {
-        const TFP p = {w, h, w * factor, h * factor, wrap_s, wrap_t, factor, 0};
+        const TFP p = {w, h, w * factor, h * factor, wrap_s, wrap_t, factor, video};
         tf_dispatch(cb, kVkTfKernSmooth, src.view, top, p, rects, nrects, factor, 1);
     } else {
         // 2x, or 2x twice through the intermediate image mid
@@ -977,7 +977,7 @@ struct VTex {
     u64 last_use = 0;          // flush_no
     u32 changes = 0;           // content changes seen
     u64 win_start = 0;         // complete re-upscales since win_start (flush_no): textures the game keeps
-    u32 win_changes = 0;       // rewriting completely (video) are upscaled only with tf_video
+    u32 win_changes = 0;       // rewriting completely (video) are upscaled less
     // a texture the game has rewritten (animated tiles in an atlas) keeps what its upscaled image was made from,
     // so that the next updates only redo the 8x8 tiles that changed
     ImgP src, mid;             // level 0 as decoded; the sharp filter's 2x image (at 4x)
@@ -986,10 +986,10 @@ struct VTex {
 std::unordered_map<std::string, VTex> tex_cache;
 std::atomic<int> want_filter{0};  // set_texture_filter (any thread), applied by the GX thread at the next flush
 int tf_mode = 0;
-bool tf_video = false;  // a discrete GPU: videos are upscaled too (GPU_TF_VIDEO=0/1 decides)
+bool tf_video = true;  // videos too (GPU_TF_VIDEO)
 u64 flush_no = 0;
 size_t tf_bytes = 0;                      // upscaled textures' memory
-constexpr size_t kTfBudget = 512u << 20;  // beyond: least recently used ones evicted, else no more upscaling
+size_t tf_budget = 512u << 20;            // (more with much video memory) beyond: least recently used ones evicted, else no more upscaling
 u32 st_uploads = 0, st_upscaled = 0, st_partial = 0, st_tiles = 0, st_fetch = 0;  // RECOMP_STATS
 double st_upload_ms = 0, st_upscale_ms = 0;
 
@@ -1001,6 +1001,9 @@ u32 tf_factor(const TexEntry *e) {
     if (e->fmt == 6 || n < 256 || w >= 8 * h || h >= 8 * w || n > 1024 * 1024) return 0;
     return S > 2 ? 4 : 2;
 }
+// the filter of a texture: lettering (coverage only: L, A and LA formats) gets the smooth one, which follows its
+// antialiased contours, and so do videos
+int tf_kernel(u32 fmt, bool video) { return video || fmt == 5 || (fmt >= 7 && fmt <= 11) ? (int)kVkTfSmooth : tf_mode; }
 u32 tf_wrap(u32 wrap) { return wrap == 2 || wrap == 6 || wrap == 7 ? 1 : wrap == 3 ? 2 : 0; }
 void tf_drop_all() {
     tex_cache.clear();
@@ -1092,7 +1095,7 @@ void verify_partial(const TexEntry *e, const VTex &m, u32 f, u32 u, u32 wraps) {
     upload_levels(e, 1, *src);
     ImgP mid = m.mid ? make_img(w * 2, h * 2, VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)
                      : nullptr;
-    tf_encode(tf_mode, *src, *t, mid.get(), f, wraps & 3, wraps >> 2);
+    tf_encode(tf_kernel(e->fmt, false), *src, *t, mid.get(), f, wraps & 3, wraps >> 2);
     VkCommandBuffer cb = rec();
     barrier(cb);
     VkImageCopy c{};
@@ -1146,13 +1149,16 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     u32 nl = 0;
     while (nl < e->lv.size() && !e->lv[nl].data.empty() && e->lv[nl].w >= 1) nl++;
     u32 f = want ? tf_factor(e) : 0;
-    // rewritten all the time (video): upscaled 2x where that costs nothing, else left alone
+    // rewritten all the time: 2x at most; without transparency it is a video, upscaled if the player wants
     if (changed && flush_no - m.win_start > 600) {
         m.win_start = flush_no;
         m.win_changes = m.win_changes > 60 ? 7 : 0;  // (still playing)
     }
-    const bool video = m.win_changes > 6;
-    if (video && f) f = tf_video ? 2 : 0;
+    const bool often = m.win_changes > 6;
+    const bool video = often && e->fmt <= 3 && e->fmt != 2 &&
+                       std::all_of(e->lv[0].data.begin(), e->lv[0].data.end(), [](u32 c) { return c >> 24 == 255; });
+    if (often && f) f = video && !tf_video ? 0 : 2;
+    const int mode = tf_kernel(e->fmt, video);
     const u32 u = f == 4 ? 2 : f == 2 ? 1 : 0;
     const u32 wraps = up ? tf_wrap(up->wrap_s) | tf_wrap(up->wrap_t) << 2 : 0;
     const u32 w = e->w, h = e->h;
@@ -1177,7 +1183,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
                 VkCommandBuffer cb = rec();
                 barrier(cb);
                 vkCmdCopyBufferToImage(cb, sb.buf->b, m.src->img, VK_IMAGE_LAYOUT_GENERAL, (u32)cp.size(), cp.data());
-                tf_encode(tf_mode, *m.src, *m.tex, m.mid.get(), f, wraps & 3, wraps >> 2, rc.data(), (u32)rc.size());
+                tf_encode(mode, *m.src, *m.tex, m.mid.get(), f, wraps & 3, wraps >> 2, rc.data(), (u32)rc.size());
                 std::vector<VkImageCopy> ic;  // the game's level 0
                 for (const TfRect &r : rc) {
                     VkImageCopy c{};
@@ -1215,12 +1221,12 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.src = m.mid = nullptr;
     m.prev.clear();
     m.prev.shrink_to_fit();
-    if (f && ((m.win_changes > 6 && !tf_video) || gpu_outs.made(rts, e->addr, e->size))) f = 0;
-    const bool keep = f && !video && m.changes > 0 && nl == 1;  // rewritten before: keep what partial updates need
+    if (f && (gpu_outs.made(rts, e->addr, e->size))) f = 0;
+    const bool keep = f && !often && m.changes > 0 && nl == 1;  // rewritten before: keep what partial updates need
     size_t bytes = 0;
     for (u32 l = 0; l < nl + u; l++) bytes += (size_t)std::max(1u, (w * f) >> l) * std::max(1u, (h * f) >> l) * 4;
-    if (keep) bytes += (size_t)w * h * 4 * (tf_mode == kVkTfSharp && f == 4 ? 5 : 1);
-    if (f && tf_bytes + bytes > kTfBudget) {
+    if (keep) bytes += (size_t)w * h * 4 * (mode == kVkTfSharp && f == 4 ? 5 : 1);
+    if (f && tf_bytes + bytes > tf_budget) {
         for (auto it = tex_cache.begin(); it != tex_cache.end();)
             if (it->second.bytes && it->second.last_use + 120 < flush_no) {
                 tf_bytes -= it->second.bytes;
@@ -1228,17 +1234,17 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
             } else {
                 ++it;
             }
-        if (tf_bytes + bytes > kTfBudget) f = 0;
+        if (tf_bytes + bytes > tf_budget) f = 0;
     }
     if (f && tf_ok) {
         ImgP t = make_img(w * f, h * f, VK_FORMAT_R8G8B8A8_UNORM, nl + u, kUpscaledUsage);
         // the decoded texture, upscaled from and copied below the upscaled levels
         ImgP src = make_img(w, h, VK_FORMAT_R8G8B8A8_UNORM, nl, kTexUsage);
         upload_levels(e, nl, *src);
-        ImgP mid = keep && tf_mode == kVkTfSharp && f == 4
+        ImgP mid = keep && mode == kVkTfSharp && f == 4
                        ? make_img(w * 2, h * 2, VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)
                        : nullptr;
-        tf_encode(tf_mode, *src, *t, mid.get(), f, wraps & 3, wraps >> 2);
+        tf_encode(mode, *src, *t, mid.get(), f, wraps & 3, wraps >> 2, nullptr, 0, video);
         std::vector<VkImageCopy> ic;
         for (u32 l = 0; l < nl; l++) {
             const TexImage &im = e->lv[l];
@@ -2023,8 +2029,12 @@ bool init_device() {
     }
     phys = pds[pick];
     vkGetPhysicalDeviceProperties(phys, &props);
-    tf_video = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-    if (const char *v = getenv("GPU_TF_VIDEO")) tf_video = atoi(v);
+    VkPhysicalDeviceMemoryProperties mp;
+    vkGetPhysicalDeviceMemoryProperties(phys, &mp);
+    for (u32 i = 0; i < mp.memoryHeapCount && props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU; i++)
+        if (mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            tf_budget = std::max<size_t>(tf_budget, std::min<VkDeviceSize>(mp.memoryHeaps[i].size / 4, 2048ull << 20));
+    if (const char *v = getenv("GPU_TF_VIDEO")) tf_video = atoi(v);  // (exported by settings.cpp)
     u32 nq = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, nullptr);
     std::vector<VkQueueFamilyProperties> qf(nq);

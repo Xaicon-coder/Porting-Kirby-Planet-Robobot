@@ -39,7 +39,8 @@ struct Settings {
     int pip_size = 38;        // its height in percent of the window's
     bool auto_focus = true;   // the game's profile picks the screen (e.g. the bottom one on world maps)
     int hud = 1;              // the profile's HUD over the top screen: 0 off, 1 when the bottom screen is hidden, 2 always
-    int tex_filter = TARGET_OS_IOS ? 0 : 2;  // texture upscaling (gpu::texture_filter_name)
+    int tex_filter = TARGET_OS_IOS ? 0 : 1;  // texture upscaling (gpu::texture_filter_name)
+    bool video_upscaling = true;  // ...of videos too, with a gentler filter (Vulkan)
     bool stack_items = true;   // stacks in the pockets, for games whose profile has them (runtime/stacks.cpp)
     bool free_camera = true;       // the right stick turns the camera, for games whose profile has it (freecam.cpp)
     int key[BIND_COUNT];       // SDL_Scancode (0: none)
