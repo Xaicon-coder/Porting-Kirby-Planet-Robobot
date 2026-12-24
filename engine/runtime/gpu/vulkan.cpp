@@ -995,10 +995,11 @@ double st_upload_ms = 0, st_upscale_ms = 0;
 
 
 // upscale factor of a texture (0: not upscaled): 4x at internal scales above 2, else 2x, up to 1024x1024; never
-// lookup / gradient tables (thin or tiny) or HILO8 (vectors, not colours)
+// lookup / gradient tables (tiny, or thin and less than 16 texels across) or HILO8 (vectors, not colours). Long
+// textures 16 texels across or more are font sheets (64x512, 32x1024), banners and window frames: upscaled
 u32 tf_factor(const TexEntry *e) {
     const u32 w = e->w, h = e->h, n = w * h;
-    if (e->fmt == 6 || n < 256 || w >= 8 * h || h >= 8 * w || n > 1024 * 1024) return 0;
+    if (e->fmt == 6 || n < 256 || (std::min(w, h) < 16 && (w >= 8 * h || h >= 8 * w)) || n > 1024 * 1024) return 0;
     return S > 2 ? 4 : 2;
 }
 // the filter of a texture: lettering (coverage only: L, A and LA formats) gets the smooth one, which follows its
@@ -1272,9 +1273,12 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
             st_upscaled++;
             st_upscale_ms += now_ms() - t0;
         }
-        if (g_stats) LOG("gpu vulkan: texture %08x %ux%u (%u levels) upscaled %ux%s\n", e->addr, w, h, nl, f, keep ? ", kept for partial updates" : "");
+        if (g_stats) LOG("gpu vulkan: texture %08x %ux%u (%u levels) upscaled %ux, format %u, %s%s\n", e->addr, w, h, nl, f, e->fmt, mode == kVkTfSmooth ? "smooth" : "sharp", keep ? ", kept for partial updates" : "");
         return m.tex.get();
     }
+    if (g_stats && want)
+        LOG("gpu vulkan: texture %08x %ux%u (%u levels, format %u) not upscaled (%s)\n", e->addr, w, h, nl, e->fmt,
+            !tf_factor(e) ? "shape or format" : gpu_outs.made(rts, e->addr, e->size) ? "GPU output" : "video or memory");
     if (f) {  // no kernels: filter off
         want_filter = tf_mode = 0;
         m.req = 0;
@@ -3138,7 +3142,13 @@ BufP display_mid(VkCommandBuffer cb, GRT &src, u32 rows, u32 TW, u32 flags, u32 
         }
         encode_rot(cb, *src.mid, *b, rows, TW, flags, row0);
     }
-    if (rows == 400 * S) hist_next_frame();
+    // (a game with 3D transfers one drawn picture twice, for the left and the right eye: it ends once)
+    static u64 ended_serial, ended_version;
+    if (rows == 400 * S && (src.serial != ended_serial || src.version != ended_version)) {
+        ended_serial = src.serial;
+        ended_version = src.version;
+        hist_next_frame();
+    }
     return b;
 }
 

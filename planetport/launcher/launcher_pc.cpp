@@ -414,7 +414,9 @@ Riga riga_qualita() {
     r.cambia = [q](int d) {
         const Qualita &n = kQualita[q < 0 ? 1 : (q + d + kNQualita) % kNQualita];
         g_settings.scale = n.scale, g_settings.msaa = n.msaa, g_settings.aniso = n.aniso;
-        if (!n.tex_filter || !g_settings.tex_filter) g_settings.tex_filter = n.tex_filter;  // (nitide o morbide: resta il gusto del giocatore)
+        // (il tipo di upscaling già scelto resta; se era spento, quello di serie)
+        if (!n.tex_filter) g_settings.tex_filter = 0;
+        else if (!g_settings.tex_filter) g_settings.tex_filter = Settings().tex_filter;
     };
     return r;
 }
@@ -587,7 +589,7 @@ std::vector<Riga> righe(int scheda) {
         an.cambia = [](int d) { ruota(s.aniso, {1, 2, 4, 8, 16}, d); };
         r.push_back(an);
         Riga tf;
-        const char *const filtri[] = {T("Originali", "Original"), T("Nitide", "Sharp"), T("Morbide", "Smooth")};
+        const char *const filtri[] = {T("Originali", "Original"), T("Pixel netti", "Sharp pixels"), T("Contorni lisci", "Smooth contours")};
         tf.nome = T("Upscaling delle texture", "Texture upscaling");
         tf.valore = filtri[std::clamp(s.tex_filter, 0, 2)];
         tf.nota = T("Ridisegna in grande le piccole immagini del gioco. Le scritte restano nitide in entrambi i modi.",

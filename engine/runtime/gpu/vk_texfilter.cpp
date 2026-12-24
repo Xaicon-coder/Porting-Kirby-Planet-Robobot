@@ -150,14 +150,19 @@ void main() {
     const vec2 t = vec2(-n.y, n.x);
     const float coh = (l1 - l2) / (l1 + l2 + 1e-6);
     const float a = coh * smoothstep(0.0005, 0.01, l1);
-    const float sx = 1.0 + 0.5 * a, sy = 1.0 / (1.0 + 2.0 * a);
+    // (narrower across an edge: only for videos, the rest is sharpened below, and faint texels next to an edge would
+    // come out as lines along it)
+    const float sx = P.video == 0u ? 1.0 : 1.0 + 0.5 * a, sy = 1.0 / (1.0 + 2.0 * a);
     vec4 acc = vec4(0.0);
     float wsum = 0.0, csum = 0.0;
     for (int j = 0; j < 4; j++)
         for (int i = 0; i < 4; i++) {
             const vec2 v = vec2(i - 1, j - 1) - f;
             const float va = dot(v, n) * sx, vt = dot(v, t) * sy;
-            const float w = tf_lanczos2(va * va + vt * vt);
+            float w = tf_lanczos2(va * va + vt * vt);
+            // (stretched along an edge, the kernel is longer than the 4x4 texels: faded out before their end, or the
+            // edge would jump where the next texels come in)
+            if (P.video == 0u) w *= (1.0 - smoothstep(1.0, 2.0, abs(v.x))) * (1.0 - smoothstep(1.0, 2.0, abs(v.y)));
             const float wc = w * (c[j][i].a + kEps);
             acc.rgb += c[j][i].rgb * wc;
             acc.a += c[j][i].a * w;
@@ -165,35 +170,46 @@ void main() {
             csum += wc;
         }
     vec4 o = vec4(abs(csum) > 1e-4 ? acc.rgb / csum : c[1][1].rgb, wsum > 1e-4 ? acc.a / wsum : c[1][1].a);
-    vec4 lo = vec4(1.0), hi = vec4(0.0);
-    vec3 clo = vec3(1.0), chi = vec3(0.0);
-    bool any = false;
-    for (int j = 1; j <= 2; j++)
-        for (int i = 1; i <= 2; i++) {
-            lo = min(lo, c[j][i]);
-            hi = max(hi, c[j][i]);
-            if (c[j][i].a > 0.02) {
-                clo = min(clo, c[j][i].rgb);
-                chi = max(chi, c[j][i].rgb);
-                any = true;
-            }
-        }
-    if (!any) {
-        clo = lo.rgb;
-        chi = hi.rgb;
-    }
-    o = vec4(clamp(o.rgb, clo, chi), clamp(o.a, lo.a, hi.a));
     if (P.video == 0u) {
-        vec4 near = vec4(chi - clo, hi.a - lo.a), l4 = vec4(1.0), h4 = vec4(0.0);  // ranges of 2x2 and 4x4 texels
-        for (int j = 0; j < 4; j++)
-            for (int i = 0; i < 4; i++) {
-                const vec4 v = c[j][i];
-                l4 = min(l4, any && v.a <= 0.02 ? vec4(1.0, 1.0, 1.0, v.a) : v);
-                h4 = max(h4, any && v.a <= 0.02 ? vec4(0.0, 0.0, 0.0, v.a) : v);
+        // the range of the values around the point: of each of its four texels' 3x3 neighbourhood, interpolated, so that
+        // it changes smoothly from texel to texel (and a linear gradient, always halfway in it, is left as it is).
+        // Transparent texels' colours do not count: the point's own (bilinear, by opacity: where nearly all is
+        // transparent, the kernel's negative lobes make its colour meaningless) stands in for them
+        vec4 own4 = vec4(0.0);
+        for (int j = 1; j <= 2; j++)
+            for (int i = 1; i <= 2; i++) {
+                const float w = (i == 1 ? 1.0 - f.x : f.x) * (j == 1 ? 1.0 - f.y : f.y) * (c[j][i].a + kEps);
+                own4 += vec4(c[j][i].rgb * w, w);
             }
-        const vec4 r4 = max(h4 - l4, vec4(1.0 / 255.0));
-        const vec4 s = clamp(((o - l4) / r4 - 0.5) * max(1.0, 0.65 * float(P.factor)) + 0.5, 0.0, 1.0);
-        o = mix(o, l4 + r4 * s, smoothstep(vec4(0.3), vec4(0.5), near / r4) * smoothstep(vec4(0.2), vec4(0.45), r4));
+        const vec3 own = own4.rgb / own4.a;
+        o.rgb = mix(own, o.rgb, smoothstep(0.1, 0.3, csum / max(wsum, 1e-4)));
+        vec4 lo = vec4(0.0), hi = vec4(0.0);
+        for (int j = 1; j <= 2; j++)
+            for (int i = 1; i <= 2; i++) {
+                vec4 l3 = vec4(1.0), h3 = vec4(0.0);
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++) {
+                        const vec4 v = c[j + y][i + x];
+                        const vec4 q = vec4(mix(own, v.rgb, smoothstep(0.0, 0.1, v.a)), v.a);
+                        l3 = min(l3, q);
+                        h3 = max(h3, q);
+                    }
+                const float w = (i == 1 ? 1.0 - f.x : f.x) * (j == 1 ? 1.0 - f.y : f.y);
+                lo += w * l3;
+                hi += w * h3;
+            }
+        o = clamp(o, lo, hi);
+        const vec4 r = max(hi - lo, vec4(1.0 / 255.0));
+        const vec4 s = clamp(((o - lo) / r - 0.5) * max(1.0, 0.65 * float(P.factor)) + 0.5, 0.0, 1.0);
+        o = mix(o, lo + r * s, smoothstep(vec4(0.2), vec4(0.45), r));
+    } else {
+        vec4 lo = vec4(1.0), hi = vec4(0.0);
+        for (int j = 1; j <= 2; j++)
+            for (int i = 1; i <= 2; i++) {
+                lo = min(lo, c[j][i]);
+                hi = max(hi, c[j][i]);
+            }
+        o = clamp(o, lo, hi);
     }
     imageStore(dst, ivec2(gid), o);
 }

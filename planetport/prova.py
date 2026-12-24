@@ -53,12 +53,12 @@ def esegui(programma, dati, cartella, gpu, **altro):
         sys.exit('ERRORE: il traduttore non ha trovato una parte del codice')
     if gpu and gpu != 'sw' and gpu not in r.stdout.lower():
         sys.exit('ERRORE: la grafica %s non è stata usata' % gpu)
-    return leggi(cartella)
+    return leggi(cartella, int(ambiente['RECOMP_FRAMES']))
 
 
-def leggi(cartella):
+def leggi(cartella, fotogrammi=180):
     immagini = {}
-    for n in range(60, int(ambiente['RECOMP_FRAMES']) + 1, 60):
+    for n in range(60, fotogrammi + 1, 60):
         percorso = os.path.join(cartella, 'shot_top_%06d.ppm' % n)
         immagini[n] = leggi_ppm(percorso)
     return immagini
@@ -88,15 +88,15 @@ def prova_vulkan(programma, dati, base, errori):
     if not 0.3 < distanza(a, meta) / max(1, distanza(a, b)) < 0.7:
         errori.append("l'immagine intermedia non sta a metà: %d su %d" % (distanza(a, meta), distanza(a, b)))
     netti = {}
-    for filtro in ('0', '1'):
+    for filtro in ('0', '1', '2'):
         c = os.path.join(base, 'texture-' + filtro)
         esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='4', GPU_MSAA='1', GPU_TEX_FILTER=filtro)
         sopra, sotto = (leggi_ppm(os.path.join(c, 'shot_%s_hires_000060.ppm' % n)) for n in ('top', 'bottom'))
         if sopra[:2] != (1600, 960) or sotto[:2] != (1280, 960):
             errori.append('i due schermi non hanno la stessa risoluzione: %s, %s' % (sopra[:2], sotto[:2]))
         netti[filtro] = grigi(sopra, 8, 72)
-    print('Pixel sfumati nel segno: %d, con upscaling %d' % (netti['0'], netti['1']))
-    if netti['1'] * 2 > netti['0']:
+    print('Pixel sfumati nel segno: %d, con upscaling %d' % (netti['0'], max(netti['1'], netti['2'])))
+    if max(netti['1'], netti['2']) * 2 > netti['0']:
         errori.append("l'upscaling non rende netti i contorni")
 
 
