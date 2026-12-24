@@ -33,10 +33,9 @@ fotogrammi al secondo e comandi ripensati per ogni schermo. Sono obiettivi, non 
 | Tappa | Stato |
 |---|---|
 | Nome, logo e presentazione | Fatto |
-| Studio di fattibilità e scelta degli strumenti | In corso |
-| Traduzione del codice del gioco | Da fare |
-| Grafica, audio e comandi nativi | Da fare |
-| Primo avvio su PC | Da fare |
+| Studio di fattibilità e scelta degli strumenti | [Fatto](docs/PROGETTO.md) |
+| Motore avviato con un nostro programma di prova per 3DS, su Linux | Fatto |
+| Traduzione e avvio di Robobot dal dump | Da provare |
 | Gioco completabile su PC | Da fare |
 | Versioni iPhone e Android | Da fare |
 
@@ -47,7 +46,8 @@ Non c'è una data di uscita. Questa tabella cambia solo quando una tappa è stat
 Prima di ripartire da zero, PlanetPort era un'app costruita sull'emulatore
 [Azahar](https://github.com/azahar-emu/azahar). Le build di prova che trovi in
 [Releases](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases) sono di quella
-versione: **non sono la ricompilazione** e non verranno sviluppate oltre.
+versione: **non sono la ricompilazione** e non verranno sviluppate oltre. Il suo codice resta nella
+[cronologia](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/tree/cba66f3).
 
 ## Come funzionerà
 
@@ -62,6 +62,8 @@ versione: **non sono la ricompilazione** e non verranno sviluppate oltre.
 Servirà il **dump della tua copia** di *Kirby: Planet Robobot*, estratto dalla tua console. Qui non
 troverai mai la ROM, le chiavi, la grafica, la musica o il codice del gioco: non chiederli e non
 allegarli.
+
+Chi sviluppa può già compilare il motore: le istruzioni sono in [engine/README.md](engine/README.md).
 
 ## Partecipare
 
@@ -81,7 +83,9 @@ ARM or 3DS internals, open an issue to help; English is welcome.
 
 ## Licenza e marchi
 
-Il codice pubblicato finora è libero: i termini sono in [LICENSE](LICENSE) e
+Il codice è libero, con licenza [EUPL-1.2](LICENSE). Il motore deriva da
+[3dsrecomp](https://github.com/nathsou/3dsrecomp) di nathsou e dal
+[ramo per Windows](https://github.com/tsapZ/3dsrecomp) di tsapZ: crediti e modifiche sono in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Il logo è originale; la scritta usa il carattere
 [Outfit](https://github.com/Outfitio/Outfit-Fonts) (SIL Open Font License).
 

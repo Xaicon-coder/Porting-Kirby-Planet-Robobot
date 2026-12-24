@@ -1,0 +1,110 @@
+name: Motore
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motore-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDL: release-3.4.x
+
+jobs:
+  # Un programma scritto da noi, al posto del gioco: la CI non usa e non riceve mai file di giochi.
+  programma:
+    name: Programma di prova per 3DS
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C planetport/prova3ds
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prova3ds
+          path: planetport/prova3ds/build/prova3ds.3dsx
+
+  linux:
+    name: Linux (Vulkan e software)
+    needs: programma
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: prova3ds }
+      - name: Librerie
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends clang cmake ninja-build libvulkan-dev libshaderc-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libcurl4-openssl-dev libssl-dev mesa-vulkan-drivers \
+            libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libxss-dev libxtst-dev \
+            libasound2-dev fonts-dejavu-core
+          git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
+          cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl-b" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          sudo ninja -C "$RUNNER_TEMP/sdl-b" install
+          git clone -q --depth 1 -b v1.4.309 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/vh"
+          cmake -S "$RUNNER_TEMP/vh" -B "$RUNNER_TEMP/vh-b" && sudo cmake --install "$RUNNER_TEMP/vh-b"
+          sudo ldconfig
+      - name: Istruzioni ARM a confronto con Unicorn
+        working-directory: engine
+        run: |
+          python3 -m venv .venv && .venv/bin/pip install -q unicorn
+          .venv/bin/python -m tools.test_cpu 2000 | tee cpu.log
+          grep -q '^0/' cpu.log
+      - name: Ricompilazione ed esecuzione, Vulkan
+        run: python3 planetport/prova.py prova3ds.3dsx --gpu vulkan --immagini prova-vulkan
+      - name: Ricompilazione ed esecuzione, software
+        run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-sw
+
+  windows:
+    name: Windows (software)
+    needs: programma
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: prova3ds }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          pacboy: >-
+            clang:p lld:p cmake:p ninja:p python:p sdl3:p freetype:p harfbuzz:p fontconfig:p curl:p openssl:p
+            shaderc:p vulkan-headers:p vulkan-loader:p pkgconf:p dlfcn:p
+      - name: Ricompilazione ed esecuzione
+        run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-windows
+
+  apple:
+    name: Mac (software) e compilazione iPhone
+    needs: programma
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: prova3ds }
+      - run: brew install ninja sdl3
+      - name: Ricompilazione ed esecuzione su Mac
+        run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-mac
+      - name: Compilazione per iPhone, senza firma
+        run: |
+          git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
+          sh engine/tools/build_sdl_ios.sh "$RUNNER_TEMP/sdl"
+          cd engine
+          cmake -S . -B build-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DGAME=prova3ds \
+            -DHOST_GAME="$PWD/build-prova3ds/prova3ds"
+          ninja -C build-ios prova3ds
+          xcrun vtool -show-build build-ios/prova3ds | grep -i 'platform IOS'

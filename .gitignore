@@ -1,13 +1,10 @@
-# Build products
+# Prodotti della compilazione
 build/
-DerivedData/
-*.xcodeproj/
-xcuserdata/
+build-*/
+__pycache__/
+*.pyc
 
-# Downloaded sources
-third_party/
-
-# Never commit games, keys or dumps
+# Mai nel repository: giochi, chiavi, dump e tutto ciò che se ne ricava
 *.3ds
 *.cci
 *.cxi
@@ -15,10 +12,16 @@ third_party/
 *.app
 *.3dsx
 *.z3ds*
+boot9.bin
 aes_keys.txt
 keys.txt
+seeddb.bin
+engine/data/
+engine/generated/
+engine/save/
+engine/system_archives/
 
-# Packages built locally
 *.apk
-
+*.ipa
 .DS_Store
+engine/games/000400000f*/
