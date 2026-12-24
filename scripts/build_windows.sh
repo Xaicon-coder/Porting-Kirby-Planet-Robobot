@@ -14,8 +14,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUTPUT="${1:?usage: build_windows.sh output-directory}"
 export AZAHAR_DIR="${AZAHAR_DIR:-$ROOT/third_party/azahar-ports}"
 BUILD_DIR="$AZAHAR_DIR/build"
-VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)".*/\1/p' "$ROOT/App/project.yml")"
-[[ -n "$VERSION" ]] || { echo "error: MARKETING_VERSION not found in App/project.yml" >&2; exit 1; }
+VERSION="$(tr -d '[:space:]' <"$ROOT/ports/windows/VERSION")"
+[[ -n "$VERSION" ]] || { echo "error: ports/windows/VERSION is empty" >&2; exit 1; }
 command -v cl >/dev/null 2>&1 || { echo "error: MSVC not found (use a developer prompt)" >&2; exit 1; }
 
 bash "$ROOT/scripts/fetch_azahar.sh"
@@ -49,6 +49,19 @@ echo "==> Building"
 cmake --build "$BUILD_DIR"
 cmake --build "$BUILD_DIR" --target bundle
 
+echo "==> Testing profiles, benchmark and updater"
+cmake --build "$BUILD_DIR" --target planetport_tests
+QT_BIN="$(sed -n 's/^Qt6_DIR:[A-Z]*=//p' "$BUILD_DIR/CMakeCache.txt")/../../../bin"
+TESTS="$(find "$BUILD_DIR" -name planetport_tests.exe | head -n 1)"
+# The report goes through a file: on Windows, Qt does not always print it.
+REPORT="$BUILD_DIR/planetport_tests.txt"
+rm -f "$REPORT"
+RESULT=0
+PATH="$(cd "$QT_BIN" && pwd):$PATH" "$TESTS" -o "$REPORT,txt" || RESULT=$?
+cat "$REPORT"
+[[ $RESULT -eq 0 ]] && grep -q "^Totals: .* 0 failed" "$REPORT" \
+    || { echo "error: the tests failed" >&2; exit 1; }
+
 rm -rf "$OUTPUT"
 mkdir -p "$OUTPUT"
 cp -R "$BUILD_DIR/bundle/." "$OUTPUT/"
@@ -63,6 +76,9 @@ cp "$ROOT/ports/windows/LEGGIMI.txt" "$OUTPUT/"
 [[ -f "$OUTPUT/PlanetPort.exe" ]] || { echo "error: PlanetPort.exe not found" >&2; exit 1; }
 [[ -f "$OUTPUT/Qt6Core.dll" && -f "$OUTPUT/plugins/platforms/qwindows.dll" ]] \
     || { echo "error: Qt was not bundled" >&2; exit 1; }
+# Without these the program cannot look for updates.
+[[ -f "$OUTPUT/Qt6Network.dll" && -f "$OUTPUT/plugins/tls/qschannelbackend.dll" ]] \
+    || { echo "error: Qt's HTTPS support was not bundled" >&2; exit 1; }
 # LibreSSL is incompatible with the GPL (see THIRD_PARTY_NOTICES.md): it must stay out.
 if grep -qa "LibreSSL" "$OUTPUT/PlanetPort.exe"; then echo "error: LibreSSL is linked" >&2; exit 1; fi
 if find "$OUTPUT" -iname "libssl*" -o -iname "libcrypto*" | grep .; then

@@ -16,6 +16,8 @@ prepara come spiegato nel [README](../README.md#preparare-il-gioco).
 
 - La build più recente di `main` è nella release di prova
   [latest-android-windows](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases/tag/latest-android-windows).
+- Le versioni numerate per Windows sono le release `windows-v1.0`, `windows-v1.1` e così via, quando
+  vengono pubblicate. Quelle senza `windows-` nel nome sono per iPhone.
 - Le build delle pull request si scaricano dagli *Artifacts* della scheda **Actions**.
 
 ## Android
@@ -37,7 +39,8 @@ cartella che hai scelto al primo avvio.
 
 Serve Windows 11, oppure Windows 10 dalla versione 1903, a 64 bit, con una scheda grafica che supporti OpenGL 4.3 o Vulkan.
 
-1. Estrai tutto `PlanetPort-windows.zip` e apri `PlanetPort.exe`.
+1. Estrai tutto `PlanetPort-windows.zip` in una cartella tua, non in *Programmi*, e apri
+   `PlanetPort.exe`.
 2. Se Windows segnala che manca `VCRUNTIME140.dll` o `MSVCP140.dll`, installa
    [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 3. Il programma non è firmato, quindi SmartScreen può mostrare un avviso: **Ulteriori informazioni**,
@@ -45,6 +48,46 @@ Serve Windows 11, oppure Windows 10 dalla versione 1903, a 64 bit, con una sched
 4. Scegli la cartella con i tuoi giochi. I `.cia` si installano dal menu **File**.
 
 Dati e salvataggi stanno in `%APPDATA%\PlanetPort`, separati da quelli di Azahar.
+
+Le funzioni qui sotto sono nel menu **PlanetPort**.
+
+### Profili grafici
+
+| Profilo | Risoluzione | Per chi |
+|---|---|---|
+| Automatico | scelta dal benchmark | tutti, è quello iniziale |
+| Prestazioni | 1x (400 x 240), shader semplificati | PC lenti |
+| Bilanciato | 2x | grafica integrata |
+| Qualità | 4x | schede grafiche dedicate |
+| Massimo | 8x | schede grafiche potenti |
+
+Al primo avvio PlanetPort sceglie motore grafico, scheda e risoluzione in base al nome delle schede
+grafiche. In **Impostazioni grafiche** puoi cambiare una per una risoluzione, filtro delle texture,
+velocità, sincronia verticale, motore grafico e scheda. Se scegli un profilo o cambi un valore a mano,
+la scelta automatica si disattiva. Per riattivarla seleziona **Automatico**.
+
+### Benchmark automatico
+
+Dopo 45 secondi di gioco un avviso annuncia il benchmark, che parte da solo dopo altri 10 secondi. Si
+può anticipare, rimandare o annullare. Dura fino a 25 secondi su uno schermo Full HD. Il limite di
+velocità viene tolto e la risoluzione sale un passo alla volta: resta la più alta che mantiene almeno
+il 140% della velocità della console nel secondo peggiore. Durante la prova il gioco va più veloce del
+normale, quindi conviene metterlo in un punto sicuro.
+
+Il risultato vale finché non cambi scheda, motore grafico o schermo. Il benchmark non parte in
+multiplayer, durante una registrazione dei comandi o se il gioco ha impostazioni grafiche proprie.
+
+### Aggiornamenti automatici
+
+All'avvio, al massimo ogni 12 ore, il programma chiede a GitHub se c'è una release `windows-vX.Y` più
+recente. La scarica mentre giochi, ne controlla dimensione e impronta SHA-256 e la installa quando
+chiudi il programma. Se un file non si può sostituire, torna tutto com'era. Salvataggi e impostazioni
+non vengono toccati.
+
+- Le release per iPhone (`vX.Y`), le bozze e le build di prova non vengono mai installate.
+- L'impronta è quella dichiarata da GitHub: protegge da download rovinati, non da un accesso abusivo
+  al repository.
+- Per disattivarli togli la spunta da **Aggiornamenti automatici**.
 
 ## Cosa cambia rispetto ad Azahar
 
@@ -57,11 +100,14 @@ Le modifiche sono in `scripts/patch_azahar_ports.py`:
 - niente elenco pubblico delle stanze. Il multiplayer funziona collegandosi all'indirizzo di chi
   ospita;
 - niente avvisi per gli aggiornamenti di Azahar;
+- su Windows, il menu PlanetPort con profili grafici, benchmark e aggiornamenti: i sorgenti sono in
+  `ports/qt/planetport`;
 - su Windows, niente registrazione video, che richiede FFmpeg.
 
 ## Compilare
 
-La versione viene da `MARKETING_VERSION` in `App/project.yml`, la stessa dell'app per iPhone.
+La versione Android viene da `MARKETING_VERSION` in `App/project.yml`, la stessa dell'app per iPhone.
+Quella Windows è in `ports/windows/VERSION`, perché il programma si aggiorna per conto suo.
 
 - **Android**, da Linux o macOS con JDK 17 e Android SDK: `bash scripts/build_android.sh`.
 - **Windows**, da Git Bash in un prompt x64 di Visual Studio con CMake, Ninja e Python:
@@ -69,6 +115,15 @@ La versione viene da `MARKETING_VERSION` in `App/project.yml`, la stessa dell'ap
 
 Su GitHub le compila il workflow *Build Android and Windows*, che poi apre l'app in un emulatore
 Android e il programma su Windows.
+
+### Pubblicare una versione per Windows
+
+1. Scrivi la versione in `ports/windows/VERSION`, per esempio `1.1`, e le note in
+   `docs/releases/windows-v1.1.md`. Unisci tutto in `main`.
+2. In **Actions > Build Android and Windows > Run workflow** scegli `main` e scrivi `1.1`.
+3. A build finita, in **Releases** trovi la bozza `windows-v1.1`. Quando premi **Publish release**, i
+   PlanetPort già installati la scaricano da soli. Lascia disattivato **Set as the latest release**, che
+   è per l'iPhone, e non cambiare il nome del file `PlanetPort-windows.zip`.
 
 ### Firma dell'APK
 

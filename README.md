@@ -242,7 +242,7 @@ PlanetPort/
   scripts/            bootstrap, download, patch e compilazione del core
   core-bridge/        framework PlanetCore (Objective-C++), API pubblica in include/PlanetCore
   App/                app SwiftUI (project.yml per XcodeGen)
-  ports/              icone e note delle build Android e Windows
+  ports/              icone, note e funzioni aggiunte delle build Android e Windows
   docs/               architettura e contratto delle API Swift
 ```
 
