@@ -320,7 +320,7 @@ void frontend_init() {
         SDL_free(ids);
     }
     if (const char *s = getenv("RECOMP_SCALE")) scale = atoi(s);
-    else if (SDL_Rect u; !TARGET_OS_IOS && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &u)) {
+    else if (SDL_Rect u; !HOST_MOBILE && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &u)) {
         const ScreenLayout &l = layouts[std::clamp(g_settings.layout, 0, frontend_layout_count() - 1)];
         scale = std::clamp((int)std::min(u.w * 0.95f / l.w, u.h * 0.92f / l.h), 1, 6);  // (as large as the display takes)
     }
@@ -461,7 +461,7 @@ static float present_factor() {
 // while the GPU is saturated (a heavy game at a high scale would otherwise drop its own frames)
 // Where it can keep up, the picture is drawn at twice the window's pixels and shrunk to them (supersampling).
 static int auto_scale_for(float factor) {
-    const float over = TARGET_OS_IOS ? 1 : 2;
+    const float over = HOST_MOBILE ? 1 : 2;
     return std::clamp((int)std::ceil(over * factor - 0.05f), 1, max_auto_scale());
 }
 static void update_auto_scale() {

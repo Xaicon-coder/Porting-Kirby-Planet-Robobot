@@ -292,7 +292,7 @@ std::vector<Row> rows(Page p) {
         const int cur = frontend_current_scale();
         if (!cur) r.push_back({"The software renderer ignores these settings", "", "", nullptr, nullptr, true});
         r.push_back({"Internal resolution", s.scale ? std::to_string(s.scale) + "×" : "Auto (" + std::to_string(cur) + "×)",
-                     TARGET_OS_IOS ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
+                     HOST_MOBILE ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
                          std::vector<int> scales{0, 1, 2, 3, 4};
                          if (gpu::max_scale() >= 8) scales.insert(scales.end(), {5, 6, 8});
                          cycle(s.scale, scales, d);
