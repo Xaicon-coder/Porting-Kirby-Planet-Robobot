@@ -209,6 +209,11 @@ std::vector<Row> rows(Page p) {
         r.push_back({"Restart game", "", "", nullptr, [] {
                          confirm("Restart the game? Progress since its last save is lost.", [] { frontend_restart(); });
                      }});
+#ifdef PLANETPORT_LAUNCHER
+        r.push_back({"Back to the launcher", "", "", nullptr, [] {
+                         confirm("Leave the game? Progress since its last save is lost.", [] { frontend_open_launcher(); });
+                     }});
+#endif
 #ifdef RECOMP_MODULES
         r.push_back({"Choose another game", "", "", nullptr, [] {
                          confirm("Leave this game? Progress since its last save is lost.", [] { frontend_choose_game(); });
@@ -287,10 +292,18 @@ std::vector<Row> rows(Page p) {
         const int cur = frontend_current_scale();
         if (!cur) r.push_back({"The software renderer ignores these settings", "", "", nullptr, nullptr, true});
         r.push_back({"Internal resolution", s.scale ? std::to_string(s.scale) + "×" : "Auto (" + std::to_string(cur) + "×)",
-                     "Auto renders at the window's size.", [&s](int d) {
-                         cycle(s.scale, {0, 1, 2, 3, 4}, d);
+                     TARGET_OS_IOS ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
+                         std::vector<int> scales{0, 1, 2, 3, 4};
+                         if (gpu::max_scale() >= 8) scales.insert(scales.end(), {5, 6, 8});
+                         cycle(s.scale, scales, d);
                          frontend_set_scale_mode(s.scale);
                      }});
+        r.push_back({"Frame rate", s.fps > 60 ? "120 fps" : "60 fps",
+                     s.fps > 60 ? frontend_fps_note().empty() ? "A picture is drawn in between the game's own ones. The game's speed stays the same."
+                                                              : frontend_fps_note()
+                                : "As the game draws it. 120 draws a picture in between.",
+                     [&s](int d) { cycle(s.fps, {60, 120}, d); }});
+        r.push_back({"Vertical sync", onoff(s.vsync), "Off: less delay, but the picture may tear.", [&s](int) { s.vsync = !s.vsync; }});
         r.push_back({"Anti-aliasing", s.msaa > 1 ? std::to_string(s.msaa) + "× MSAA" : "Off",
                      s.msaa != msaa_at_launch ? "Applies after a restart." : "", [&s](int d) { cycle(s.msaa, {1, 2, 4, 8}, d); }});
         r.push_back({"Texture filtering", s.aniso > 1 ? std::to_string(s.aniso) + "× anisotropic" : "Standard",

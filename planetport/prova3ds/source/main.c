@@ -1,4 +1,5 @@
 // Programma di prova di PlanetPort, scritto da zero: una piramide che gira sullo schermo superiore.
+// In basso due immagini: a sinistra un cerchio fermo, a destra uno che cambia a ogni fotogramma, come un filmato.
 // Sfondo blu; mentre si tiene premuto A diventa verde. START chiude il programma.
 // Serve a provare traduzione, grafica e comandi del motore senza usare nessun gioco.
 #include <3ds.h>
@@ -22,6 +23,31 @@ static void vertice(const float *p, const float *c) {
 	C3D_ImmSendAttrib(c[0], c[1], c[2], 1);
 }
 
+#define LATO 64
+// un cerchio bianco su nero, scritto nell'ordine a blocchi 8x8 del 3DS
+static void disegna_cerchio(C3D_Tex *t, int cx, int cy, int raggio) {
+	u32 *p = (u32 *)t->data;
+	for (int i = 0; i < LATO * LATO; i++) {
+		int x = 0, y = 0;
+		for (int b = 0; b < 3; b++) x |= (i >> (2 * b) & 1) << b, y |= (i >> (2 * b + 1) & 1) << b;
+		x += (i / 64) % (LATO / 8) * 8;
+		y += i / 64 / (LATO / 8) * 8;
+		const int dx = x - cx, dy = y - cy;
+		p[i] = dx * dx + dy * dy <= raggio * raggio ? 0xFFFFFFFF : 0x000000FF;
+	}
+	C3D_TexFlush(t);
+}
+static void quadro(C3D_Tex *t, float x, float y, float lato) {
+	C3D_TexBind(0, t);
+	C3D_ImmDrawBegin(GPU_TRIANGLES);
+	static const float v[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+	for (int i = 0; i < 6; i++) {
+		const float p[3] = {x + v[i][0] * lato, y + v[i][1] * lato, 0.5f}, c[3] = {v[i][0], v[i][1], 0};
+		vertice(p, c);
+	}
+	C3D_ImmDrawEnd();
+}
+
 int main(void) {
 	gfxInitDefault();
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
@@ -34,7 +60,18 @@ int main(void) {
 	shaderProgramSetVsh(&programma, &dvlb->DVLE[0]);
 	const int matrice = shaderInstanceGetUniformLocation(programma.vertexShader, "matrice");
 
+	// (il filmato su due texture, una per fotogramma: la GPU può ancora leggere quella di prima)
+	C3D_Tex fermo, filmato[2];
+	C3D_TexInit(&fermo, LATO, LATO, GPU_RGBA8);
+	C3D_TexSetFilter(&fermo, GPU_LINEAR, GPU_LINEAR);
+	disegna_cerchio(&fermo, 32, 32, 24);
+	for (int i = 0; i < 2; i++) {
+		C3D_TexInit(&filmato[i], LATO, LATO, GPU_RGBA8);
+		C3D_TexSetFilter(&filmato[i], GPU_LINEAR, GPU_LINEAR);
+	}
+
 	float angolo = 0;
+	int fotogramma = 0;
 	while (aptMainLoop()) {
 		hidScanInput();
 		const u32 tasti = hidKeysHeld();
@@ -70,8 +107,21 @@ int main(void) {
 			vertice(base[(i + 1) % 4], colori[i]);
 		}
 		C3D_ImmDrawEnd();
+
+		C3D_Tex *attuale = &filmato[fotogramma++ & 1];
+		disegna_cerchio(attuale, 20 + fotogramma % 24, 32, 16);
+		C3D_Mtx piano;
+		Mtx_OrthoTilt(&piano, 0, 400, 0, 240, 0, 1, true);
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, matrice, &piano);
+		C3D_TexEnvSrc(C3D_GetTexEnv(0), C3D_Both, GPU_TEXTURE0, 0, 0);
+		C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+		quadro(&fermo, 8, 8, 64);
+		quadro(attuale, 328, 8, 64);
+		C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
 		C3D_FrameEnd(0);
 	}
+	C3D_TexDelete(&fermo);
+	for (int i = 0; i < 2; i++) C3D_TexDelete(&filmato[i]);
 	shaderProgramFree(&programma);
 	DVLB_Free(dvlb);
 	C3D_Fini();

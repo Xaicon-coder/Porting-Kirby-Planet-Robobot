@@ -46,10 +46,21 @@ void present_image_destroy(u64 image);
 // backend sends them together)
 void present_images_done();
 void present_hold(bool on);
+// Frame interpolation (the Vulkan backend): for every picture the game draws, also one half a frame earlier, so that
+// up to 120 a second are shown. set_interpolation: any thread, from the next draw; show_halfway: which image the calling
+// thread's next use_display_image calls give, where there are two (the earlier one's version has kMidImage): the
+// game's own (Never), the earlier one if the caller has neither yet (WhenNew), or the earlier one (Always, which
+// get_display_image_for follows too).
+constexpr u64 kMidImage = 1ull << 63;
+void set_interpolation(bool on);
+bool can_interpolate();
+enum class Halfway { Never, WhenNew, Always };
+void show_halfway(Halfway h);
 void set_trust_invalidations(bool trust);
 // Metal internal resolution scale (1-4; 0 without Metal); auto: GPU_SCALE not given (see gpu/gpu.h)
 void set_scale(int s);
 int scale();
+int max_scale();
 bool scale_is_auto();
 float busy();  // fraction of the last ~2 s the GPU spent on our work (0 without Metal)
 // Texture filter of the Metal backend: upscales the game's textures once when they are loaded (0 = off,

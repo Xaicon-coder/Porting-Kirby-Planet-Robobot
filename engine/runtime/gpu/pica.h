@@ -534,6 +534,7 @@ struct HwBackend {
     bool (*get_display_image)(int screen, const u32 **rgba, int *w, int *h);
     void (*set_scale)(int s);
     int (*scale)();
+    int max_scale;  // (0: 4)
     bool (*scale_is_auto)();
     float (*busy)();
     void (*set_texture_filter)(int mode);
@@ -549,6 +550,9 @@ struct HwBackend {
     void (*present_image_destroy)(u64 image);
     void (*present_hold)(bool on);
     void (*present_images_done)();  // (null: copy_to is complete when it returns)
+    // frame interpolation (gpu_iface.h; null: not supported)
+    void (*set_interpolation)(bool on);
+    void (*show_halfway)(Halfway h);
 };
 // set_present_extensions' list (for the backend's init)
 const std::vector<std::string> &present_extensions();
