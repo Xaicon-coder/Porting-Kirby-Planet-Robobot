@@ -1,0 +1,207 @@
+# PlanetPort: builds the Android APK and the Windows zip, and checks that both programs open.
+# Pull requests are only compiled; the rolling "latest-android-windows" pre-release is updated
+# from main alone. The iOS app has its own workflow (build-ios.yml).
+
+name: Build Android and Windows
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/build-android-windows.yml
+      - ports/**
+      - scripts/fetch_azahar.sh
+      - scripts/patch_azahar_ports.py
+      - scripts/port_licenses.sh
+      - scripts/build_android.sh
+      - scripts/build_windows.sh
+      - scripts/smoke_android.sh
+      - scripts/smoke_windows.ps1
+      - App/project.yml
+      - licenses/**
+      - LICENSE
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 2G
+  CCACHE_COMPILERCHECK: content
+  CCACHE_SLOPPINESS: time_macros
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Saved even when the build fails, so that the next attempt reuses what was compiled.
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-android-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-android-
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.30.3" >/dev/null
+
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          bash scripts/build_android.sh "$GITHUB_WORKSPACE/PlanetPort-android.apk"
+
+      - name: Save compiler cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-android-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlanetPort-android
+          path: PlanetPort-android.apk
+          if-no-files-found: error
+
+  android-opens:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: PlanetPort-android
+      - name: Start Android emulator
+        env:
+          IMAGE: system-images;android-34;google_apis;x86_64
+          # avdmanager and the emulator otherwise look in different folders on these machines.
+          ANDROID_AVD_HOME: ${{ github.workspace }}/avd
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" >/dev/null
+          echo no | "$TOOLS/avdmanager" create avd -n test -k "$IMAGE" -d pixel_6
+          echo "$ANDROID_HOME/platform-tools" >>"$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -memory 4096 >emulator.log 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
+            || { cat emulator.log; exit 1; }
+      - name: Open the app
+        run: bash scripts/smoke_android.sh PlanetPort-android.apk android.png
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-opens
+          path: |
+            android.png
+            android.log
+            emulator.log
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    env:
+      # Short path: some nested dependencies come close to the 260 character limit.
+      AZAHAR_DIR: D:/a/az
+    steps:
+      - name: Keep line endings
+        run: git config --global core.autocrlf input
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-
+
+      - name: Install tools
+        run: choco install ccache ninja -y --no-progress
+
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          "%ProgramFiles%\Git\bin\bash.exe" scripts/build_windows.sh out/PlanetPort || exit /b 1
+
+      - name: Save compiler cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-windows-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Open the program
+        shell: pwsh
+        run: ./scripts/smoke_windows.ps1 -Folder out/PlanetPort -Screenshot windows.png
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-opens
+          path: windows.png
+          if-no-files-found: ignore
+
+      # The artifact is a zip that contains the PlanetPort folder.
+      - name: Upload program
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlanetPort-windows
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [android, android-opens, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: PlanetPort-*
+      - name: Publish rolling pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd PlanetPort-windows && zip -qr ../PlanetPort-windows.zip PlanetPort)
+          gh release delete latest-android-windows --yes --cleanup-tag || true
+          gh release create latest-android-windows \
+            PlanetPort-android/PlanetPort-android.apk PlanetPort-windows.zip \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "PlanetPort per Android e Windows - ultima build di prova" \
+            --notes "Build automatica di main, sostituita a ogni modifica. Si compila e si apre, ma il gioco non è ancora stato provato su un telefono o un PC. Istruzioni: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/ANDROID_WINDOWS.md. Nessuna ROM, chiave o firmware inclusi."

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PlanetPort icon, from docs/images/icona.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+  <group android:pivotX="512" android:pivotY="512" android:scaleX="0.7" android:scaleY="0.7">
+    <path android:pathData="M262,512 a250,250 0 1,1 500,0 a250,250 0 1,1 -500,0 z" android:strokeWidth="44" android:strokeColor="#FFFFFF" />
+    <group android:translateX="512" android:translateY="512" android:rotation="-20">
+      <path android:pathData="M420,0 A420,118 0 0,1 -420,0" android:strokeWidth="42" android:strokeColor="#FFFFFF" />
+    </group>
+    <path android:pathData="M462,330 L462,486 L604,408 Z" android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="34" android:strokeLineJoin="round" />
+  </group>
+</vector>

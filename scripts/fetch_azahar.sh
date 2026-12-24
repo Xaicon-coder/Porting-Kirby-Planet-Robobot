@@ -3,12 +3,13 @@
 # Copyright 2026 PlanetPort contributors. Licensed under GPLv2 or any later version.
 #
 # Clones azahar at the pinned commit (with every submodule) into third_party/azahar.
-# Idempotent. Use --force to discard local changes in an existing checkout.
+# Idempotent. AZAHAR_DIR overrides the destination. Use --force to discard local changes in an existing checkout.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-AZAHAR_DIR="$ROOT/third_party/azahar"
+# The Android and Windows builds use their own checkout (their patches differ from the iOS ones).
+AZAHAR_DIR="${AZAHAR_DIR:-$ROOT/third_party/azahar}"
 AZAHAR_REPO="https://github.com/azahar-emu/azahar.git"
 AZAHAR_COMMIT="12bde376ce8fc2012af61ea791f94172a82e67e0"
 
@@ -29,7 +30,7 @@ done
 
 command -v git >/dev/null 2>&1 || { echo "error: git not found (xcode-select --install)" >&2; exit 1; }
 
-mkdir -p "$ROOT/third_party"
+mkdir -p "$(dirname "$AZAHAR_DIR")"
 
 if [[ ! -d "$AZAHAR_DIR/.git" ]]; then
     echo "==> Cloning azahar @ ${AZAHAR_COMMIT:0:8}"

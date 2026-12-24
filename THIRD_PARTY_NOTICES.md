@@ -8,6 +8,9 @@ parti*, che usa [`licenses/components.json`](licenses/components.json).
 Se cambi il commit di Azahar in `scripts/fetch_azahar.sh`, ricontrolla questo elenco,
 `components.json` e i testi.
 
+Le build per Android e Windows hanno alcuni componenti diversi, per esempio Qt: sono elencati in
+[`ports/LICENZE.md`](ports/LICENZE.md).
+
 ## Licenza dell'app compilata
 
 - I sorgenti di PlanetPort sono sotto GPLv2 o successiva, come indicato all'inizio di ogni file.
