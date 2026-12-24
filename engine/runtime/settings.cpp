@@ -10,6 +10,8 @@
 #include <fstream>
 #include <map>
 
+#include <SDL3/SDL.h>
+
 #include "cloud.h"
 #include "kernel.h"
 #include "profile.h"
@@ -17,6 +19,22 @@
 namespace fs = std::filesystem;
 
 Settings g_settings;
+
+Settings::Settings() {
+    static const int keys[BIND_COUNT] = {
+        SDL_SCANCODE_X, SDL_SCANCODE_Z, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_Q, SDL_SCANCODE_W, SDL_SCANCODE_1,
+        SDL_SCANCODE_2, SDL_SCANCODE_RETURN, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J,
+        SDL_SCANCODE_L, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT};
+    static const int buttons[BIND_BUTTONS] = {
+        SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST,
+        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, kBindLeftTrigger, kBindRightTrigger,
+        SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+        SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT};
+    std::copy(std::begin(keys), std::end(keys), key);
+    std::copy(std::begin(buttons), std::end(buttons), pad);
+}
+static const char *const kBindNames[BIND_COUNT] = {"a", "b", "x", "y", "l", "r", "zl", "zr", "start", "select", "up", "down",
+                                                  "left", "right", "stick_up", "stick_down", "stick_left", "stick_right"};
 
 static std::string settings_path() { return kernel::save_root() + "/settings.ini"; }
 
@@ -33,6 +51,8 @@ void settings_load() {
     };
     Settings &s = g_settings;
     num("scale", s.scale);
+    num("fps", s.fps);
+    num("vsync", s.vsync);
     num("msaa", s.msaa);
     num("aniso", s.aniso);
     num("layout", s.layout);
@@ -59,11 +79,22 @@ void settings_load() {
     num("pip_size", s.pip_size);
     num("auto_focus", s.auto_focus);
     num("hud", s.hud);
-    num("tex_filter", s.tex_filter);
+    num("texture_upscaling", s.tex_filter);  // (a new key: on by default, whatever "tex_filter" said)
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
     num("camera_invert_y", s.camera_invert_y);
-    s.scale = std::clamp(s.scale, 0, 4);
+    num("deadzone", s.deadzone);
+    num("launcher", s.launcher);
+    num("updates", s.updates);
+    for (int i = 0; i < BIND_COUNT; i++) num((std::string("key_") + kBindNames[i]).c_str(), s.key[i]);
+    for (int i = 0; i < BIND_BUTTONS; i++) num((std::string("pad_") + kBindNames[i]).c_str(), s.pad[i]);
+    for (int &k : s.key) k = k > 0 && k < SDL_SCANCODE_COUNT ? k : 0;
+    for (int &b : s.pad)
+        if (b != kBindLeftTrigger && b != kBindRightTrigger && (b < 0 || b >= SDL_GAMEPAD_BUTTON_COUNT)) b = -1;
+    s.deadzone = std::clamp(s.deadzone, 0, 60);
+    s.updates = std::clamp(s.updates, 0, 2);
+    s.scale = std::clamp(s.scale, 0, 8);
+    s.fps = s.fps > 60 ? 120 : 60;
     s.layout = std::max(s.layout, 0);  // (the frontend clamps it to its layouts)
     s.speed = std::clamp(s.speed, 25, 400);
     s.volume = std::clamp(s.volume, 0, 100);
@@ -72,16 +103,21 @@ void settings_load() {
     s.pip_corner = std::clamp(s.pip_corner, 0, 3);
     s.pip_size = std::clamp(s.pip_size, 15, 80);
     s.hud = std::clamp(s.hud, 0, 2);
+    settings_export();
+}
+
+void settings_export() {
     // the GPU backend reads these once at startup; an environment variable given at launch wins
-    setenv("GPU_MSAA", std::to_string(s.msaa).c_str(), 0);
-    setenv("GPU_ANISO", std::to_string(s.aniso).c_str(), 0);
+    static const bool own_msaa = getenv("GPU_MSAA"), own_aniso = getenv("GPU_ANISO");
+    if (!own_msaa) setenv("GPU_MSAA", std::to_string(g_settings.msaa).c_str(), 1);
+    if (!own_aniso) setenv("GPU_ANISO", std::to_string(g_settings.aniso).c_str(), 1);
 }
 
 void settings_save() {
     const Settings &s = g_settings;
     std::ofstream f(settings_path());
     f << "# written by the in-game menu (Esc)\n"
-      << "scale=" << s.scale << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout
+      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout
       << "\nfullscreen=" << s.fullscreen << "\nsplit=" << s.split << "\nfullscreen2=" << s.fullscreen2
       << "\nwindow=" << s.geom[0] << ',' << s.geom[1] << ',' << s.geom[2] << ',' << s.geom[3]
       << "\nwindow2=" << s.geom2[0] << ',' << s.geom2[1] << ',' << s.geom2[2] << ',' << s.geom2[3] << "\nspeed=" << s.speed << "\nvolume=" << s.volume
@@ -89,8 +125,11 @@ void settings_save() {
       << "\nforgive_unsaved=" << s.forgive_unsaved
       << "\npip=" << s.pip << "\npip_corner=" << s.pip_corner << "\npip_x=" << s.pip_x << "\npip_y=" << s.pip_y
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
-      << "\ntex_filter=" << s.tex_filter << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
-      << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y << "\n";
+      << "\ntexture_upscaling=" << s.tex_filter << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
+      << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
+      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nupdates=" << s.updates << "\n";
+    for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
+    for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
 }
 
 // ---- saves

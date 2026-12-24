@@ -1,8 +1,9 @@
-; Posizione per matrice, colore del vertice
+; Posizione per matrice, colore del vertice (usato anche come coordinate della texture)
 .fvec matrice[4]
 .constf uno(1.0, 1.0, 1.0, 1.0)
 .out posizione position
 .out colore color
+.out coordinate texcoord0
 .alias inpos v0
 .alias incol v1
 
@@ -14,5 +15,6 @@
 	dp4 posizione.z, matrice[2], r0
 	dp4 posizione.w, matrice[3], r0
 	mov colore, incol
+	mov coordinate, incol
 	end
 .end
