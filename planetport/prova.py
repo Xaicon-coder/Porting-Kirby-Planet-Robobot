@@ -36,10 +36,11 @@ def vicino(a, b, tolleranza=3):
     return all(abs(x - y) <= tolleranza for x, y in zip(a, b))
 
 
-def esegui(programma, dati, cartella, gpu):
+def esegui(programma, dati, cartella, gpu, **altro):
     ambiente = {k: v for k, v in os.environ.items() if not k.startswith(('RECOMP_', 'GPU_'))}
     ambiente.update(SDL_VIDEO_DRIVER='dummy' if sys.platform == 'darwin' else 'offscreen', SDL_AUDIO_DRIVER='dummy',
                     RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='180', RECOMP_SHOT='60', RECOMP_INPUT='150:A:60')
+    ambiente.update(altro)
     if gpu:
         ambiente['GPU_BACKEND'] = gpu
     os.makedirs(cartella)
@@ -52,15 +53,51 @@ def esegui(programma, dati, cartella, gpu):
         sys.exit('ERRORE: il traduttore non ha trovato una parte del codice')
     if gpu and gpu != 'sw' and gpu not in r.stdout.lower():
         sys.exit('ERRORE: la grafica %s non è stata usata' % gpu)
-    return leggi(cartella)
+    return leggi(cartella, int(ambiente['RECOMP_FRAMES']))
 
 
-def leggi(cartella):
+def leggi(cartella, fotogrammi=180):
     immagini = {}
-    for n in (60, 120, 180):
+    for n in range(60, fotogrammi + 1, 60):
         percorso = os.path.join(cartella, 'shot_top_%06d.ppm' % n)
         immagini[n] = leggi_ppm(percorso)
     return immagini
+
+
+def distanza(a, b):
+    return sum(abs(x - y) for x, y in zip(a, b))
+
+
+def grigi(immagine, x0, x1):
+    """Quanti pixel del segno sono a metà tra bianco e nero: pochi se i contorni sono netti."""
+    larghezza, altezza, pixel = immagine
+    s = altezza // 240
+    return sum(60 < pixel[3 * (y * larghezza + x)] < 195
+               for y in range((240 - 72) * s, (240 - 8) * s) for x in range(x0 * s, x1 * s))
+
+
+def prova_vulkan(programma, dati, base, errori):
+    """Immagini intermedie dei 120 fotogrammi, upscaling delle texture e schermo inferiore."""
+    c = os.path.join(base, '120')
+    doppia = esegui(programma, dati, c, 'vulkan', RECOMP_FPS120='1', RECOMP_SHOT='1', RECOMP_FRAMES='60', GPU_SCALE='1', GPU_TEX_FILTER='0')
+    normale = esegui(programma, dati, os.path.join(base, '60'), 'vulkan', RECOMP_SHOT='1', RECOMP_FRAMES='60', GPU_SCALE='1', GPU_TEX_FILTER='0')
+    if doppia != normale:
+        errori.append("a 120 fotogrammi le immagini del gioco cambiano")
+    a, meta, b = (leggi_ppm(os.path.join(c, n))[2] for n in
+                  ('shot_top_hires_000059.ppm', 'shot_top_halfway_000060.ppm', 'shot_top_hires_000060.ppm'))
+    if not 0.3 < distanza(a, meta) / max(1, distanza(a, b)) < 0.7:
+        errori.append("l'immagine intermedia non sta a metà: %d su %d" % (distanza(a, meta), distanza(a, b)))
+    netti = {}
+    for filtro in ('0', '1', '2'):
+        c = os.path.join(base, 'texture-' + filtro)
+        esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='4', GPU_MSAA='1', GPU_TEX_FILTER=filtro)
+        sopra, sotto = (leggi_ppm(os.path.join(c, 'shot_%s_hires_000060.ppm' % n)) for n in ('top', 'bottom'))
+        if sopra[:2] != (1600, 960) or sotto[:2] != (1280, 960):
+            errori.append('i due schermi non hanno la stessa risoluzione: %s, %s' % (sopra[:2], sotto[:2]))
+        netti[filtro] = grigi(sopra, 8, 72)
+    print('Pixel sfumati nel segno: %d, con upscaling %d' % (netti['0'], max(netti['1'], netti['2'])))
+    if max(netti['1'], netti['2']) * 2 > netti['0']:
+        errori.append("l'upscaling non rende netti i contorni")
 
 
 def main():
@@ -99,6 +136,8 @@ def main():
             errori.append('immagine %d: due esecuzioni danno immagini diverse' % n)
     if prima[60] == prima[120]:
         errori.append('la piramide non si muove')
+    if arg.gpu == 'vulkan':
+        prova_vulkan(eseguibile, dati, base, errori)
     print('Immagini: %s' % base)
     if errori:
         sys.exit('ERRORE:\n  ' + '\n  '.join(errori))

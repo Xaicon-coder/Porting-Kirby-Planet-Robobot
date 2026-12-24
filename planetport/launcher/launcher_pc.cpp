@@ -365,6 +365,16 @@ const char *nome_scheda(int s) {
     }
 }
 
+bool filmati_convertiti() {  // (planetport/filmati)
+    static const bool ci_sono = [] {
+        std::error_code e;
+        for (std::filesystem::directory_iterator it(g_game.dir + "/filmati-hd", e), f; !e && it != f; it.increment(e))
+            if (it->path().extension() == ".mp4") return true;
+        return false;
+    }();
+    return ci_sono;
+}
+
 template <class V> void ruota(V &v, const std::vector<V> &scelte, int d) {
     auto it = std::find(scelte.begin(), scelte.end(), v);
     const int n = (int)scelte.size(), i = it == scelte.end() ? 0 : (int)(it - scelte.begin());
@@ -401,9 +411,9 @@ struct Qualita {
     int scale, msaa, aniso, tex_filter;
 };
 constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4, 0},
-                                {"Equilibrata", "Balanced", 0, 4, 16, 2},
-                                {"Alta", "High", 6, 4, 16, 2},
-                                {"Massima", "Maximum", 8, 8, 16, 2}};
+                                {"Equilibrata", "Balanced", 0, 4, 16, 1},
+                                {"Alta", "High", 6, 4, 16, 1},
+                                {"Massima", "Maximum", 8, 8, 16, 1}};
 constexpr int kNQualita = sizeof kQualita / sizeof kQualita[0];
 int qualita() {
     const Settings &s = g_settings;
@@ -423,7 +433,9 @@ Riga riga_qualita() {
     r.cambia = [q](int d) {
         const Qualita &n = kQualita[q < 0 ? 1 : (q + d + kNQualita) % kNQualita];
         g_settings.scale = n.scale, g_settings.msaa = n.msaa, g_settings.aniso = n.aniso;
-        if (!n.tex_filter || !g_settings.tex_filter) g_settings.tex_filter = n.tex_filter;  // (nitide o morbide: resta il gusto del giocatore)
+        // (il tipo di upscaling già scelto resta; se era spento, quello di serie)
+        if (!n.tex_filter) g_settings.tex_filter = 0;
+        else if (!g_settings.tex_filter) g_settings.tex_filter = Settings().tex_filter;
     };
     return r;
 }
@@ -456,8 +468,9 @@ Riga riga_fotogrammi() {
         r.nota = italiano() ? "Lo schermo può arrivare a " + max + " Hz ma ora è a " + questo + ": cambialo nelle impostazioni del sistema, o il gioco resta a 60."
                             : "The display can do " + max + " Hz but is set to " + questo + ": change it in the system's settings, or the game stays at 60.";
     else
-        r.nota = italiano() ? "Questo schermo è a " + questo + " Hz: per i 120 ne serve uno da almeno 120. Il gioco resta a 60."
-                            : "This display runs at " + questo + " Hz: 120 needs one of 120 Hz or more. The game stays at 60.";
+        r.nota = italiano() ? "Questo schermo " + (hz > 0 ? "è a " + questo + " Hz" : std::string("non dichiara la sua frequenza")) +
+                                  ": per i 120 ne serve uno da almeno 120. Il gioco resta a 60."
+                            : "This display " + (hz > 0 ? "runs at " + questo + " Hz" : std::string("does not say its refresh rate")) + ": 120 needs one of 120 Hz or more. The game stays at 60.";
     return r;
 }
 
@@ -595,13 +608,19 @@ std::vector<Riga> righe(int scheda) {
         an.cambia = [](int d) { ruota(s.aniso, {1, 2, 4, 8, 16}, d); };
         r.push_back(an);
         Riga tf;
-        const char *const filtri[] = {T("Originali", "Original"), T("Nitide", "Sharp"), T("Morbide", "Smooth")};
+        const char *const filtri[] = {T("Originali", "Original"), T("Pixel netti", "Sharp pixels"), T("Contorni lisci", "Smooth contours")};
         tf.nome = T("Upscaling delle texture", "Texture upscaling");
         tf.valore = filtri[std::clamp(s.tex_filter, 0, 2)];
-        tf.nota = T("Ridisegna in grande le piccole immagini del gioco, e i filmati con una scheda video dedicata. Nitide per i contorni netti.",
-                    "Redraws the game's small pictures larger, and videos on a dedicated graphics card. Sharp for crisp outlines.");
+        tf.nota = T("Ridisegna in grande le piccole immagini del gioco. Le scritte restano nitide in entrambi i modi.",
+                    "Redraws the game's small pictures larger. Lettering is crisp either way.");
         tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
         r.push_back(tf);
+        if (s.tex_filter || filmati_convertiti())
+            r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
+                                     filmati_convertiti() ? T("Le copie in Full HD che hai convertito prendono il posto dei filmati originali.",
+                                                              "The Full HD copies you converted take the place of the original videos.")
+                                                          : T("Un filtro delicato, che non accentua i difetti della compressione. Spento: come sul 3DS.",
+                                                              "A gentle filter that does not bring out compression artefacts. Off: as on the 3DS.")));
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));

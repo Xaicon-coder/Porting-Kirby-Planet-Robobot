@@ -19,7 +19,9 @@ cp "$B/$N.exe" "$OUT/"
 llvm-strip "$OUT/$N.exe"
 # the DLLs from clang64 (the system's own stay out), and the packages they come from
 PKGS=""
-for dll in $(ldd "$B/$N.exe" | sed -n 's/.*=> \(\/clang64\/[^ ]*\.dll\) .*/\1/p' | sort -u); do
+# (SDL loads libusb by itself, for the Switch 2 Pro Controller: ldd does not list it)
+LIBUSB=$(ls /clang64/bin/libusb-1.0.dll 2>/dev/null || true)
+for dll in $(ldd "$B/$N.exe" | sed -n 's/.*=> \(\/clang64\/[^ ]*\.dll\) .*/\1/p' | sort -u) $LIBUSB; do
   p=$(cygpath -u "$dll")
   cp "$p" "$OUT/"
   PKGS="$PKGS $(pacman -Qoq "$p" 2>/dev/null || true)"

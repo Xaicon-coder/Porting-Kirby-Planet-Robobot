@@ -3,6 +3,7 @@
 #include "rt.h"
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,11 @@ float busy();  // fraction of the last ~2 s the GPU spent on our work (0 without
 // Texture filter of the Metal backend: upscales the game's textures once when they are loaded (0 = off,
 // the default; GPU_TEX_FILTER=<mode> at launch). Callable from any thread; takes effect at the next draw.
 void set_texture_filter(int mode);
+// A better picture for a decoded texture of a video, from the frontend (PlanetPort's planetport/filmati), or null: RGBA
+// of kHdVideoW x kHdVideoH, sampled in place of the RGB8 texture of kVideoW x kVideoH. Set before the game starts;
+// called from the GX thread (Vulkan backend).
+constexpr int kVideoW = 256, kVideoH = 512, kHdVideoW = 1152, kHdVideoH = 2304;
+extern std::shared_ptr<const std::vector<uint32_t>> (*g_hd_video)(const uint32_t *rgba);
 int texture_filter_count();                 // modes, including 0 (off)
 const char *texture_filter_name(int mode);  // "Off", "Sharp", "Smooth"
 // (Metal) clear render targets to transparent after each display transfer from them, before the next draw into
