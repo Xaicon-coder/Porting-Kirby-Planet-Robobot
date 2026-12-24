@@ -35,6 +35,7 @@ fotogrammi al secondo e comandi ripensati per ogni schermo. Sono obiettivi, non 
 | Nome, logo e presentazione | Fatto |
 | Studio di fattibilità e scelta degli strumenti | [Fatto](docs/PROGETTO.md) |
 | Motore avviato con un nostro programma di prova per 3DS, su Linux | Fatto |
+| Launcher per PC, grafica migliorata e 120 fps, con il programma di prova | Fatto |
 | Traduzione e avvio di Robobot dal dump | Da provare |
 | Gioco completabile su PC | Da fare |
 | Versioni iPhone e Android | Da fare |
