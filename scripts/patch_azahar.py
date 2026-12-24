@@ -19,6 +19,17 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_AZAHAR = ROOT / "third_party" / "azahar"
 APPLE_UTILS_IOS = ROOT / "core-bridge" / "ios" / "apple_utils_ios.mm"
 
+TOP_CMAKE_OLD = """    if (IOS)
+        # Minimum iOS 14
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0")
+"""
+
+TOP_CMAKE_NEW = """    if (IOS)
+        # PlanetPort: minimum iOS 17. libc++'s std::format (used by Vulkan-Hpp's
+        # vulkan_to_string.hpp) needs floating-point std::to_chars, available from iOS 16.3.
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "17.0")
+"""
+
 COMMON_CMAKE_OLD = """if (APPLE AND NOT ENABLE_LIBRETRO)
   target_sources(citra_common PUBLIC
     apple_authorization.h
@@ -102,6 +113,7 @@ endif()
 """
 
 PATCHES = [
+    ("CMakeLists.txt", [(TOP_CMAKE_OLD, TOP_CMAKE_NEW)]),
     ("src/common/CMakeLists.txt", [(COMMON_CMAKE_OLD, COMMON_CMAKE_NEW)]),
     (
         "src/video_core/renderer_vulkan/vk_platform.cpp",

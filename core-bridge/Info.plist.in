@@ -23,6 +23,6 @@
 	<key>CFBundleVersion</key>
 	<string>${MACOSX_FRAMEWORK_BUNDLE_VERSION}</string>
 	<key>MinimumOSVersion</key>
-	<string>14.0</string>
+	<string>17.0</string>
 </dict>
 </plist>

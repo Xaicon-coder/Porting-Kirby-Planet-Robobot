@@ -111,7 +111,7 @@ final class MultiplayerController: NSObject, ObservableObject, PPMultiplayerDele
             PPMultiplayer.shared.hostRoomNamed(trimmedName,
                                                port: checkedPort,
                                                password: roomPassword,
-                                               maxPlayers: players,
+                                               maxPlayers: UInt(players),
                                                preferredGameName: gameName,
                                                preferredGameID: gameID) { status in
                 continuation.resume(returning: status)
