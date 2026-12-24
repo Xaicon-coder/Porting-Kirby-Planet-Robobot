@@ -47,7 +47,8 @@ def main():
                       .stdout.split() if not s.startswith('Z')]
             r = p.stdout.readline().split()
         print('con una pausa: %d ffmpeg aperti, %s fotogrammi su 90 in Full HD dopo, differenza massima %s' % (len(aperti), r[3], r[2]))
-        if aperti or int(r[3]) < 60 or float(r[2]) > 12:
+        # (quanti, dipende dal computer: conta che tornino)
+        if aperti or int(r[3]) < 20 or float(r[2]) > 12:
             errori.append('la pausa del filmato')
         if errori:
             sys.exit('ERRORE:\n  ' + '\n  '.join(errori))

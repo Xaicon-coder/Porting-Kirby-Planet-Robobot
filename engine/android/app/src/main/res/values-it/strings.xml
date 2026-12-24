@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="benvenuto">PlanetPort non contiene il gioco.\n\nPreparalo sul computer dalla tua copia, sposta il file .planetport su questo telefono e sceglilo qui.</string>
+    <string name="scegli">Scegli il file</string>
+    <string name="importazione">Aggiunta del gioco: %1$d MB\nTieni aperta l\'app.</string>
+    <string name="errore">Il gioco non è stato aggiunto.\n%1$s</string>
+    <string name="non_valido">Questo non è un file preparato da PlanetPort, oppure è incompleto.</string>
+    <string name="altra_versione">Il file è stato preparato da un\'altra versione di PlanetPort: preparalo di nuovo.</string>
+    <string name="altro_telefono">Il file non ha il codice per il processore di questo telefono.</string>
+    <string name="non_scritto">Non è stato possibile mettere i file al loro posto.</string>
+</resources>

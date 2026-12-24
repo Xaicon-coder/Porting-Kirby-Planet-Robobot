@@ -14,7 +14,7 @@
 #include "../service.h"
 #include "services.h"
 
-#ifdef RECOMP_MODULES  // several games in one app: the loaded game's slots, if it has CRO modules (set_game_cros)
+#ifdef RECOMP_CODICE_ESTERNO  // several games in one app: the loaded game's slots, if it has CRO modules (set_game_cros)
 static const GuestCro *guest_cros;
 static u32 guest_cro_count;
 void set_game_cros(const GuestCro *cros, u32 count) {
