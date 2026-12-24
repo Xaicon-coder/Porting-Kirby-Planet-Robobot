@@ -138,7 +138,7 @@ u32 hle_alloc(u32 size, u32 align) {
 }  // namespace mem
 
 // ---------------------------------------------------------------- dispatch
-#ifdef RECOMP_MODULES  // several games in one app: the chosen game's module gives its table (set_game_code)
+#ifdef RECOMP_CODICE_ESTERNO  // several games in one app: the chosen game's module gives its table (set_game_code)
 static const GuestEntry *guest_entries;
 static u32 guest_entry_count;
 void set_game_code(const GuestEntry *entries, u32 count) {
@@ -208,7 +208,7 @@ static const GuestEntry *lazy_lookup(u32 addr) {
 }
 
 static bool lazy_compile(u32 addr) {
-#if defined(RECOMP_SOURCE_REL) && !HOST_MOBILE && !defined(RECOMP_MODULES) && !defined(_WIN32)  // (iOS has no compiler to run)
+#if defined(RECOMP_SOURCE_REL) && !HOST_MOBILE && !defined(RECOMP_CODICE_ESTERNO) && !defined(_WIN32)  // (iOS has no compiler to run)
     std::string root = g_source_dir;
     if (root.empty()) return false;  // (a package: no source tree)
     std::string game = RECOMP_GAME;

@@ -1,7 +1,8 @@
 // Programma di prova di PlanetPort, scritto da zero: una piramide che gira sullo schermo superiore.
-// In basso due immagini: a sinistra un cerchio fermo, a destra uno che cambia a ogni fotogramma, come un filmato.
-// Sfondo blu; mentre si tiene premuto A diventa verde. START chiude il programma.
+// In basso due immagini: a sinistra un segno a tratti sottili, come una scritta, a destra uno che cambia a ogni fotogramma, come un filmato.
+// Lo schermo inferiore ripete il segno. Sfondo blu; mentre si tiene premuto A diventa verde. START chiude il programma.
 // Serve a provare traduzione, grafica e comandi del motore senza usare nessun gioco.
+#include <math.h>
 #include <3ds.h>
 #include <citro3d.h>
 
@@ -37,6 +38,23 @@ static void disegna_cerchio(C3D_Tex *t, int cx, int cy, int raggio) {
 	}
 	C3D_TexFlush(t);
 }
+// due anelli e una barra obliqua con i bordi sfumati, in scala di grigi come i caratteri di un gioco
+static bool tratto(float x, float y) {
+	const float r = (x - 32) * (x - 32) + (y - 32) * (y - 32), d = x - y;
+	return (r > 24 * 24 && r < 27 * 27) || (r > 13 * 13 && r < 15 * 15) || (r < 24 * 24 && d > -1.5f && d < 1.5f);
+}
+static void disegna_segno(C3D_Tex *t) {
+	u8 *p = (u8 *)t->data;
+	for (int i = 0; i < LATO * LATO; i++) {
+		int x = 0, y = 0, n = 0;
+		for (int b = 0; b < 3; b++) x |= (i >> (2 * b) & 1) << b, y |= (i >> (2 * b + 1) & 1) << b;
+		x += (i / 64) % (LATO / 8) * 8;
+		y += i / 64 / (LATO / 8) * 8;
+		for (int k = 0; k < 16; k++) n += tratto(x + (k % 4 + 0.5f) / 4, y + (k / 4 + 0.5f) / 4);
+		p[i] = n * 255 / 16;
+	}
+	C3D_TexFlush(t);
+}
 static void quadro(C3D_Tex *t, float x, float y, float lato) {
 	C3D_TexBind(0, t);
 	C3D_ImmDrawBegin(GPU_TRIANGLES);
@@ -53,6 +71,8 @@ int main(void) {
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
 	C3D_RenderTarget *schermo = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
 	C3D_RenderTargetSetOutput(schermo, GFX_TOP, GFX_LEFT, TRASFERIMENTO);
+	C3D_RenderTarget *sotto = C3D_RenderTargetCreate(240, 320, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+	C3D_RenderTargetSetOutput(sotto, GFX_BOTTOM, GFX_LEFT, TRASFERIMENTO);
 
 	DVLB_s *dvlb = DVLB_ParseFile((u32 *)shader_shbin, shader_shbin_size);
 	shaderProgram_s programma;
@@ -62,9 +82,9 @@ int main(void) {
 
 	// (il filmato su due texture, una per fotogramma: la GPU può ancora leggere quella di prima)
 	C3D_Tex fermo, filmato[2];
-	C3D_TexInit(&fermo, LATO, LATO, GPU_RGBA8);
+	C3D_TexInit(&fermo, LATO, LATO, GPU_L8);
 	C3D_TexSetFilter(&fermo, GPU_LINEAR, GPU_LINEAR);
-	disegna_cerchio(&fermo, 32, 32, 24);
+	disegna_segno(&fermo);
 	for (int i = 0; i < 2; i++) {
 		C3D_TexInit(&filmato[i], LATO, LATO, GPU_RGBA8);
 		C3D_TexSetFilter(&filmato[i], GPU_LINEAR, GPU_LINEAR);
@@ -83,7 +103,7 @@ int main(void) {
 		Mtx_Identity(&modello);
 		Mtx_Translate(&modello, 0, 0, -3, true);
 		Mtx_RotateX(&modello, 0.4f, true);
-		Mtx_RotateY(&modello, angolo, true);
+		Mtx_RotateY(&modello, fabsf(angolo), true)  /* (vabs: Robobot la usa) */;
 		Mtx_Multiply(&totale, &proiezione, &modello);
 
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
@@ -117,6 +137,12 @@ int main(void) {
 		C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
 		quadro(&fermo, 8, 8, 64);
 		quadro(attuale, 328, 8, 64);
+
+		C3D_RenderTargetClear(sotto, C3D_CLEAR_ALL, BLU, 0);
+		C3D_FrameDrawOn(sotto);
+		Mtx_OrthoTilt(&piano, 0, 320, 0, 240, 0, 1, true);
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, matrice, &piano);
+		quadro(&fermo, 128, 88, 64);
 		C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
 		C3D_FrameEnd(0);
 	}

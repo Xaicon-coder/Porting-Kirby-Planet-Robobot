@@ -1,0 +1,57 @@
+# Le build di una versione: rifà tutte le prove, poi mette in una bozza di release gli stessi file che le hanno superate.
+# Nessuno contiene il gioco. La bozza la pubblica una persona.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      versione:
+        description: "La versione, uguale a planetport/VERSION (per esempio 0.1.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  controllo:
+    name: Versione e note
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          VERSIONE: ${{ inputs.versione }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::le release si fanno da main"; exit 1; }
+          [ "$VERSIONE" = "$(cat planetport/VERSION)" ] || { echo "::error::planetport/VERSION dice $(cat planetport/VERSION)"; exit 1; }
+          [ -f "docs/release/$VERSIONE.md" ] || { echo "::error::mancano le note docs/release/$VERSIONE.md"; exit 1; }
+          if git ls-remote --exit-code origin "refs/tags/pc-v$VERSIONE" >/dev/null; then echo "::error::pc-v$VERSIONE esiste già"; exit 1; fi
+
+  build:
+    needs: controllo
+    uses: ./.github/workflows/motore.yml
+    secrets: inherit
+
+  bozza:
+    name: Bozza della release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: PlanetPort-*, path: file, merge-multiple: true }
+      - env:
+          VERSIONE: ${{ inputs.versione }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd file
+          ls -l
+          for f in PlanetPort-windows-x64.zip PlanetPort-windows-x64.tar.gz PlanetPort-android-senza-gioco.apk PlanetPort-iphone-senza-gioco.ipa; do
+            [ -s "$f" ] || { echo "::error::manca $f"; exit 1; }
+          done
+          sha256sum PlanetPort-* > SHA256SUMS.txt
+          # (il tag pc-v è quello che cercano gli aggiornamenti del launcher)
+          gh release create "pc-v$VERSIONE" --draft --target "$GITHUB_SHA" --title "PlanetPort $VERSIONE" \
+            --notes-file "../docs/release/$VERSIONE.md" PlanetPort-* SHA256SUMS.txt
