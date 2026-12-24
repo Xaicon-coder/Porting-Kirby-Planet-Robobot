@@ -48,6 +48,8 @@ else
             # Our own patches are expected local changes: revert them before moving.
             git -C "$AZAHAR_DIR" checkout -q -- CMakeLists.txt src/CMakeLists.txt \
                 src/common/CMakeLists.txt src/video_core/renderer_vulkan/vk_platform.cpp \
+                externals/CMakeLists.txt src/core/hle/service/ssl/ssl_c.cpp \
+                src/core/hle/service/am/am.cpp src/core/hle/service/http/http_c.cpp \
                 2>/dev/null || true
         fi
         if [[ -n "$(git -C "$AZAHAR_DIR" status --porcelain --untracked-files=no)" && $FORCE -eq 0 ]]; then

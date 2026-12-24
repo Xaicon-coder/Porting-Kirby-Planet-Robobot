@@ -57,6 +57,11 @@ APP="$ROOT/build/xcode/Release-iphoneos/PlanetPort.app"
     || { echo "error: PlanetCore.framework was not embedded" >&2; exit 1; }
 [[ -f "$APP/LICENSE" && -f "$APP/licenses/components.json" ]] \
     || { echo "error: license texts were not bundled" >&2; exit 1; }
+# LibreSSL is incompatible with the GPL (see THIRD_PARTY_NOTICES.md): it must stay out of the app.
+if [[ "$(strings -a "$APP/Frameworks/PlanetCore.framework/PlanetCore" | grep -c "LibreSSL" || true)" != 0 ]]; then
+    echo "error: LibreSSL is linked into PlanetCore" >&2
+    exit 1
+fi
 rm -rf "$ROOT/build/ipa"
 mkdir -p "$ROOT/build/ipa/Payload"
 cp -R "$APP" "$ROOT/build/ipa/Payload/"

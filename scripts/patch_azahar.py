@@ -112,6 +112,72 @@ if (PLANETPORT_BRIDGE_DIR)
 endif()
 """
 
+# LibreSSL carries the old OpenSSL and SSLeay licenses, which are incompatible with the GPL, so the
+# iOS build leaves it out: HTTPS requests made by games fail, plain HTTP and rooms are unaffected.
+OPENSSL_CMAKE_OLD = """# OpenSSL
+if (USE_SYSTEM_OPENSSL)
+"""
+
+OPENSSL_CMAKE_NEW = """# OpenSSL
+if (IOS)
+    # PlanetPort: no LibreSSL, its license is incompatible with the GPL.
+    set(OPENSSL_LIBRARIES "")
+elseif (USE_SYSTEM_OPENSSL)
+"""
+
+HTTPLIB_CMAKE_OLD = """target_compile_options(httplib INTERFACE -DCPPHTTPLIB_OPENSSL_SUPPORT)
+target_link_libraries(httplib INTERFACE ${OPENSSL_LIBRARIES})
+"""
+
+HTTPLIB_CMAKE_NEW = """if (NOT IOS) # PlanetPort
+    target_compile_options(httplib INTERFACE -DCPPHTTPLIB_OPENSSL_SUPPORT)
+    target_link_libraries(httplib INTERFACE ${OPENSSL_LIBRARIES})
+endif()
+"""
+
+RAND_INCLUDE_OLD = "#include <openssl/rand.h>\n"
+RAND_INCLUDE_NEW = "#include <stdlib.h> // PlanetPort: arc4random_buf instead of LibreSSL\n"
+
+SSL_RAND_OLD = "    RAND_bytes(out.data(), static_cast<int>(out.size()));\n"
+SSL_RAND_NEW = "    arc4random_buf(out.data(), out.size());\n"
+
+AM_RAND_OLD = """    RAND_bytes(key.data(), static_cast<int>(key.size()));
+    RAND_bytes(iv.data(), static_cast<int>(iv.size()));
+"""
+
+AM_RAND_NEW = """    arc4random_buf(key.data(), key.size());
+    arc4random_buf(iv.data(), iv.size());
+"""
+
+HTTPS_BEGIN_OLD = """                             std::vector<Context::RequestHeader>& pending_headers) {
+    httplib::Error error{-1};
+    X509* cert = nullptr;
+"""
+
+HTTPS_BEGIN_NEW = """                             std::vector<Context::RequestHeader>& pending_headers) {
+#ifndef CPPHTTPLIB_OPENSSL_SUPPORT
+    // PlanetPort: built without LibreSSL, report the request as failed.
+    LOG_ERROR(Service_HTTP, "HTTPS is not available in this build: {}", url_info.host);
+    state = RequestState::Completed;
+    FinishTransfer();
+#else
+    httplib::Error error{-1};
+    X509* cert = nullptr;
+"""
+
+HTTPS_END_OLD = """    FinishTransfer();
+}
+
+bool Context::ContentProvider(size_t offset, size_t length, httplib::DataSink& sink) {
+"""
+
+HTTPS_END_NEW = """    FinishTransfer();
+#endif
+}
+
+bool Context::ContentProvider(size_t offset, size_t length, httplib::DataSink& sink) {
+"""
+
 PATCHES = [
     ("CMakeLists.txt", [(TOP_CMAKE_OLD, TOP_CMAKE_NEW)]),
     ("src/common/CMakeLists.txt", [(COMMON_CMAKE_OLD, COMMON_CMAKE_NEW)]),
@@ -120,6 +186,22 @@ PATCHES = [
         [(VK_INCLUDE_OLD, VK_INCLUDE_NEW), (VK_LIBRARY_OLD, VK_LIBRARY_NEW)],
     ),
     ("src/CMakeLists.txt", [(SRC_CMAKE_OLD, SRC_CMAKE_NEW)]),
+    (
+        "externals/CMakeLists.txt",
+        [(OPENSSL_CMAKE_OLD, OPENSSL_CMAKE_NEW), (HTTPLIB_CMAKE_OLD, HTTPLIB_CMAKE_NEW)],
+    ),
+    (
+        "src/core/hle/service/ssl/ssl_c.cpp",
+        [(RAND_INCLUDE_OLD, RAND_INCLUDE_NEW), (SSL_RAND_OLD, SSL_RAND_NEW)],
+    ),
+    (
+        "src/core/hle/service/am/am.cpp",
+        [(RAND_INCLUDE_OLD, RAND_INCLUDE_NEW), (AM_RAND_OLD, AM_RAND_NEW)],
+    ),
+    (
+        "src/core/hle/service/http/http_c.cpp",
+        [(HTTPS_BEGIN_OLD, HTTPS_BEGIN_NEW), (HTTPS_END_OLD, HTTPS_END_NEW)],
+    ),
 ]
 
 
