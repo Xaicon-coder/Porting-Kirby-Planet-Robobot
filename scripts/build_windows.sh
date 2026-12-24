@@ -53,7 +53,14 @@ echo "==> Testing profiles, benchmark and updater"
 cmake --build "$BUILD_DIR" --target planetport_tests
 QT_BIN="$(sed -n 's/^Qt6_DIR:[A-Z]*=//p' "$BUILD_DIR/CMakeCache.txt")/../../../bin"
 TESTS="$(find "$BUILD_DIR" -name planetport_tests.exe | head -n 1)"
-PATH="$(cd "$QT_BIN" && pwd):$PATH" "$TESTS"
+# The report goes through a file: on Windows, Qt does not always print it.
+REPORT="$BUILD_DIR/planetport_tests.txt"
+rm -f "$REPORT"
+RESULT=0
+PATH="$(cd "$QT_BIN" && pwd):$PATH" "$TESTS" -o "$REPORT,txt" || RESULT=$?
+cat "$REPORT"
+[[ $RESULT -eq 0 ]] && grep -q "^Totals: .* 0 failed" "$REPORT" \
+    || { echo "error: the tests failed" >&2; exit 1; }
 
 rm -rf "$OUTPUT"
 mkdir -p "$OUTPUT"
