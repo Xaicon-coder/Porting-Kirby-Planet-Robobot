@@ -209,6 +209,11 @@ std::vector<Row> rows(Page p) {
         r.push_back({"Restart game", "", "", nullptr, [] {
                          confirm("Restart the game? Progress since its last save is lost.", [] { frontend_restart(); });
                      }});
+#ifdef PLANETPORT_LAUNCHER
+        r.push_back({"Back to the launcher", "", "", nullptr, [] {
+                         confirm("Leave the game? Progress since its last save is lost.", [] { frontend_open_launcher(); });
+                     }});
+#endif
 #ifdef RECOMP_MODULES
         r.push_back({"Choose another game", "", "", nullptr, [] {
                          confirm("Leave this game? Progress since its last save is lost.", [] { frontend_choose_game(); });
@@ -287,7 +292,7 @@ std::vector<Row> rows(Page p) {
         const int cur = frontend_current_scale();
         if (!cur) r.push_back({"The software renderer ignores these settings", "", "", nullptr, nullptr, true});
         r.push_back({"Internal resolution", s.scale ? std::to_string(s.scale) + "×" : "Auto (" + std::to_string(cur) + "×)",
-                     "Auto renders at the window's size.", [&s](int d) {
+                     TARGET_OS_IOS ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
                          std::vector<int> scales{0, 1, 2, 3, 4};
                          if (gpu::max_scale() >= 8) scales.insert(scales.end(), {5, 6, 8});
                          cycle(s.scale, scales, d);

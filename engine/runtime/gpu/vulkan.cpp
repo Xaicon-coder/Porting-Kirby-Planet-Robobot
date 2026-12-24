@@ -977,7 +977,7 @@ struct VTex {
     u64 last_use = 0;          // flush_no
     u32 changes = 0;           // content changes seen
     u64 win_start = 0;         // complete re-upscales since win_start (flush_no): textures the game keeps
-    u32 win_changes = 0;       // rewriting completely (video) are no longer upscaled
+    u32 win_changes = 0;       // rewriting completely (video) are upscaled only with tf_video
     // a texture the game has rewritten (animated tiles in an atlas) keeps what its upscaled image was made from,
     // so that the next updates only redo the 8x8 tiles that changed
     ImgP src, mid;             // level 0 as decoded; the sharp filter's 2x image (at 4x)
@@ -986,6 +986,7 @@ struct VTex {
 std::unordered_map<std::string, VTex> tex_cache;
 std::atomic<int> want_filter{0};  // set_texture_filter (any thread), applied by the GX thread at the next flush
 int tf_mode = 0;
+bool tf_video = false;  // a discrete GPU: videos are upscaled too (GPU_TF_VIDEO=0/1 decides)
 u64 flush_no = 0;
 size_t tf_bytes = 0;                      // upscaled textures' memory
 constexpr size_t kTfBudget = 512u << 20;  // beyond: least recently used ones evicted, else no more upscaling
@@ -1145,6 +1146,13 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     u32 nl = 0;
     while (nl < e->lv.size() && !e->lv[nl].data.empty() && e->lv[nl].w >= 1) nl++;
     u32 f = want ? tf_factor(e) : 0;
+    // rewritten all the time (video): upscaled 2x where that costs nothing, else left alone
+    if (changed && flush_no - m.win_start > 600) {
+        m.win_start = flush_no;
+        m.win_changes = m.win_changes > 60 ? 7 : 0;  // (still playing)
+    }
+    const bool video = m.win_changes > 6;
+    if (video && f) f = tf_video ? 2 : 0;
     const u32 u = f == 4 ? 2 : f == 2 ? 1 : 0;
     const u32 wraps = up ? tf_wrap(up->wrap_s) | tf_wrap(up->wrap_t) << 2 : 0;
     const u32 w = e->w, h = e->h;
@@ -1197,13 +1205,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
         }
     }
 
-    if (changed) {
-        if (flush_no - m.win_start > 600) {
-            m.win_start = flush_no;
-            m.win_changes = 0;
-        }
-        m.win_changes++;
-    }
+    if (changed) m.win_changes++;
     tf_bytes -= m.bytes;
     m.bytes = 0;
     m.ul = 0;
@@ -1213,8 +1215,8 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.src = m.mid = nullptr;
     m.prev.clear();
     m.prev.shrink_to_fit();
-    if (f && (m.win_changes > 6 || gpu_outs.made(rts, e->addr, e->size))) f = 0;
-    const bool keep = f && m.changes > 0 && nl == 1;  // rewritten before: keep what partial updates need
+    if (f && ((m.win_changes > 6 && !tf_video) || gpu_outs.made(rts, e->addr, e->size))) f = 0;
+    const bool keep = f && !video && m.changes > 0 && nl == 1;  // rewritten before: keep what partial updates need
     size_t bytes = 0;
     for (u32 l = 0; l < nl + u; l++) bytes += (size_t)std::max(1u, (w * f) >> l) * std::max(1u, (h * f) >> l) * 4;
     if (keep) bytes += (size_t)w * h * 4 * (tf_mode == kVkTfSharp && f == 4 ? 5 : 1);
@@ -2021,6 +2023,8 @@ bool init_device() {
     }
     phys = pds[pick];
     vkGetPhysicalDeviceProperties(phys, &props);
+    tf_video = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+    if (const char *v = getenv("GPU_TF_VIDEO")) tf_video = atoi(v);
     u32 nq = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, nullptr);
     std::vector<VkQueueFamilyProperties> qf(nq);

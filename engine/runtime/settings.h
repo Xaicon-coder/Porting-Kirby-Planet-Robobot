@@ -8,6 +8,12 @@
 
 #include "rt.h"
 
+// What the player can rebind: the 3DS's buttons, then the circle pad's directions (keyboard only: gamepads use the
+// left stick)
+enum Bind { BIND_A, BIND_B, BIND_X, BIND_Y, BIND_L, BIND_R, BIND_ZL, BIND_ZR, BIND_START, BIND_SELECT, BIND_UP, BIND_DOWN,
+            BIND_LEFT, BIND_RIGHT, BIND_BUTTONS, BIND_PAD_UP = BIND_BUTTONS, BIND_PAD_DOWN, BIND_PAD_LEFT, BIND_PAD_RIGHT, BIND_COUNT };
+constexpr int kBindLeftTrigger = 100, kBindRightTrigger = 101;  // (in Settings::pad, beside SDL_GamepadButton's values)
+
 struct Settings {
     int scale = 0;          // internal resolution: 0 auto (from the window), 1-8 (up to gpu::max_scale)
     int fps = 60;           // 120: a picture in between the game's own ones, on displays fast enough for it
@@ -33,9 +39,15 @@ struct Settings {
     int pip_size = 38;        // its height in percent of the window's
     bool auto_focus = true;   // the game's profile picks the screen (e.g. the bottom one on world maps)
     int hud = 1;              // the profile's HUD over the top screen: 0 off, 1 when the bottom screen is hidden, 2 always
-    int tex_filter = 0;       // texture upscaling (gpu::texture_filter_name)
+    int tex_filter = TARGET_OS_IOS ? 0 : 2;  // texture upscaling (gpu::texture_filter_name)
     bool stack_items = true;   // stacks in the pockets, for games whose profile has them (runtime/stacks.cpp)
     bool free_camera = true;       // the right stick turns the camera, for games whose profile has it (freecam.cpp)
+    int key[BIND_COUNT];       // SDL_Scancode (0: none)
+    int pad[BIND_BUTTONS];     // SDL_GamepadButton or kBind...Trigger (-1: none)
+    int deadzone = 12;         // percent of the left stick's travel that does nothing
+    bool launcher = true;      // the launcher opens before the game (planetport/launcher)
+    int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
+    Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
 };
 
@@ -43,6 +55,7 @@ extern Settings g_settings;
 
 void settings_load();  // also exports the launch-time settings to the GPU backend's environment variables
 void settings_save();
+void settings_export();  // the launch-time settings again, after a change before the GPU backend starts
 
 // Save management (the menu's Saves page): the game's save data is <save root>/savedata and extdata/.
 struct SaveBackup {

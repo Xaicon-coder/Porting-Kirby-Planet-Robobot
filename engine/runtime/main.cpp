@@ -19,10 +19,16 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
 #include "launcher.h"
+#ifdef PLANETPORT_LAUNCHER
+#include "../../planetport/launcher/aggiorna.h"
+#include "../../planetport/launcher/launcher_pc.h"
+#endif
 #if !defined(__APPLE__)
 #include "setup.h"
 #endif
@@ -89,6 +95,10 @@ int main(int argc, char **argv) {
     // the game files from the player's own dump (runtime/setup.h), for the Windows packages that ship none
     if (argc > 1 && std::string(argv[1]) == "--setup") return setup::run(argc - 2, argv + 2);
 #endif
+#ifdef PLANETPORT_LAUNCHER
+    if (argc > 1 && std::string(argv[1]) == "--cerca-aggiornamenti") return aggiorna::da_riga_di_comando(false);
+    if (argc > 1 && std::string(argv[1]) == "--aggiorna") return aggiorna::da_riga_di_comando(true);
+#endif
     std::string dir = "data/" RECOMP_GAME;
     bool bundle = false;
     // inside an app bundle: game files in Contents/Resources/game (macOS), game/ next to the executable (iOS) or
@@ -133,15 +143,34 @@ int main(int argc, char **argv) {
         // --save-dir=<folder>: the saves and settings somewhere else (a launcher keeps each game's in its own
         // folder; the packaged default is the app data folder)
         else if (a.rfind("--save-dir=", 0) == 0) g_save_base = a.substr(11);
+        else if (a == "--launcher" || a == "--play") continue;  // (planetport/launcher)
         else dir = a;
     }
     if (const char *v = getenv("RECOMP_VERBOSE")) g_verbose = atoi(v);
+#if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)
+    const bool launcher = launcher_pc::richiesto(argc, argv);
+#ifndef __APPLE__  // (runtime/setup.cpp is not in Mac builds)
+    if (launcher && !std::filesystem::exists(std::filesystem::path(dir) / "exheader.bin")) {
+        // a package's first start: the game files go where the next start finds them (resources/game)
+        const auto game = std::filesystem::path(platform::exe_path()).parent_path() / "resources" / "game";
+        if (!launcher_pc::prepara(game.string())) return 0;
+        execv(platform::exe_path().c_str(), argv);
+        FATAL("cannot restart: %s\n", strerror(errno));
+    }
+#endif
+#endif
     mem::init();
     load_game(dir);
     std::filesystem::create_directories(kernel::save_root());
     rt_log_open(kernel::save_root() + "/log.txt");
     if (bundle) g_fatal_hook = fatal_dialog;
     settings_load();
+#if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)
+    if (launcher && (g_settings.launcher || launcher_pc::forzato(argc, argv))) {
+        if (!launcher_pc::apri()) return 0;
+        settings_export();
+    }
+#endif
     cloud_boot();  // (a newer save from another device: runtime/cloud.cpp)
     save_auto_backup();
     kernel::init_services();

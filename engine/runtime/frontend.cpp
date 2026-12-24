@@ -315,6 +315,10 @@ void frontend_init() {
         SDL_free(ids);
     }
     if (const char *s = getenv("RECOMP_SCALE")) scale = atoi(s);
+    else if (SDL_Rect u; !TARGET_OS_IOS && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &u)) {
+        const ScreenLayout &l = layouts[std::clamp(g_settings.layout, 0, frontend_layout_count() - 1)];
+        scale = std::clamp((int)std::min(u.w * 0.95f / l.w, u.h * 0.92f / l.h), 1, 6);  // (as large as the display takes)
+    }
     layout = std::clamp(g_settings.layout, 0, frontend_layout_count() - 1);
     if (getenv("RECOMP_TOUCH")) layout = kTouchLayout;  // (trying the touch controls on a Mac)
     init_present();
@@ -406,7 +410,7 @@ int frontend_current_scale() { return gpu::scale(); }
 extern char **g_argv;
 extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
 // starts the app again (an iOS app cannot: it closes, saying so, and the player opens it again)
-[[noreturn]] static void relaunch(const char *ios_message) {
+[[noreturn]] static void relaunch(const char *ios_message, bool to_launcher = false) {
     store_geometry(window);
     store_geometry(window2);
     settings_save();
@@ -417,12 +421,17 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
 #endif
     LOG("frontend: restarting\n");
     unsetenv("RECOMP_INPUT");  // a test script runs once
+    if (to_launcher) unsetenv("PLANETPORT_NO_LAUNCHER");
+    else setenv("PLANETPORT_NO_LAUNCHER", "1", 1);
     if (const std::string exe = platform::exe_path(); !exe.empty()) execv(exe.c_str(), g_argv);
     FATAL("cannot restart: %s\n", strerror(errno));
 }
 void frontend_restart() {
     if (!g_start_game.empty()) setenv("RECOMP_START_GAME", g_start_game.c_str(), 1);  // the same game, not the list
     relaunch("Open the app again to restart the game.");
+}
+void frontend_open_launcher() {
+    relaunch("", true);
 }
 void frontend_choose_game() {
     unsetenv("RECOMP_START_GAME");
@@ -443,8 +452,13 @@ static float present_factor() {
     return r.w / layouts[shown_layout()].w;
 }
 
-// auto scale: the smallest internal scale that covers the window's pixels, once the size has settled, lowered
+// auto scale: the internal scale that suits the window's pixels, once the size has settled, lowered
 // while the GPU is saturated (a heavy game at a high scale would otherwise drop its own frames)
+// Where it can keep up, the picture is drawn at twice the window's pixels and shrunk to them (supersampling).
+static int auto_scale_for(float factor) {
+    const float over = TARGET_OS_IOS ? 1 : 2;
+    return std::clamp((int)std::ceil(over * factor - 0.05f), 1, max_auto_scale());
+}
 static void update_auto_scale() {
     static int pending, stable, load_cap = 8, hot, cool;
     static u64 frames_before;
@@ -471,7 +485,7 @@ static void update_auto_scale() {
     }
     if (frame_count % 60 == 0) frames_before = game_frames;
     load_cap = std::min(load_cap, max_auto_scale());
-    const int want = std::min(load_cap, std::clamp((int)std::ceil(present_factor() - 0.05f), 1, max_auto_scale()));
+    const int want = std::min(load_cap, auto_scale_for(present_factor()));
     if (want == gpu::scale()) {
         stable = 0;
         return;
@@ -1556,25 +1570,26 @@ static void poll_input_devices(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 
     static const bool none[SDL_SCANCODE_COUNT] = {};
     const bool *kb = typing ? none : k;  // keys type while the game's keyboard is up (the arrows still move)
     buttons = 0;
-    if (kb[SDL_SCANCODE_X]) buttons |= BTN_A;
-    if (kb[SDL_SCANCODE_Z]) buttons |= BTN_B;
-    if (kb[SDL_SCANCODE_S] && !aiming) buttons |= BTN_X;  // (while aiming WASD move, see below)
-    if (kb[SDL_SCANCODE_A] && !aiming) buttons |= BTN_Y;
-    if (kb[SDL_SCANCODE_Q]) buttons |= BTN_L;
-    if (kb[SDL_SCANCODE_W] && !aiming) buttons |= BTN_R;
-    if (kb[SDL_SCANCODE_1]) buttons |= BTN_ZL;
-    if (kb[SDL_SCANCODE_2]) buttons |= BTN_ZR;
-    if (kb[SDL_SCANCODE_RETURN]) buttons |= BTN_START;
-    if (kb[SDL_SCANCODE_BACKSPACE] || k[SDL_SCANCODE_RSHIFT]) buttons |= BTN_SELECT;
-    if (kb[SDL_SCANCODE_I]) buttons |= BTN_UP;
-    if (kb[SDL_SCANCODE_K]) buttons |= BTN_DOWN;
-    if (kb[SDL_SCANCODE_J]) buttons |= BTN_LEFT;
-    if (kb[SDL_SCANCODE_L]) buttons |= BTN_RIGHT;
+    static const u32 kBindBits[BIND_BUTTONS] = {BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L, BTN_R, BTN_ZL, BTN_ZR, BTN_START,
+                                                BTN_SELECT, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
+    const Settings &set = g_settings;
+    for (int i = 0; i < BIND_BUTTONS; i++) {
+        const int sc = set.key[i];
+        // (while aiming WASD move, see below)
+        if (aiming && (sc == SDL_SCANCODE_W || sc == SDL_SCANCODE_A || sc == SDL_SCANCODE_S || sc == SDL_SCANCODE_D)) continue;
+        if (sc && kb[sc]) buttons |= kBindBits[i];
+    }
+    if (k[SDL_SCANCODE_RSHIFT] && std::find(set.key, set.key + BIND_COUNT, (int)SDL_SCANCODE_RSHIFT) == set.key + BIND_COUNT)
+        buttons |= BTN_SELECT;
     int x = 0, y = 0;
-    if (k[SDL_SCANCODE_LEFT]) x -= 1;
-    if (k[SDL_SCANCODE_RIGHT]) x += 1;
-    if (k[SDL_SCANCODE_UP]) y += 1;
-    if (k[SDL_SCANCODE_DOWN]) y -= 1;
+    auto dir = [&](int i) {  // (the arrows still move while the game's keyboard is up; keys that type do not)
+        const int sc = set.key[i];
+        return sc && (sc >= SDL_SCANCODE_RIGHT && sc <= SDL_SCANCODE_UP ? k : kb)[sc];
+    };
+    if (dir(BIND_PAD_LEFT)) x -= 1;
+    if (dir(BIND_PAD_RIGHT)) x += 1;
+    if (dir(BIND_PAD_UP)) y += 1;
+    if (dir(BIND_PAD_DOWN)) y -= 1;
     // Mouse and keyboard play while aiming: WASD (or the arrows) move, easing the circle pad in, since a sudden full
     // tilt is a flick, which games such as Kid Icarus: Uprising read as a dash; Space flicks (dashes). The left button
     // fires (L), the right one is R; Q and E are the d-pad's left and right, F its down, R its up.
@@ -1606,24 +1621,23 @@ static void poll_input_devices(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 
     cx = (s16)std::lround(fx * 155);
     cy = (s16)std::lround(fy * 155);
     if (pad) {
-        auto btn = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(pad, b); };
-        if (btn(SDL_GAMEPAD_BUTTON_EAST)) buttons |= BTN_A;
-        if (btn(SDL_GAMEPAD_BUTTON_SOUTH)) buttons |= BTN_B;
-        if (btn(SDL_GAMEPAD_BUTTON_NORTH)) buttons |= BTN_X;
-        if (btn(SDL_GAMEPAD_BUTTON_WEST)) buttons |= BTN_Y;
-        if (btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) buttons |= BTN_L;
-        if (btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) buttons |= BTN_R;
-        if (btn(SDL_GAMEPAD_BUTTON_START)) buttons |= BTN_START;
-        if (btn(SDL_GAMEPAD_BUTTON_BACK)) buttons |= BTN_SELECT;
-        if (btn(SDL_GAMEPAD_BUTTON_DPAD_UP)) buttons |= BTN_UP;
-        if (btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) buttons |= BTN_DOWN;
-        if (btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) buttons |= BTN_LEFT;
-        if (btn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) buttons |= BTN_RIGHT;
-        // (while aiming the triggers fire (L) and play R, as the shoulders do: a shooter's hands)
-        if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) buttons |= aiming ? BTN_R : BTN_ZL;
-        if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) buttons |= aiming ? BTN_L : BTN_ZR;
-        int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-        if (abs(ax) > 4000 || abs(ay) > 4000) {
+        for (int i = 0; i < BIND_BUTTONS; i++) {
+            const int b = set.pad[i];
+            if (b == kBindLeftTrigger || b == kBindRightTrigger) {
+                if (aiming) continue;
+                if (SDL_GetGamepadAxis(pad, b == kBindLeftTrigger ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000)
+                    buttons |= kBindBits[i];
+            } else if (b >= 0 && SDL_GetGamepadButton(pad, (SDL_GamepadButton)b)) {
+                buttons |= kBindBits[i];
+            }
+        }
+        if (aiming) {  // the triggers fire (L) and play R, as the shoulders do: a shooter's hands
+            if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) buttons |= BTN_R;
+            if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) buttons |= BTN_L;
+        }
+        const int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+        const int dead = 32767 * set.deadzone / 100;
+        if (abs(ax) > dead || abs(ay) > dead) {
             cx = (s16)(ax * 156 / 32767);
             cy = (s16)(-ay * 156 / 32767);
         }

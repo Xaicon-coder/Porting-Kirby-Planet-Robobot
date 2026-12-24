@@ -28,5 +28,6 @@ void frontend_set_scale_mode(int mode);  // 0 auto, 1-8
 std::string frontend_fps_note();         // what stops the 120 fps setting from working here ("": nothing)
 int frontend_current_scale();            // the internal resolution in use (0 without Metal)
 [[noreturn]] void frontend_restart();
+[[noreturn]] void frontend_open_launcher();  // back to PlanetPort's launcher (computers)
 [[noreturn]] void frontend_choose_game();  // back to the game list (a multi-game app)
 [[noreturn]] void frontend_quit();
