@@ -7,6 +7,7 @@
 #include "gpu/pica.h"
 
 namespace gpu {
+std::shared_ptr<const std::vector<uint32_t>> (*g_hd_video)(const uint32_t *rgba) = nullptr;
 
 const HwBackend *g_hw = nullptr;
 

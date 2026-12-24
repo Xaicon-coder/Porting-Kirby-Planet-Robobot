@@ -1149,6 +1149,19 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.last_use = flush_no;
     u32 nl = 0;
     while (nl < e->lv.size() && !e->lv[nl].data.empty() && e->lv[nl].w >= 1) nl++;
+    if (g_hd_video && up && e->fmt == 1 && e->w == kVideoW && e->h == kVideoH && nl == 1)
+        if (const auto hd = g_hd_video(e->lv[0].data.data())) {
+            tf_bytes -= m.bytes;
+            m = VTex{.hash = e->hash, .tex = make_img(kHdVideoW, kHdVideoH, VK_FORMAT_R8G8B8A8_UNORM, 1, kTexUsage), .req = want,
+                     .last_use = flush_no, .changes = m.changes, .win_start = m.win_start, .win_changes = m.win_changes};
+            const Slice s = arena(hd->size() * 4);
+            memcpy(s.p, hd->data(), hd->size() * 4);
+            const VkBufferImageCopy c = buf_copy(s.off, kHdVideoW, kHdVideoH, VK_IMAGE_ASPECT_COLOR_BIT, 0);
+            VkCommandBuffer cb = rec();
+            barrier(cb);
+            vkCmdCopyBufferToImage(cb, s.buf->b, m.tex->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+            return m.tex.get();
+        }
     u32 f = want ? tf_factor(e) : 0;
     // rewritten all the time: 2x at most; without transparency it is a video, upscaled if the player wants
     if (changed && flush_no - m.win_start > 600) {

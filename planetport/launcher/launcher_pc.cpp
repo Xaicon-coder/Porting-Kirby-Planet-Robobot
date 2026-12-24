@@ -356,6 +356,16 @@ const char *nome_scheda(int s) {
     }
 }
 
+bool filmati_convertiti() {  // (planetport/filmati)
+    static const bool ci_sono = [] {
+        std::error_code e;
+        for (std::filesystem::directory_iterator it(g_game.dir + "/filmati-hd", e), f; !e && it != f; it.increment(e))
+            if (it->path().extension() == ".mp4") return true;
+        return false;
+    }();
+    return ci_sono;
+}
+
 template <class V> void ruota(V &v, const std::vector<V> &scelte, int d) {
     auto it = std::find(scelte.begin(), scelte.end(), v);
     const int n = (int)scelte.size(), i = it == scelte.end() ? 0 : (int)(it - scelte.begin());
@@ -596,10 +606,12 @@ std::vector<Riga> righe(int scheda) {
                     "Redraws the game's small pictures larger. Lettering is crisp either way.");
         tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
         r.push_back(tf);
-        if (s.tex_filter)
-            r.push_back(interruttore(T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
-                                     T("Un filtro delicato, che non accentua i difetti della compressione. Spento: i filmati come sul 3DS.",
-                                       "A gentle filter that does not bring out compression artefacts. Off: videos as on the 3DS.")));
+        if (s.tex_filter || filmati_convertiti())
+            r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
+                                     filmati_convertiti() ? T("Le copie in Full HD che hai convertito prendono il posto dei filmati originali.",
+                                                              "The Full HD copies you converted take the place of the original videos.")
+                                                          : T("Un filtro delicato, che non accentua i difetti della compressione. Spento: come sul 3DS.",
+                                                              "A gentle filter that does not bring out compression artefacts. Off: as on the 3DS.")));
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));

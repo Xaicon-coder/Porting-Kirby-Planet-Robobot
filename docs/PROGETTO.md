@@ -54,7 +54,10 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 - **Risoluzione.** Fino a 8 volte quella del 3DS. In automatico disegna al doppio della finestra e poi riduce, e scende
   da sola se la scheda video non ce la fa.
 - **Texture.** Quelle piccole vengono ingrandite 2 o 4 volte. Le scritte hanno un filtro dedicato, che rende netti i
-  contorni; i filmati uno più delicato, che non accentua i difetti della compressione.
+  contorni; i filmati non convertiti uno più delicato, che non accentua i difetti della compressione.
+- **Filmati in Full HD.** `planetport/filmati/converti.py` crea una copia dei filmati con Real-ESRGAN, sul computer di
+  chi gioca e dal suo dump; il gioco la mostra al posto dell'originale (solo Vulkan) e serve ffmpeg. Le copie non si
+  distribuiscono.
 - **Controller.** PS4, PS5, Xbox One, Xbox Series X, Switch Pro e Switch 2 Pro, con tasti riassegnabili. Lo Switch 2 Pro
   funziona solo via USB e richiede libusb. Le prove usano controller simulati: quelli veri vanno ancora provati.
 - **Aggiornamenti.** Spenti finché non li si accende. Leggono le release con tag `pc-vX.Y.Z` e il file
@@ -69,6 +72,7 @@ Senza il gioco, a ogni modifica:
 - 2000 blocchi di istruzioni ARM casuali, tradotti e confrontati con Unicorn;
 - un programma 3DS scritto da noi (`planetport/prova3ds`), tradotto ed eseguito: controlla grafica, movimento, tasto A
   e immagini identiche in due esecuzioni. Con Vulkan anche immagini intermedie, upscaling e schermo inferiore;
+- la sostituzione dei filmati, con un filmato finto (`planetport/filmati/prova_filmati.py`);
 - il launcher (`planetport/prova_launcher.py`): controller simulati, scelte salvate, aggiornamenti da un server locale.
 
 Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, sul computer di chi lo possiede:

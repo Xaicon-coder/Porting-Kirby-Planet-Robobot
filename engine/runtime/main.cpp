@@ -26,6 +26,7 @@
 
 #include "launcher.h"
 #ifdef PLANETPORT_LAUNCHER
+#include "../../planetport/filmati/filmati_hd.h"
 #include "../../planetport/launcher/aggiorna.h"
 #include "../../planetport/launcher/launcher_pc.h"
 #endif
@@ -172,6 +173,13 @@ int main(int argc, char **argv) {
     if (launcher && (g_settings.launcher || launcher_pc::forzato(argc, argv))) {
         if (!launcher_pc::apri()) return 0;
         settings_export();
+    }
+#endif
+#ifdef PLANETPORT_LAUNCHER
+    if (g_settings.video_upscaling) {  // the player's own Full HD copies of the game's videos, if there are any
+        const char *f = getenv("PLANETPORT_FILMATI");
+        filmati::apri(f ? f : g_game.dir + "/filmati-hd");
+        if (filmati::pronti()) gpu::g_hd_video = filmati::fotogramma;
     }
 #endif
     cloud_boot();  // (a newer save from another device: runtime/cloud.cpp)

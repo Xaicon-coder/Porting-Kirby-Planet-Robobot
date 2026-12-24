@@ -46,7 +46,7 @@ jobs:
           sudo apt-get install -yq --no-install-recommends clang cmake ninja-build libvulkan-dev libshaderc-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libcurl4-openssl-dev libssl-dev mesa-vulkan-drivers \
             libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libxss-dev libxtst-dev \
-            libasound2-dev libusb-1.0-0-dev fonts-dejavu-core
+            libasound2-dev libusb-1.0-0-dev ffmpeg pkg-config fonts-dejavu-core
           git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl-b" -G Ninja -DCMAKE_BUILD_TYPE=Release
           sudo ninja -C "$RUNNER_TEMP/sdl-b" install
@@ -65,6 +65,8 @@ jobs:
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-sw
       - name: Launcher, controller e aggiornamenti
         run: python3 planetport/prova_launcher.py --immagini prova-launcher
+      - name: Filmati in Full HD
+        run: python3 planetport/filmati/prova_filmati.py
 
   windows:
     name: Windows (software)

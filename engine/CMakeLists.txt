@@ -100,7 +100,8 @@ endif()
 # PlanetPort's launcher (planetport/launcher): computers only
 set(PLANETPORT_DIR ${CMAKE_SOURCE_DIR}/../planetport)
 if(NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android" AND EXISTS ${PLANETPORT_DIR}/launcher)
-  list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/launcher_pc.cpp ${PLANETPORT_DIR}/launcher/aggiorna.cpp)
+  list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/launcher_pc.cpp ${PLANETPORT_DIR}/launcher/aggiorna.cpp
+       ${PLANETPORT_DIR}/filmati/filmati_hd.cpp)
   file(STRINGS ${PLANETPORT_DIR}/VERSION PLANETPORT_VERSION LIMIT_COUNT 1)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PLANETPORT_DIR}/VERSION ${PLANETPORT_DIR}/launcher/icona.png)
   add_compile_definitions($<$<NOT:$<COMPILE_LANGUAGE:C>>:PLANETPORT_LAUNCHER> $<$<NOT:$<COMPILE_LANGUAGE:C>>:PLANETPORT_VERSION="${PLANETPORT_VERSION}">)
