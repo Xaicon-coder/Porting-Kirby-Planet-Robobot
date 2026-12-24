@@ -21,6 +21,14 @@
 #define TARGET_OS_OSX 0
 #endif
 
+// phones and tablets (iOS, Android): touch controls, full screen, one process that cannot restart itself and no
+// compiler to recompile missing code with
+#if TARGET_OS_IOS || defined(__ANDROID__)
+#define HOST_MOBILE 1
+#else
+#define HOST_MOBILE 0
+#endif
+
 #include <pthread.h>
 
 #include <cstdint>
@@ -29,6 +37,11 @@
 namespace platform {
 // the running executable's path ("" if unknown)
 std::string exe_path();
+#if defined(__ANDROID__)
+// the app's own folder on shared storage (Android/data/<package>/files) becomes the working folder; for tests, the
+// NAME=value lines of its ambiente.txt go into the environment
+void android_start();
+#endif
 // where an app bundle's saves go: ~/Library/Application Support/3dsrecomp (Apple),
 // $XDG_DATA_HOME/3dsrecomp, by default ~/.local/share/3dsrecomp (elsewhere)
 std::string app_data_dir();

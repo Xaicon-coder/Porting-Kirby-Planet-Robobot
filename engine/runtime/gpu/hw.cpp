@@ -65,6 +65,13 @@ void present_images_done() {
 void present_hold(bool on) {
     if (g_hw && g_hw->present_hold) g_hw->present_hold(on);
 }
+void set_interpolation(bool on) {
+    if (g_hw && g_hw->set_interpolation) g_hw->set_interpolation(on);
+}
+bool can_interpolate() { return g_hw && g_hw->set_interpolation; }
+void show_halfway(Halfway h) {
+    if (g_hw && g_hw->show_halfway) g_hw->show_halfway(h);
+}
 bool get_display_image(int screen, const u32 **rgba, int *w, int *h) {
     return g_hw && g_hw->get_display_image(screen, rgba, w, h);
 }
@@ -72,6 +79,7 @@ void set_scale(int s) {
     if (g_hw) g_hw->set_scale(s);
 }
 int scale() { return g_hw ? g_hw->scale() : 0; }
+int max_scale() { return g_hw && g_hw->max_scale ? g_hw->max_scale : 4; }
 bool scale_is_auto() { return g_hw && g_hw->scale_is_auto(); }
 float busy() { return g_hw ? g_hw->busy() : 0; }
 void set_texture_filter(int mode) {

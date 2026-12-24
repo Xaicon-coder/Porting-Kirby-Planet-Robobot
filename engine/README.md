@@ -32,6 +32,14 @@ pacman -S --needed mingw-w64-clang-x86_64-{clang,lld,cmake,ninja,python,sdl3,fre
 **Linux:** clang, cmake, ninja, SDL 3.4 o successiva, header Vulkan 1.4, shaderc, FreeType, HarfBuzz, Fontconfig,
 curl e OpenSSL; per il [gioco a distanza](../docs/MULTIPLAYER.md) anche libvpx, Opus e miniupnpc. Per Ubuntu 24.04 i comandi esatti sono nel [workflow](../.github/workflows/motore.yml).
 
+Robobot si chiude all'avvio se manca l'archivio di sistema dei Mii. I sostituti liberi del progetto
+[Azahar](https://github.com/azahar-emu/azahar), che non sono file del gioco, si importano una volta sola:
+
+```sh
+git clone --depth 1 https://github.com/azahar-emu/azahar ../../azahar
+python3 tools/import_system_archives.py ../../azahar
+```
+
 Poi, da questa cartella:
 
 ```sh
