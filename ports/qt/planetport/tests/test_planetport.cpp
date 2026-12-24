@@ -11,6 +11,8 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include "citra_qt/planetport/benchmark.h"
@@ -338,6 +340,35 @@ private slots:
         QVERIFY(!updater.Found());
     }
 
+    void requestLimitIsExplained_data() {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<bool>("limited");
+        QTest::newRow("limit") << QByteArray("403 Forbidden\r\nX-RateLimit-Remaining: 0") << true;
+        QTest::newRow("too fast") << QByteArray("403 Forbidden\r\nRetry-After: 60") << true;
+        QTest::newRow("refused") << QByteArray("403 Forbidden\r\nX-RateLimit-Remaining: 9")
+                                 << false;
+    }
+
+    void requestLimitIsExplained() {
+        QFETCH(QByteArray, answer);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, answer] {
+                socket->write("HTTP/1.1 " + answer + "\r\nContent-Length: 0\r\n\r\n");
+            });
+        });
+        QTemporaryDir install;
+        const QUrl feed(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        Updater updater(
+            {.current = QVersionNumber(1, 0), .install_dir = install.path(), .feed = feed});
+        QSignalSpy failed(&updater, &Updater::Failed);
+        updater.Check();
+        QVERIFY(failed.wait());
+        QTEST(failed[0][0].toString() == Updater::RateLimitMessage(), "limited");
+    }
+
     /// The real address, with the TLS library that is shipped with the program.
     void gitHubAnswers() {
         if (!qEnvironmentVariableIsSet("PLANETPORT_TEST_NETWORK")) {
@@ -349,6 +380,12 @@ private slots:
         QSignalSpy failed(&updater, &Updater::Failed);
         updater.Check();
         QTRY_VERIFY_WITH_TIMEOUT(!up_to_date.isEmpty() || !failed.isEmpty(), 40000);
+        // The limit is shared by all the machines behind an address, such as GitHub's own runners.
+        // That answer too comes from GitHub, over the same HTTPS connection.
+        if (!failed.isEmpty() && failed[0][0].toString() == Updater::RateLimitMessage()) {
+            qInfo("GitHub answered that the request limit was reached");
+            return;
+        }
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][0].toString()));
     }
 };

@@ -66,6 +66,9 @@ public:
     /// if one cannot be replaced everything is put back.
     bool Install(QString* error);
 
+    /// GitHub answers 60 requests an hour for each network address.
+    static QString RateLimitMessage();
+
     /// Deletes what the previous update left behind.
     static void CleanUp(const QString& install_dir);
 

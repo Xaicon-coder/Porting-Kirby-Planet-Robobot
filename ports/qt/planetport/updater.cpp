@@ -102,6 +102,13 @@ void Updater::Check() {
     QNetworkReply* reply = Get(options.feed);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 429 ||
+            (status == 403 && (reply->rawHeader("x-ratelimit-remaining") == QByteArray("0") ||
+                               reply->hasRawHeader("retry-after")))) {
+            Fail(RateLimitMessage());
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
             Fail(tr("Non riesco a contattare GitHub: %1").arg(reply->errorString()));
             return;
@@ -244,6 +251,10 @@ bool Updater::Install(QString* error) {
     QDir(WorkDir()).removeRecursively();
     state = State::Idle;
     return failed.isEmpty();
+}
+
+QString Updater::RateLimitMessage() {
+    return tr("GitHub ha ricevuto troppe richieste da questa rete. Riprova tra un'ora.");
 }
 
 void Updater::CleanUp(const QString& install_dir) {
