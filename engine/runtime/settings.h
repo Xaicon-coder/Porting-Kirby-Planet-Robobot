@@ -20,7 +20,7 @@ struct Settings {
     bool vsync = true;      // presents wait for the display's refresh
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
     int aniso = 16;         // max anisotropy: 1 (off), 2, 4, 8, 16 (applies at launch)
-    int layout = TARGET_OS_IOS ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)
+    int layout = HOST_MOBILE ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)
     bool fullscreen = false;
     bool split = false;        // separate windows: the top screen in the main one, the bottom screen in a second
     bool fullscreen2 = false;  // the bottom screen's window
@@ -39,7 +39,7 @@ struct Settings {
     int pip_size = 38;        // its height in percent of the window's
     bool auto_focus = true;   // the game's profile picks the screen (e.g. the bottom one on world maps)
     int hud = 1;              // the profile's HUD over the top screen: 0 off, 1 when the bottom screen is hidden, 2 always
-    int tex_filter = TARGET_OS_IOS ? 0 : 2;  // texture upscaling (gpu::texture_filter_name)
+    int tex_filter = HOST_MOBILE ? 0 : 2;  // texture upscaling (gpu::texture_filter_name)
     bool stack_items = true;   // stacks in the pockets, for games whose profile has them (runtime/stacks.cpp)
     bool free_camera = true;       // the right stick turns the camera, for games whose profile has it (freecam.cpp)
     int key[BIND_COUNT];       // SDL_Scancode (0: none)

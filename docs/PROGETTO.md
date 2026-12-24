@@ -41,7 +41,7 @@ contenere il gioco già tradotto, e la traduzione va fatta da chi possiede il du
 | Sistema | Percorso previsto | Da verificare |
 |---|---|---|
 | Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso | dimensione e tempi |
-| Android | app senza gioco, più la parte tradotta compilata per ARM64 | porting di `runtime/`, che oggi non ha Android |
+| Android | app senza gioco, più la parte tradotta compilata per ARM64 | grafica Vulkan e prestazioni su un telefono vero; la CI prova l'emulatore con la grafica software |
 | iPhone | app senza gioco, più la parte tradotta come libreria, preparata sul computer e firmata da chi la installa | firma e memoria riservata su un iPhone vero |
 
 ## Prove
@@ -58,7 +58,7 @@ Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, 
 ## Tappe
 
 1. Motore importato e provato con il programma libero.
-2. Robobot avviato su PC con il dump di Luciano, poi il primo livello.
+2. Robobot avviato su PC dal dump: menu, partita nuova e filmato iniziale riusciti il 24 dicembre 2026. Primo livello giocato per oltre tre minuti, non ancora completato.
 3. Preparazione guidata su Windows, in italiano.
 4. Porting su Android.
 5. Prova su iPhone vero.

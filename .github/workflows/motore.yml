@@ -108,3 +108,37 @@ jobs:
             -DHOST_GAME="$PWD/build-prova3ds/prova3ds"
           ninja -C build-ios prova3ds
           xcrun vtool -show-build build-ios/prova3ds | grep -i 'platform IOS'
+
+  android:
+    name: Android (software, emulatore) e compilazione ARM64
+    needs: programma
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: prova3ds }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build
+      - name: Traduzione e app
+        working-directory: engine
+        run: |
+          python3 tools/extract.py ../prova3ds.3dsx data/prova3ds --no-unpack
+          sh tools/regen.sh data/prova3ds prova3ds
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          tools/build_android.sh prova3ds arm64-v8a x86_64
+      - name: Accelerazione dell'emulatore
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Esecuzione sull'emulatore
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: planetport/prova_android.sh engine/build-android/prova3ds.apk engine/data/prova3ds prova-android

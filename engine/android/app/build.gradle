@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' version '8.9.1' }
+
+// tools/build_android.sh passes: -Psdl=<SDL source folder> -Plibs=<folder of <abi>/*.so>
+android {
+    namespace 'io.github.xaiconcoder.planetport'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.xaiconcoder.planetport'
+        minSdk 33  // the renderer needs Vulkan 1.3
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+    }
+    sourceSets.main {
+        java.srcDir "${project.property('sdl')}/android-project/app/src/main/java"
+        jniLibs.srcDir project.property('libs')
+    }
+    lint { abortOnError false }
+}

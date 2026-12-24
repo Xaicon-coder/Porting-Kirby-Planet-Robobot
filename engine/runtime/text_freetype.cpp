@@ -3,11 +3,14 @@
 // (Japanese names, symbols). Images match text.mm's: the line's ascent and descent plus a pixel of margin.
 #include "text.h"
 
+#if !defined(__ANDROID__)
 #include <fontconfig/fontconfig.h>
+#endif
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
 #include FT_STROKER_H
+#include FT_MULTIPLE_MASTERS_H
 #include <hb-ft.h>
 #include <hb.h>
 
@@ -38,9 +41,11 @@ struct Face {
 struct Fonts {
     FT_Library lib = nullptr;
     std::unique_ptr<Face> regular, bold;
-    FcFontSet *fallback = nullptr;                    // after the regular one, in Fontconfig's order
     std::map<int, std::unique_ptr<Face>> fallbacks;   // (opened when a character needs one)
+#if !defined(__ANDROID__)
+    FcFontSet *fallback = nullptr;                    // after the regular one, in Fontconfig's order
     std::map<int, FcCharSet *> charsets;
+#endif
 };
 
 std::mutex mx;
@@ -55,6 +60,47 @@ std::unique_ptr<Face> open_face(const char *file, int index) {
     return f;
 }
 
+#if defined(__ANDROID__)
+// The system's own fonts, by name: no Fontconfig here. Roboto is one variable file, bold a point on its weight axis.
+constexpr const char *kFallbackFonts[] = {
+    "/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", "/system/fonts/DroidSansFallback.ttf"};
+
+std::unique_ptr<Face> open_roboto(int weight) {
+    auto f = open_face("/system/fonts/Roboto-Regular.ttf", 0);
+    if (!f) f = open_face("/system/fonts/DroidSans.ttf", 0);
+    FT_MM_Var *mm = nullptr;
+    if (!f || weight == 400 || FT_Get_MM_Var(f->ft, &mm)) return f;
+    std::vector<FT_Fixed> at(mm->num_axis);
+    for (unsigned i = 0; i < mm->num_axis; i++)
+        at[i] = mm->axis[i].tag == FT_MAKE_TAG('w', 'g', 'h', 't') ? weight * 65536 : mm->axis[i].def;
+    FT_Set_Var_Design_Coordinates(f->ft, mm->num_axis, at.data());
+    FT_Done_MM_Var(fonts->lib, mm);
+    hb_ft_font_changed(f->hb);
+    return f;
+}
+
+Fonts *get_fonts() {
+    if (fonts) return fonts->regular ? fonts : nullptr;
+    fonts = new Fonts;
+    if (!FT_Init_FreeType(&fonts->lib)) {
+        fonts->regular = open_roboto(400);
+        fonts->bold = open_roboto(700);
+    }
+    if (!fonts->regular) LOG("text: no system font, overlays have no text\n");
+    return fonts->regular ? fonts : nullptr;
+}
+
+Face *face_for(Face *own, uint32_t cp) {
+    if (FT_Get_Char_Index(own->ft, cp) || cp < 0x20) return own;
+    for (int i = 0; i < (int)std::size(kFallbackFonts); i++) {
+        if (!fonts->fallbacks.count(i)) fonts->fallbacks[i] = open_face(kFallbackFonts[i], 0);
+        Face *f = fonts->fallbacks[i].get();
+        if (f && FT_Get_Char_Index(f->ft, cp)) return f;
+    }
+    return own;  // (its "missing" box)
+}
+#else
 std::unique_ptr<Face> match(const char *pattern) {
     FcPattern *p = FcNameParse((const FcChar8 *)pattern);
     FcConfigSubstitute(nullptr, p, FcMatchPattern);
@@ -123,6 +169,7 @@ Face *face_for(Face *own, uint32_t cp) {
     }
     return own;  // (its "missing" box)
 }
+#endif
 
 struct Glyph {
     Face *face;
