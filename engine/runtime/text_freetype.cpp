@@ -90,6 +90,11 @@ Fonts *get_fonts() {
     if (!fonts->regular) LOG("text: no system font, overlays have no text\n");
     return fonts->regular ? fonts : nullptr;
 }
+#ifdef _WIN32
+#define SANS "Segoe UI,sans-serif"  // (Fontconfig's own choice on Windows can be a monospaced font)
+#else
+#define SANS "sans-serif"
+#endif
 
 Face *face_for(Face *own, uint32_t cp) {
     if (FT_Get_Char_Index(own->ft, cp) || cp < 0x20) return own;
@@ -126,14 +131,14 @@ Fonts *get_fonts() {
         LOG("text: no FreeType or Fontconfig, overlays have no text\n");
         return nullptr;
     }
-    fonts->regular = match("sans-serif:weight=regular");
-    fonts->bold = match("sans-serif:weight=bold");
+    fonts->regular = match(SANS ":weight=regular");
+    fonts->bold = match(SANS ":weight=bold");
     if (!fonts->regular) {
         LOG("text: Fontconfig found no sans-serif font, overlays have no text\n");
         return nullptr;
     }
-    if (!fonts->bold) fonts->bold = match("sans-serif:weight=regular");
-    FcPattern *p = FcNameParse((const FcChar8 *)"sans-serif");
+    if (!fonts->bold) fonts->bold = match(SANS ":weight=regular");
+    FcPattern *p = FcNameParse((const FcChar8 *)SANS);
     FcConfigSubstitute(nullptr, p, FcMatchPattern);
     FcDefaultSubstitute(p);
     FcResult res;

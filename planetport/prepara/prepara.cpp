@@ -28,6 +28,7 @@ struct Lavoro {
     SDL_Process *figlio = nullptr;
     std::ofstream registro;
     double byte_attesi = 0;
+    bool riuscito = false;  // l'ha detto il processo: l'esito, per quelli senza finestra, SDL lo dà sempre come 0
     Vista vista;
 } g;
 
@@ -50,12 +51,13 @@ bool lancia(const std::vector<std::string> &comando) {
     SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
 #ifdef _WIN32
-    // (senza una finestra nera; altrove il motore darebbe il processo al sistema e non ne sapremmo l'esito)
+    // (senza una finestra nera)
     SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
 #endif
     g.figlio = SDL_CreateProcessWithProperties(p);
     SDL_DestroyProperties(p);
     g.riga.clear(), g.ultima.clear(), g.codice.clear(), g.dettagli.clear();
+    g.riuscito = false;
     return g.figlio != nullptr;
 }
 
@@ -118,6 +120,8 @@ void leggi_uscita() {
                 else if (f == "compilazione") g.vista.fase = Fase::Compilazione, quanto = 0.50f + 0.48f * quanto;
                 else g.vista.fase = Fase::Unione, quanto = 0.98f + 0.02f * quanto;
                 g.vista.avanzamento = std::max(g.vista.avanzamento, std::clamp(quanto, 0.0f, 1.0f));
+            } else if (g.riga == "FATTO") {
+                g.riuscito = true;
             } else if (g.riga.rfind("ERRORE ", 0) == 0) {
                 const size_t s = g.riga.find(' ', 7);
                 g.codice = g.riga.substr(7, s == std::string::npos ? s : s - 7);
@@ -237,7 +241,8 @@ Vista aggiorna() {
     SDL_DestroyProcess(g.figlio);
     g.figlio = nullptr;
     if (g.vista.fase == Fase::Lettura) {
-        if (esito) {
+        std::error_code ec;
+        if (esito || !fs::exists(fs::path(g.nuova) / "info.json", ec)) {  // (l'ultimo file che la lettura scrive)
             fallisci(spiega_lettura(g.ultima));
         } else if (!scambia()) {
             fallisci(spiega_lettura("cannot write"));
@@ -248,7 +253,7 @@ Vista aggiorna() {
             g.vista.fase = Fase::Fatto;
 #endif
         }
-    } else if (esito) {
+    } else if (esito || !g.riuscito) {
         fallisci(spiega_codice());
     } else {
         g.vista.fase = Fase::Fatto;

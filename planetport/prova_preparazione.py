@@ -90,11 +90,16 @@ class Banco:
                         GPU_BACKEND=self.gpu, PLANETPORT_PROVA_LAUNCHER=','.join(passi), **altro)
         if foto:
             ambiente.update(RECOMP_FRAMES='60', RECOMP_SHOT='60')
-        try:
-            codice = subprocess.run([os.path.join(self.qui, EXE), '--launcher', '--save-dir=' + self.dati], cwd=self.base,
-                                    env=ambiente, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
-        except subprocess.TimeoutExpired:
-            return None
+        inizio = time.time()
+        with open(self.foto('uscita.txt'), 'wb') as uscita:
+            try:
+                codice = subprocess.run([os.path.join(self.qui, EXE), '--launcher', '--save-dir=' + self.dati], cwd=self.base,
+                                        env=ambiente, timeout=90, stdout=uscita, stderr=subprocess.STDOUT).returncode
+            except subprocess.TimeoutExpired:
+                codice = None
+        self.ultima = 'codice %s dopo %.1f s' % (codice, time.time() - inizio)
+        if codice is None:
+            return False
         if not foto:
             return codice
         # (su Windows il programma riavviato è un altro processo)
@@ -111,6 +116,19 @@ class Banco:
     def foto(self, nome):
         return os.path.join(self.base, nome)
 
+    def spiega(self):
+        """Che cosa è successo nell'ultima apertura, per una prova fallita."""
+        with open(self.foto('uscita.txt'), encoding='utf-8', errors='replace') as f:
+            return '%s\n--- programma:\n%s\n--- preparazione:\n%s' % (self.ultima, f.read()[-1500:], self.registro()[-1500:])
+
+    def togli_gioco(self):
+        for i in range(50):  # (su Windows il gioco avviato prima può essere ancora aperto)
+            try:
+                return shutil.rmtree(self.gioco)
+            except PermissionError:
+                time.sleep(0.2)
+        shutil.rmtree(self.gioco)
+
     def registro(self):
         with open(os.path.join(self.qui, 'resources', 'game-preparazione.txt'), encoding='utf-8', errors='replace') as f:
             return f.read()
@@ -123,6 +141,7 @@ def main():
     a.add_argument('--immagini')
     a.add_argument('--gpu', default='sw')
     arg = a.parse_args()
+    sys.stdout.reconfigure(encoding='utf-8')
     base = os.path.abspath(arg.immagini) if arg.immagini else tempfile.mkdtemp(prefix='planetport-')
     os.makedirs(base, exist_ok=True)
     b = Banco(base, arg.pacchetto, arg.gpu)
@@ -140,8 +159,15 @@ def main():
     for file, atteso in ((altro, 'di un altro gioco'), (rotto, 'non è una copia di un gioco'), (corto, 'è incompleto')):
         nome = os.path.basename(file)[:-4]
         b.apri(['aspetta:2', 'trascina:' + file, 'aspetta:200', 'foto:%s.png' % nome, 'esci'])
-        controlla(atteso in b.registro(), '%s: "%s"' % (nome, atteso))
+        spiegato = atteso in b.registro()
+        controlla(spiegato, '%s: "%s"' % (nome, atteso))
+        if not spiegato:
+            print(b.spiega(), flush=True)
         controlla(not os.path.exists(b.gioco) and not os.path.exists(b.gioco + '-nuova'), nome + ': non resta niente a metà')
+
+    with open(b.foto('uscita.txt'), encoding='utf-8', errors='replace') as f:
+        testo = f.read()
+        controlla('Fontconfig error' not in testo, 'i caratteri del launcher: ' + ' '.join(r.strip() for r in testo.splitlines() if ' text: ' in r))
 
     print('Annullare e riprendere:')
     b.apri(['aspetta:2', 'foto:scelta.png', 'trascina:' + dump, 'aspetta:400', 'foto:avanzamento.png', 'esci'])
@@ -149,8 +175,16 @@ def main():
               'chiusa a metà, i file letti restano')
     controlla(b.apri(['aspetta:20', 'tasto:F5'], 'ripresa.ppm'), 'riaperto, finisce da solo e il gioco parte')
 
+    print('Pacchetto incompleto:')
+    collega = os.path.join(b.qui, 'preparazione', 'collega.c')
+    os.rename(collega, collega + '.via')
+    b.togli_gioco()
+    b.apri(['aspetta:2', 'trascina:' + dump, 'aspetta:900', 'foto:incompleto.png', 'esci'])
+    controlla('ERRORE' in b.registro() and 'La preparazione si è fermata' in b.registro(), 'se manca un pezzo, il launcher lo dice')
+    os.rename(collega + '.via', collega)
+
     print('Tutto in una volta:')
-    shutil.rmtree(b.gioco)
+    b.togli_gioco()
     controlla(b.apri(['aspetta:2', 'trascina:' + dump, 'aspetta:20', 'tasto:F5'], 'gioco.ppm'), 'dal dump al gioco avviato')
     controlla(not os.path.exists(os.path.join(b.gioco, 'lavoro')), 'i file intermedi sono stati tolti')
     with open(dump, 'rb') as f:
@@ -178,7 +212,7 @@ def main():
 
     print('Immagini: %s' % base)
     if errori:
-        print(b.registro()[-3000:])
+        print(b.spiega())
         sys.exit('ERRORE:\n  ' + '\n  '.join(errori))
     print('PROVA SUPERATA')
 
