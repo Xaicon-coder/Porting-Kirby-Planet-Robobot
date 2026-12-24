@@ -18,4 +18,7 @@ third_party/
 aes_keys.txt
 keys.txt
 
+# Packages built locally
+*.apk
+
 .DS_Store

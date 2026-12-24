@@ -1,0 +1,14 @@
+PlanetPort per Windows
+
+1. Estrai tutta la cartella, poi apri PlanetPort.exe.
+2. Se Windows segnala che manca VCRUNTIME140.dll o MSVCP140.dll, installa
+   "Microsoft Visual C++ Redistributable" x64: https://aka.ms/vs/17/release/vc_redist.x64.exe
+3. Scegli la cartella con il tuo dump decriptato del gioco (.3ds, .cci, .cxi).
+   I file .cia si installano dal menu File.
+
+Il programma non contiene giochi, chiavi o firmware.
+Dati e salvataggi: %APPDATA%\PlanetPort
+
+PlanetPort e' basato su Azahar ed e' distribuito sotto GPLv3: testi nella cartella "licenze".
+Sorgenti: https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot
+Non e' affiliato a Nintendo, HAL Laboratory o al progetto Azahar.
