@@ -6,15 +6,30 @@
 
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 
 #include "platform.h"
+#ifdef __ANDROID__
+#include <SDL3/SDL_system.h>
+#endif
 #include "rt.h"
 
 #include "modulo.h"
 
 namespace gioco {
 
-std::string libreria(const std::string &cartella) { return cartella + "/gioco" + platform::module_suffix(); }
+std::string libreria(const std::string &cartella) {
+#if defined(__ANDROID__)
+    // Android loads code only from the app's internal storage: ImportaActivity puts it there
+    const char *interna = SDL_GetAndroidInternalStoragePath();
+    return std::string(interna ? interna : cartella) + "/gioco.so";
+#elif TARGET_OS_IOS
+    // signed with the app, where iOS wants an app's libraries (planetport/telefono/telefono.py)
+    return std::filesystem::path(platform::exe_path()).parent_path().string() + "/Frameworks/gioco.dylib";
+#else
+    return cartella + "/gioco" + platform::module_suffix();
+#endif
+}
 
 bool carica(const std::string &file, std::string &errore) {
     void *h = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);

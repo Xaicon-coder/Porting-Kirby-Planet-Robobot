@@ -44,6 +44,18 @@ contenere il gioco già tradotto, e la traduzione va fatta da chi possiede il du
 | Android | app senza gioco, più la parte tradotta compilata per ARM64 | grafica Vulkan e prestazioni su un telefono vero; la CI prova l'emulatore con la grafica software |
 | iPhone | app senza gioco, più la parte tradotta come libreria, preparata sul computer e firmata da chi la installa | firma e memoria riservata su un iPhone vero |
 
+Il gioco per i telefoni lo prepara `planetport/telefono/telefono.py`, dai file estratti sul computer e con lo stesso
+compilatore, senza gli SDK di Android e Apple:
+
+    telefono.py android <cartella del gioco> gioco.planetport
+    telefono.py iphone  <cartella del gioco> PlanetPort-gioco.ipa --ipa PlanetPort-iphone-senza-gioco.ipa
+
+- **Android** (13 o successivo): al primo avvio l'app chiede il file `.planetport` e lo importa.
+- **iPhone**: il programma restituisce una copia dell'app con il gioco dentro, da firmare e installare. iOS non carica
+  codice aggiunto dopo la firma, quindi il gioco non si può aggiungere sul telefono.
+
+Entrambi i file contengono il gioco e restano di chi li ha preparati.
+
 ### Preparazione guidata
 
 Il programma distribuito (`cmake -DSENZA_GIOCO=ON`) non contiene il gioco. Al primo avvio il launcher chiede il dump e:

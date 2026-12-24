@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="benvenuto">PlanetPort does not contain the game.\n\nPrepare it on your computer from your own copy, move the .planetport file to this phone and choose it here.</string>
+    <string name="scegli">Choose the file</string>
+    <string name="importazione">Adding the game: %1$d MB\nKeep the app open.</string>
+    <string name="errore">The game was not added.\n%1$s</string>
+    <string name="non_valido">This is not a file prepared by PlanetPort, or it is incomplete.</string>
+    <string name="altra_versione">This file was prepared by another version of PlanetPort: prepare it again.</string>
+    <string name="altro_telefono">This file has no code for this phone\'s processor.</string>
+    <string name="non_scritto">The files could not be put in place.</string>
+</resources>

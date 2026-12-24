@@ -191,6 +191,7 @@ def main():
     # la preparazione guidata
     for nome in ('prepara.py', 'collega.c'):
         copia(os.path.join(QUI, 'prepara', nome), os.path.join(attrezzi, nome))
+    copia(os.path.join(QUI, 'telefono', 'telefono.py'), os.path.join(attrezzi, 'telefono.py'))
     for f in glob.glob(os.path.join(QUI, 'prepara', 'include', '*.h')):
         copia(f, os.path.join(attrezzi, 'include', os.path.basename(f)))
     for f in glob.glob(os.path.join(MOTORE, 'tools', 'recomp', '*.py')):

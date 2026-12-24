@@ -1,6 +1,9 @@
 #!/bin/sh
 # Make the Android app of a recompiled game (generated/<name>, from tools/regen.sh or tools/port.py):
 #   tools/build_android.sh <name> [<abi>...]     (default abi: arm64-v8a; x86_64 for the emulator)
+#   tools/build_android.sh --senza-gioco [<abi>...]
+#     the app as it is given to players: no game's code either (planetport/telefono/telefono.py makes the file with the
+#     game that it imports). The only one that can be shared.
 # Needs the Android SDK (ANDROID_HOME), the NDK (ANDROID_NDK_HOME, r27 or later), cmake, ninja, gradle and Java 17.
 # The libraries are downloaded and built once per abi into external/android/<abi>.
 # The app holds the game's recompiled code: it comes from your own dump, do not share it. It holds none of the game's
@@ -10,7 +13,14 @@ set -e
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 N=$1
-[ -n "$N" ] && [ -f "generated/$N/table.c" ] || { echo "usage: $0 <name> [<abi>...] (generated/<name> missing)"; exit 1; }
+SENZA=false
+if [ "$N" = --senza-gioco ]; then
+  SENZA=true N=PlanetPort
+  GIOCO="-DSENZA_GIOCO=ON"
+else
+  GIOCO="-DGAME=$N"
+fi
+$SENZA || [ -f "generated/$N/table.c" ] || { echo "usage: $0 <name> [<abi>...] (generated/<name> missing)"; exit 1; }
 shift
 [ $# -gt 0 ] || set -- arm64-v8a
 NDK=${ANDROID_NDK_HOME:?the NDK folder}
@@ -53,11 +63,11 @@ for ABI in "$@"; do
     cp -r "$(dirname "$(find "$NDK/sources/third_party/shaderc" -path '*shaderc/shaderc.h' | head -1)")" "$P/include/"
     touch "$P/pronto"
   fi
-  cmake -S . -B "build-android/$ABI" $T -DGAME="$N" -DSDL3_DIR="$P/lib/cmake/SDL3" >/dev/null
-  cmake --build "build-android/$ABI"
+  cmake -S . -B "build-android/$N-$ABI" $T $GIOCO -DSDL3_DIR="$P/lib/cmake/SDL3" >/dev/null
+  cmake --build "build-android/$N-$ABI"
   mkdir -p "build-android/libs/$ABI"
-  cp "build-android/$ABI/libmain.so" "$P/lib/libSDL3.so" "build-android/libs/$ABI/"
+  cp "build-android/$N-$ABI/libmain.so" "$P/lib/libSDL3.so" "build-android/libs/$ABI/"
 done
-gradle -q -p android assembleDebug "-Psdl=$SRC/sdl" "-Plibs=$ROOT/build-android/libs"
-cp android/app/build/outputs/apk/debug/app-debug.apk "build-android/$N.apk"
+gradle -q -p android assembleRelease "-Psdl=$SRC/sdl" "-Plibs=$ROOT/build-android/libs" "-PsenzaGioco=$SENZA"
+cp android/app/build/outputs/apk/release/app-release.apk "build-android/$N.apk"
 echo "built build-android/$N.apk ($(du -h "build-android/$N.apk" | cut -f1))"
