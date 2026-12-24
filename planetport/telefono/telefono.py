@@ -213,6 +213,7 @@ def main():
             os.remove(provvisorio)
     prepara.avanza('unione', 1)
     prepara.di('Creato %s. Contiene il gioco: non condividerlo.' % uscita)
+    prepara.di('FATTO')
 
 
 if __name__ == '__main__':
