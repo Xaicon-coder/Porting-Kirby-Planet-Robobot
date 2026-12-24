@@ -27,7 +27,8 @@ I dettagli tecnici sono in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - Un **Mac** con Xcode 16 o successivo. iOS si compila solo su macOS.
 - [Homebrew](https://brew.sh) con gli strumenti di build.
-- Un **iPhone o iPad** con iOS 16 o successivo. Le build per il simulatore non sono supportate.
+- Un **iPhone o iPad** con iOS 17 o successivo (da iPhone XS/XR in poi). Le build per il
+  simulatore non sono supportate.
 - Un **Apple ID**. Quello gratuito basta, ma l'app va reinstallata ogni 7 giorni.
 - Una **console 3DS** con la tua copia di Kirby: Planet Robobot, per fare il dump.
 
@@ -76,6 +77,9 @@ un sorgente pulito.
 Non serve avere un Mac. GitHub compila l'app su un Mac virtuale a ogni modifica del repository,
 gratis per i repository pubblici. La prima compilazione dura circa un'ora; le successive sono più
 rapide grazie alla cache.
+
+Anche le pull request verso `main` vengono compilate, ma senza aggiornare le release: il loro IPA
+si scarica dagli *Artifacts* dell'esecuzione nella scheda **Actions**.
 
 1. Nel repository GitHub apri **Releases** e scarica `PlanetPort.ipa` dalla release *latest*.
    La stessa build è anche nella scheda **Actions**, tra gli *Artifacts* dell'ultima esecuzione.

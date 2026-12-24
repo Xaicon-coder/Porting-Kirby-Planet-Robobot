@@ -51,6 +51,7 @@ PlanetPort/
 
 ## Core patches (scripts/patch_azahar.py)
 
+0. `CMakeLists.txt`: the iOS deployment target becomes 17.0 instead of the hard-coded 14.0.
 1. `src/common/CMakeLists.txt`: on `IOS`, compile `apple_utils_ios.mm` (copied from
    `core-bridge/ios/`) instead of the Cocoa-only `apple_utils.mm`.
 2. `src/video_core/renderer_vulkan/vk_platform.cpp`: on iOS (`TARGET_OS_IPHONE`), `OpenLibrary`
@@ -87,7 +88,9 @@ transitive static-library graph of azahar. MoltenVK (`MOLTENVK_LIBRARY`, set by 
 is linked with `-Wl,-force_load`. System frameworks: Foundation, CoreFoundation, UIKit, Metal,
 QuartzCore, IOSurface, CoreGraphics, AVFoundation, AudioToolbox, CoreAudio. The framework gets
 `Modules/module.modulemap`, an install name of `@rpath/PlanetCore.framework/PlanetCore` and
-deployment target 14.0 (azahar forces it). The Xcode app (deployment target 16.0) embeds and
+deployment target 17.0 (patched in azahar's top-level CMakeLists.txt, which hard-codes 14.0:
+libc++'s `std::format`, used by Vulkan-Hpp, needs floating-point `std::to_chars` from iOS 16.3).
+The Xcode app (deployment target 17.0) embeds and
 signs it.
 
 ## Bridge threading model

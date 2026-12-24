@@ -211,7 +211,8 @@ final class EmulatorController: NSObject, ObservableObject, PPEmulatorDelegate {
 
     func saveState(slot: Int) {
         guard isActive, (0...10).contains(slot) else { return }
-        PPEmulator.shared.saveState(toSlot: slot)
+        // NSUInteger from PlanetCore is imported as UInt.
+        PPEmulator.shared.saveState(toSlot: UInt(slot))
         if PPEmulator.shared.state == .paused {
             showToast("Lo stato verrà salvato alla ripresa del gioco")
         }
@@ -220,7 +221,7 @@ final class EmulatorController: NSObject, ObservableObject, PPEmulatorDelegate {
     func loadState(slot: Int) {
         guard isActive, (0...10).contains(slot) else { return }
         PPEmulator.shared.releaseAllInputs()
-        PPEmulator.shared.loadState(fromSlot: slot)
+        PPEmulator.shared.loadState(fromSlot: UInt(slot))
         if PPEmulator.shared.state == .paused {
             showToast("Lo stato verrà caricato alla ripresa del gioco")
         }
@@ -317,12 +318,14 @@ final class EmulatorController: NSObject, ObservableObject, PPEmulatorDelegate {
         alert = AppError(title: Self.title(forWarning: warning), error: warning, isFatal: false)
     }
 
-    func emulator(_ emulator: PPEmulator, shaderLoadStage stage: PPShaderLoadStage, progress: Int, total: Int) {
+    // NSUInteger parameters are imported as UInt: with Int this optional requirement would only
+    // "nearly match" and never be called.
+    func emulator(_ emulator: PPEmulator, shaderLoadStage stage: PPShaderLoadStage, progress: UInt, total: UInt) {
         guard self.state == .loadingShaders else { return }
         if stage == .complete {
             shaderProgress = nil
         } else {
-            shaderProgress = ShaderProgress(stage: stage, progress: progress, total: total)
+            shaderProgress = ShaderProgress(stage: stage, progress: Int(progress), total: Int(total))
         }
     }
 
@@ -336,7 +339,7 @@ final class EmulatorController: NSObject, ObservableObject, PPEmulatorDelegate {
         keyboardError = message
     }
 
-    func emulator(_ emulator: PPEmulator, didFinishSaveStateOperation isLoad: Bool, slot: Int, success: Bool) {
+    func emulator(_ emulator: PPEmulator, didFinishSaveStateOperation isLoad: Bool, slot: UInt, success: Bool) {
         // Failures are also reported (with details) through didReportWarning.
         guard success else { return }
         let slotName = slot == 0 ? "rapido" : "\(slot)"

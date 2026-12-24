@@ -46,8 +46,9 @@ else
     if [[ "$current" != "$AZAHAR_COMMIT" ]]; then
         if [[ -n "$current" && $FORCE -eq 0 ]]; then
             # Our own patches are expected local changes: revert them before moving.
-            git -C "$AZAHAR_DIR" checkout -q -- src/CMakeLists.txt src/common/CMakeLists.txt \
-                src/video_core/renderer_vulkan/vk_platform.cpp 2>/dev/null || true
+            git -C "$AZAHAR_DIR" checkout -q -- CMakeLists.txt src/CMakeLists.txt \
+                src/common/CMakeLists.txt src/video_core/renderer_vulkan/vk_platform.cpp \
+                2>/dev/null || true
         fi
         if [[ -n "$(git -C "$AZAHAR_DIR" status --porcelain --untracked-files=no)" && $FORCE -eq 0 ]]; then
             echo "error: $AZAHAR_DIR has local changes and is not at the pinned commit." >&2
