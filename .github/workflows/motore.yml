@@ -6,12 +6,13 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:  # (release.yml)
 
 permissions:
   contents: read
 
 concurrency:
-  group: motore-${{ github.ref }}
+  group: motore-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -168,9 +169,18 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build clang lld
       - name: App senza gioco
         working-directory: engine
+        env:  # la firma di chi pubblica; senza, quella di prova del runner
+          CHIAVE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          PLANETPORT_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          PLANETPORT_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          if [ -n "$CHIAVE" ]; then
+            echo "$CHIAVE" | base64 -d > "$RUNNER_TEMP/chiave.jks"
+            export PLANETPORT_KEYSTORE="$RUNNER_TEMP/chiave.jks"
+          fi
           tools/build_android.sh --senza-gioco arm64-v8a x86_64
+          mkdir ../pacchetto && cp build-android/PlanetPort.apk ../pacchetto/PlanetPort-android-senza-gioco.apk
       - name: Gioco per l'app, come sul computer di chi gioca
         run: |
           python3 engine/tools/extract.py prova3ds.3dsx dati --no-unpack
@@ -189,9 +199,9 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: planetport/prova_android.sh engine/build-android/PlanetPort.apk emulatore.planetport prova-android
+          script: planetport/prova_android.sh pacchetto/PlanetPort-android-senza-gioco.apk emulatore.planetport prova-android
       - uses: actions/upload-artifact@v4
         with:
           name: PlanetPort-android
-          path: engine/build-android/PlanetPort.apk
+          path: pacchetto/PlanetPort-android-senza-gioco.apk
           compression-level: 0

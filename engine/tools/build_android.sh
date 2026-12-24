@@ -68,6 +68,16 @@ for ABI in "$@"; do
   mkdir -p "build-android/libs/$ABI"
   cp "build-android/$N-$ABI/libmain.so" "$P/lib/libSDL3.so" "build-android/libs/$ABI/"
 done
-gradle -q -p android assembleRelease "-Psdl=$SRC/sdl" "-Plibs=$ROOT/build-android/libs" "-PsenzaGioco=$SENZA"
+# (the licences of what the app holds, in its assets)
+L=$ROOT/build-android/risorse/licenze
+rm -rf "$L"
+mkdir -p "$L"
+cp ../LICENSE "$L/PlanetPort-EUPL-1.2.txt"
+cp ../THIRD_PARTY_NOTICES.md "$L/"
+cp "$SRC/sdl/LICENSE.txt" "$L/SDL3.txt"
+cp "$SRC/freetype/docs/FTL.TXT" "$L/FreeType.txt"
+cp "$SRC/harfbuzz/COPYING" "$L/HarfBuzz.txt"
+cp "$NDK/sources/third_party/shaderc/LICENSE" "$L/shaderc.txt"
+gradle -q -p android assembleRelease "-Psdl=$SRC/sdl" "-Plibs=$ROOT/build-android/libs" "-Prisorse=$ROOT/build-android/risorse" "-PsenzaGioco=$SENZA"
 cp android/app/build/outputs/apk/release/app-release.apk "build-android/$N.apk"
 echo "built build-android/$N.apk ($(du -h "build-android/$N.apk" | cut -f1))"

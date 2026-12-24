@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.9.1' }
 
-// tools/build_android.sh passes: -Psdl=<SDL source folder> -Plibs=<folder of <abi>/*.so>
+// tools/build_android.sh passes: -Psdl=<SDL source folder> -Plibs=<folder of <abi>/*.so> -Prisorse=<assets>
 android {
     namespace 'io.github.xaiconcoder.planetport'
     compileSdk 35
@@ -19,6 +19,7 @@ android {
     sourceSets.main {
         java.srcDir "${project.property('sdl')}/android-project/app/src/main/java"
         jniLibs.srcDir project.property('libs')
+        assets.srcDir project.property('risorse')
     }
     // PLANETPORT_KEYSTORE (file), _ALIAS, _PASS: la chiave di chi pubblica. Senza, quella di prova di questo computer:
     // l'app si installa, ma non aggiorna una firmata altrove.

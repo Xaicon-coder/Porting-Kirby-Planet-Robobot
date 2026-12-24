@@ -18,6 +18,7 @@ cp "$ESEGUIBILE" "$APP/PlanetPort"
 strip -S -x "$APP/PlanetPort"  # (i simboli esportati, che servono alla libreria del gioco, restano)
 cp "$RADICE/LICENSE" "$APP/licenze/PlanetPort-EUPL-1.2.txt"
 cp "$RADICE/THIRD_PARTY_NOTICES.md" "$APP/licenze/"
+cp "$RADICE/engine/external/sdl-ios/iphoneos/share/licenses/SDL3/LICENSE.txt" "$APP/licenze/SDL3.txt"
 for d in "60x60@2x 120" "60x60@3x 180" "76x76@2x~ipad 152" "83.5x83.5@2x~ipad 167"; do
   set -- $d
   sips -z "$2" "$2" "$RADICE/branding/ios/AppIcon.png" --out "$APP/AppIcon$1.png" >/dev/null
