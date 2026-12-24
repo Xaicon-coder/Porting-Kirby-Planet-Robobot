@@ -41,7 +41,7 @@ contenere il gioco già tradotto, e la traduzione va fatta da chi possiede il du
 | Sistema | Percorso previsto | Da verificare |
 |---|---|---|
 | Windows | un programma che riceve il dump, traduce e compila con un compilatore incluso | dimensione e tempi |
-| Android | app senza gioco, più la parte tradotta compilata per ARM64 | porting di `runtime/`, che oggi non ha Android |
+| Android | app senza gioco, più la parte tradotta compilata per ARM64 | grafica Vulkan e prestazioni su un telefono vero; la CI prova l'emulatore con la grafica software |
 | iPhone | app senza gioco, più la parte tradotta come libreria, preparata sul computer e firmata da chi la installa | firma e memoria riservata su un iPhone vero |
 
 ## Prove
