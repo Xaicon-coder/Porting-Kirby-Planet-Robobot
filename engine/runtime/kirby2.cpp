@@ -56,6 +56,10 @@ constexpr u32 kMoreMemory = 0x800000;
 // what the hero's code writes on the first player's life bar and ability panel (the last one: the alarm of a low life)
 constexpr u32 kHud[] = {0x49d1a4, 0x49d1d0, 0x49d1d8, 0x49d208, 0x49d244, 0x49d24c, 0x49d25c, 0x43b724};
 
+// the lower screen's buttons, which each hero sets by its own ability: at its making, each frame, at a change
+constexpr u32 kButtons[] = {0x4b31fc, 0x4b36a8, 0x4b36d8};
+constexpr u32 kDropPushed = 0x4a4984;  // ("Drop Ability"): is it touched?
+
 constexpr u32 kManagerSize = 0xE7C, kRecordSize = 0x50;
 
 // a checksum (FNV-1a, by words) of a few words of the code above, in the version these addresses are for
@@ -417,7 +421,7 @@ void on_pad(CPU *c) {
     memcpy(saved, g_mem + pad + kFrom, kSize);
     static u32 before;
     const coop::Pad p = p2.away ? coop::Pad() : pad_now();
-    u32 held = p.buttons & 0xFF3;  // (no START nor SELECT)
+    u32 held = p.buttons & 0xFF7;  // (no START; SELECT leaves the ability)
     float x = p.cx, y = p.cy;
     const float length = sqrtf(x * x + y * y);
     if (length > 40) {  // the 3DS's dead zone and range
@@ -455,6 +459,10 @@ void skip(CPU *c) {
 void on_riding_valid(CPU *c) {
     if (acting(c)) give(c, 0);
 }
+void on_drop_pushed(CPU *c) {
+    if (acting(c)) give(c, 0);
+}
+
 void on_share_data(CPU *c) {  // one player's worth of lives, stars and stickers for both
     if (acting(c)) give(c, p2.first + 0xB8);
 }
@@ -497,6 +505,10 @@ void init() {
     if (on("camera")) rt_add_dispatch_hook(kCameraTarget, skip);
     if (on("hud"))
         for (u32 f : kHud) rt_add_dispatch_hook(f, skip);
+    if (on("buttons")) {
+        for (u32 f : kButtons) rt_add_dispatch_hook(f, skip);
+        rt_add_dispatch_hook(kDropPushed, on_drop_pushed);
+    }
     if (on("share")) rt_add_dispatch_hook(kShareData, on_share_data);
     if (on("ride")) rt_add_dispatch_hook(kRidingValid, on_riding_valid);
     if (on("death")) rt_add_dispatch_hook(kDeathChecksOn, skip);  // (each change of state turns them on)
