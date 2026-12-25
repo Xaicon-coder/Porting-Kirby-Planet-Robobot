@@ -36,6 +36,7 @@ constexpr u32 kCameraTarget = 0x43af18;   // (hero's camera target updater)
 constexpr u32 kCanEnterDoor = 0x4e57f0;   // (state checker): the flag
 constexpr u32 kRidingValid = 0x4b7480;    // (robot's riding control)
 constexpr u32 kDeathChecksOn = 0x49b078;  // (hero's death): the game looks again whether it is dead
+constexpr u32 kLoadAbility = 0x49c454;   // (ability loader): the game's loading thread works for it
 constexpr u32 kMapAccessor = 0x575dc8, kIsShootingMap = 0x575ae8;
 constexpr u32 kHide = 0x47cd88, kShow = 0x47cde0;
 constexpr u32 kStop = 0x49f718, kUnstop = 0x49f724;
@@ -439,6 +440,15 @@ void on_pad(CPU *c) {
     c->pc = c->r[14];
 }
 
+// the loading thread knows only the first's manager: the second's loader has its turn after the first's
+void on_load_ability(CPU *c) {
+    const u32 loader = c->r[0], first = p2.first, second = p2.second;
+    if (!second || loader != r32(first + 0xE70)) return;
+    rt_guest_call(c, kLoadAbility, loader);
+    if (const u32 other = r32(second + 0xE70)) rt_guest_call(c, kLoadAbility, other);
+    c->pc = c->r[14];
+}
+
 void skip(CPU *c) {
     if (acting(c)) c->pc = c->r[14];
 }
@@ -482,6 +492,7 @@ void init() {
     rt_add_dispatch_hook(kManagerLeave, on_leave);
     rt_add_dispatch_hook(kManagerDestroy, on_destroy);
     rt_add_dispatch_hook(kManagerDtor, on_dtor);
+    if (on("load")) rt_add_dispatch_hook(kLoadAbility, on_load_ability);
     if (on("input")) rt_add_dispatch_hook(kPadUpdate, on_pad);
     if (on("camera")) rt_add_dispatch_hook(kCameraTarget, skip);
     if (on("hud"))

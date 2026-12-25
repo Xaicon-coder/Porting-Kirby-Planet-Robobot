@@ -6,7 +6,7 @@
 // RECOMP_KIRBY2=probe only logs the free memory of the game's heaps; RECOMP_KIRBY2=0 turns all of this off.
 // RECOMP_KIRBY2_INPUT="frame:BUTTONS:duration,..." gives its controls (as RECOMP_INPUT, without touches and waits).
 // RECOMP_KIRBY2_NO=<list> leaves pieces out, to find what breaks: join,update,draw,input,camera,hud,share,ride,doors,
-// death,return,demo,color,memory. RECOMP_KIRBY2_TEST: see kirby2.cpp.
+// death,return,demo,color,memory,load. RECOMP_KIRBY2_TEST: see kirby2.cpp.
 #pragma once
 
 namespace kirby2 {
