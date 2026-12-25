@@ -30,6 +30,7 @@
 #include "hud.h"
 #include "onescreen.h"
 #include "profile.h"
+#include "lang.h"
 #include "menu.h"
 #include "services/services.h"
 #include "settings.h"
@@ -257,7 +258,13 @@ static void store_geometry(SDL_Window *w) {
     SDL_GetWindowSize(w, &g[2], &g[3]);
 }
 int frontend_layout_count() { return touch::enabled() ? kLayouts : kLayouts - 1; }
-const char *frontend_layout_name(int l) { return layouts[std::clamp(l, 0, kLayouts - 1)].name; }
+const char *frontend_layout_name(int l) {
+    static const char *const it[] = {"Uno sopra l'altro", "Solo quello superiore", "Affiancati", "Superiore grande, inferiore piccolo",
+                                     "Solo quello inferiore", "Uno sopra l'altro, invertiti", "Adattata ai comandi a schermo"};
+    static_assert(sizeof it / sizeof it[0] == kLayouts);
+    l = std::clamp(l, 0, kLayouts - 1);
+    return lang::T(it[l], layouts[l].name);
+}
 
 static std::mutex gpu_m;
 static std::condition_variable gpu_cv;
@@ -383,7 +390,7 @@ void frontend_set_split(bool on) {
         SDL_GetWindowPosition(window, &x, &y);
         SDL_GetWindowSize(window, &ww, &wh);
         const float k = std::min((float)ww / layouts[from].w, (float)wh / layouts[from].h);
-        window2 = SDL_CreateWindow((g_game.name + " (bottom screen)").c_str(), (int)(320 * k), (int)(240 * k),
+        window2 = SDL_CreateWindow((g_game.name + lang::T(" (schermo inferiore)", " (bottom screen)")).c_str(), (int)(320 * k), (int)(240 * k),
                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (present_on ? SDL_WINDOW_VULKAN : 0));
         if (!window2) {
             LOG("frontend: cannot open the second window: %s\n", SDL_GetError());
@@ -662,10 +669,10 @@ static float display_rate() {
 }
 constexpr float kFastDisplay = 118;  // (119.88 Hz displays too)
 std::string frontend_fps_note() {
-    if (!gpu::can_interpolate()) return "Needs the Vulkan graphics backend: it stays at 60 here.";
-    if (g_settings.speed > 100) return "Off while the game runs faster than normal.";
+    if (!gpu::can_interpolate()) return lang::T("Serve la grafica Vulkan: qui resta a 60.", "Needs the Vulkan graphics backend: it stays at 60 here.");
+    if (g_settings.speed > 100) return lang::T("Non vale mentre il gioco va più veloce del normale.", "Off while the game runs faster than normal.");
     if (const float hz = display_rate(); hz < kFastDisplay)
-        return "This display refreshes " + std::to_string((int)std::lround(hz)) + " times a second: it stays at 60 here.";
+        return lang::T("Questo schermo è a ", "This display refreshes ") + std::to_string((int)std::lround(hz)) + lang::T(" Hz: qui resta a 60.", " times a second: it stays at 60 here.");
     return "";
 }
 static bool want_doubling() {

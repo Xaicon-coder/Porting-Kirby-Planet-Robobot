@@ -1,7 +1,13 @@
 // Launcher di PlanetPort per computer: la finestra che si apre prima del gioco, dove si regola tutto.
 // Su telefoni e tablet non c'è: lì bastano il menu in gioco e i comandi a schermo.
 #pragma once
+#include <SDL3/SDL.h>
+
+#include <functional>
 #include <string>
+#include <vector>
+
+#include "lang.h"
 
 namespace launcher_pc {
 
@@ -18,7 +24,24 @@ bool prepara(const std::string &cartella, const std::string &mancanti);
 // Le impostazioni (g_settings, salvate mentre cambiano). Vero: gioca. Falso: esci.
 bool apri();
 
+// Le stesse righe del launcher per il menu durante la partita (runtime/menu.cpp), che le disegna a modo suo. Cambiano
+// g_settings; metterle in pratica tocca al menu. `riavvio`: quello che cambia vale dal prossimo avvio.
+struct Voce {
+    std::string nome, valore, nota;
+    std::function<void(int)> cambia;  // -1 o +1
+    std::function<void()> attiva;
+    bool titolo = false, riavvio = false;
+};
+enum Pagina { PAGINA_GRAFICA, PAGINA_SCHERMI, PAGINA_COMANDI };
+std::vector<Voce> voci(Pagina p, SDL_Window *finestra);
+
+// Un comando aspetta il suo tasto (la riga che lo assegna è stata scelta): gli eventi passano prima da qui. Vero se
+// l'evento era per lui.
+bool assegna_evento(const SDL_Event &ev);
+bool assegna_in_corso();  // (dopo 8 secondi smette di aspettare)
+void annulla_assegna();
+
 // Il testo nella lingua del sistema
-const char *T(const char *it, const char *en);
+using lang::T;
 
 }  // namespace launcher_pc
