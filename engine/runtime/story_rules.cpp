@@ -14,9 +14,9 @@
 #include <iterator>
 #include <vector>
 
-#include "frontend.h"
 #include "kernel.h"
 #include "loader.h"
+#include "menu.h"
 #include "settings.h"
 #include "story.h"
 #include "story_choice.h"
