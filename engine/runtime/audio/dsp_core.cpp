@@ -134,6 +134,10 @@ StereoFrame generate_frame(Dsp &d) {
         memcpy(coeffs, rd.adpcm_coeffs[i], sizeof(coeffs));
         SourceStatus s = d.sources[i].tick(rd.source_config[i], coeffs, status_unread);
         memcpy(&wr.source_status[i], &s, sizeof(s));
+        // The application has read the other region's status. If it answers two interrupts in a row it reads it again:
+        // an old change names a buffer already retired, and it would retire all those after it, unplayed (Kirby: Planet
+        // Robobot's videos then ran ahead by many seconds, with their sound).
+        rd.source_status[i].current_buffer_id_dirty = 0;
         for (int m = 0; m < 3; m++) d.sources[i].mix_into(mixes[m], m);
     }
 
