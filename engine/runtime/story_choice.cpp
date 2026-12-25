@@ -229,7 +229,7 @@ void choice_draw(SDL_Window *win, SDL_Renderer *ren) {
             centred(ren, line, 16 * k, white, false, x, y, alpha);
             y += 22 * k;
         }
-        if (!on) rounded(ren, r, 22 * k, rgb(0x140A30, 0.38f * alpha), rgb(0x140A30, 0.38f * alpha));
+        if (!on) rounded(ren, r, 22 * k, rgb(0x140A30, 0.24f * alpha), rgb(0x140A30, 0.24f * alpha));
     }
     centred(ren, T("Ogni storia ha il suo salvataggio", "Each story has its own save"), 16 * k, soft, false, W / 2, top + h + 26 * k, alpha);
     SDL_SetRenderLogicalPresentation(ren, lw, lh, mode);

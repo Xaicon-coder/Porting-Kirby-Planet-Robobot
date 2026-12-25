@@ -126,6 +126,10 @@ Una seconda storia, scelta nel launcher o nel menu in gioco, con un salvataggio 
 Con due giocatori la vita dei nemici cresce di un altro 50%. `RECOMP_STORY=hard` forza la modalità e
 `RECOMP_STORY_TRACE=1` scrive nel log ogni colpo e ogni cura.
 
+Con l'opzione **Scegli la storia nel gioco**, spenta di base, la domanda compare dopo la schermata del titolo
+(`engine/runtime/story_choice.cpp`). Il cambio di storia passa da `story::change()`, che sposta anche la cartella del
+salvataggio. `RECOMP_STORY_CHOICE=original` o `hard` risponde da sola, per le prove.
+
 ## Tappe
 
 1. Motore importato e provato con il programma libero.
