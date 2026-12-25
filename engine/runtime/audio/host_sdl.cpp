@@ -56,6 +56,8 @@ void write_wav_header(FILE *f, u32 data_bytes) {
 }
 }  // namespace
 
+std::atomic<void (*)(const Sample *, size_t)> g_host_tap{nullptr};
+
 int host_queued() {
     Host &h = host();
     std::lock_guard lk(h.lock);
@@ -63,6 +65,7 @@ int host_queued() {
 }
 
 void host_output(const Sample *samples, size_t n) {
+    if (auto tap = g_host_tap.load()) tap(samples, n);
     Host &h = host();
     std::lock_guard lk(h.lock);
 

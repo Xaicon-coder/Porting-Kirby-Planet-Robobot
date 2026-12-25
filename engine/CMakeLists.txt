@@ -231,6 +231,15 @@ if(RECOMP_VULKAN AND NOT ANDROID)
   target_link_libraries(${APP} PRIVATE Vulkan::Vulkan PkgConfig::SHADERC)
 endif()
 target_include_directories(${APP} PRIVATE third_party)
+# playing with a second player over the network (planetport/rete, runtime/coop.cpp), where its libraries are found
+option(PLANETPORT_COOP "a second player over the network" ON)
+if(PLANETPORT_COOP AND NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android" AND EXISTS ${CMAKE_SOURCE_DIR}/../planetport/rete)
+  add_subdirectory(${CMAKE_SOURCE_DIR}/../planetport/rete ${CMAKE_BINARY_DIR}/rete)
+  if(RETE_TROVATA)
+    target_link_libraries(${APP} PRIVATE planetport_rete)
+    target_compile_definitions(${APP} PRIVATE PLANETPORT_RETE)
+  endif()
+endif()
 # the source tree (games/<title id>/, system_archives/, the lazy recompiler) relative to the build folder: the
 # executable finds it from where it is (runtime/main.cpp g_source_dir), and a shipped one holds no build machine path
 file(RELATIVE_PATH source_rel ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR})
