@@ -14,6 +14,7 @@
 
 #include "cloud.h"
 #include "kernel.h"
+#include "lang.h"
 #include "profile.h"
 #include "story.h"
 
@@ -160,15 +161,14 @@ bool save_exists() {
 std::string save_summary() {
     const fs::path p = kernel::save_root() + "/savedata";
     std::error_code ec;
-    if (!save_exists()) return "No save yet";
+    if (!save_exists()) return lang::T("Ancora nessuno", "No save yet");
     time_t newest = 0;
     for (auto it = fs::recursive_directory_iterator(p, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
         struct stat st;
         if (it->is_regular_file(ec) && stat(it->path().string().c_str(), &st) == 0) newest = std::max(newest, st.st_mtime);
     }
     u64 bytes = dir_bytes(p) + dir_bytes(kernel::save_root() + "/extdata");
-    char when[64] = "";
-    if (newest) strftime(when, sizeof when, ", last written %d %b %H:%M", localtime(&newest));
+    const std::string when = newest ? lang::date(lang::T(", scritto il %d %b alle %H:%M", ", last written %d %b %H:%M"), *localtime(&newest)) : "";
     return std::to_string((bytes + 1023) / 1024) + " KB" + when;
 }
 

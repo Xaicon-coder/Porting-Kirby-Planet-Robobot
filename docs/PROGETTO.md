@@ -81,6 +81,8 @@ un aggiornamento ha richiesto 91 secondi. Su PC più lenti non è stato misurato
 Prima del gioco si apre un launcher (`planetport/launcher`), in italiano o in inglese, da usare con mouse, tastiera o
 controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; `--play` lo salta una volta.
 
+- **Menu durante la partita.** Si apre con Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
+  schermi e comandi usano le stesse righe del launcher e cambiano subito, tranne poche voci che chiedono un riavvio.
 - **120 fotogrammi al secondo.** Il gioco resta al suo ritmo: tra due sue immagini il motore ne disegna una con ogni
   triangolo a metà strada. Serve Vulkan e uno schermo da almeno 120 Hz.
 - **Risoluzione.** Fino a 8 volte quella del 3DS. In automatico disegna al doppio della finestra e poi riduce, e scende
