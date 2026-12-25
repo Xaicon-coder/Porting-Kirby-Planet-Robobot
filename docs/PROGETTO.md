@@ -81,10 +81,14 @@ un aggiornamento ha richiesto 91 secondi. Su PC più lenti non è stato misurato
 Prima del gioco si apre un launcher (`planetport/launcher`), in italiano o in inglese, da usare con mouse, tastiera o
 controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; `--play` lo salta una volta.
 
-- **Copertina e riquadri.** In alto un'immagine a piani, che si spostano con il mouse o con la levetta destra quanto dice
-  il cursore 3D; in basso un pannello di riquadri, come i due schermi del 3DS. I disegni sono in
-  `planetport/launcher/arte`: dopo aver cambiato un SVG va rifatto il PNG (`rsvg-convert -z 2`, `-z 3` per le icone). Un
-  riquadro nuovo è una voce di `riquadri()` in `launcher_pc.cpp`.
+- **Aspetto.** Un menu a lista su uno sfondo piatto di stelle e ingranaggi, e pagine dentro un grande ingranaggio blu
+  (`scena.cpp`). Forme e SVG (`planetport/launcher/arte`) si tracciano alla grandezza della finestra: restano nitidi e
+  pesano poco. "Sfondo animato" spento: il launcher si ridisegna solo quando serve, per i computer vecchi. Una voce nuova
+  del menu si aggiunge in `Launcher::fai_menu()`, in `launcher_pc.cpp`.
+- **Continua.** Accanto ci sono i due schermi come erano uscendo dal gioco (`last-top.png` e `last-bottom.png`, accanto
+  ai salvataggi). L'icona del gioco viene dalla copia di chi gioca. Nessuna immagine del gioco sta nel programma.
+- **Gioca in due.** Compare se il programma ha le librerie di rete; "Unisciti a un amico", nella pagina Launcher e al
+  primo avvio, apre PlanetPort Player 2.
 - **Salvataggi.** A ogni partita il motore ne fa una copia e tiene le ultime 5. Dal launcher se ne riprende una, di
   entrambe le storie: quello del momento resta tra le copie.
 

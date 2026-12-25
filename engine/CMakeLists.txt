@@ -103,14 +103,15 @@ endif()
 set(PLANETPORT_DIR ${CMAKE_SOURCE_DIR}/../planetport)
 if(NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android" AND EXISTS ${PLANETPORT_DIR}/launcher)
   list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/launcher_pc.cpp ${PLANETPORT_DIR}/launcher/aggiorna.cpp
-       ${PLANETPORT_DIR}/launcher/copertina.cpp ${PLANETPORT_DIR}/launcher/suoni.cpp
+       ${PLANETPORT_DIR}/launcher/scena.cpp ${PLANETPORT_DIR}/launcher/suoni.cpp
        ${PLANETPORT_DIR}/filmati/filmati_hd.cpp
        ${PLANETPORT_DIR}/prepara/prepara.cpp)
   file(STRINGS ${PLANETPORT_DIR}/VERSION PLANETPORT_VERSION LIMIT_COUNT 1)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PLANETPORT_DIR}/VERSION)
   add_compile_definitions($<$<NOT:$<COMPILE_LANGUAGE:C>>:PLANETPORT_LAUNCHER> $<$<NOT:$<COMPILE_LANGUAGE:C>>:PLANETPORT_VERSION="${PLANETPORT_VERSION}">)
   # the launcher's pictures and lettering, inside the program
-  foreach(f icona.png arte/pianeta.png arte/colline.png arte/icone.png arte/outfit-normale.ttf arte/outfit-grassetto.ttf)
+  foreach(f icona.png arte/targa.svg arte/barra.svg arte/angolo.svg arte/stella.svg arte/stella-vuota.svg arte/mplus1p-normale.ttf
+          arte/mplus1p-grassetto.ttf)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PLANETPORT_DIR}/launcher/${f})
     get_filename_component(nome ${f} NAME_WE)
     file(READ ${PLANETPORT_DIR}/launcher/${f} dati HEX)

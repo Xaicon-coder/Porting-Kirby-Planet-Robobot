@@ -55,7 +55,7 @@ struct Settings {
     int deadzone = 12;         // percent of the left stick's travel that does nothing
     bool launcher = true;      // the launcher opens before the game (planetport/launcher)
     bool launcher_sounds = true;
-    int launcher_depth = 60;   // percent: how far apart the layers of the launcher's cover are
+    bool launcher_motion = true;  // its background moves
     int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down

@@ -1,5 +1,6 @@
 // Text through Core Text (text.h).
 #include "text.h"
+#include "text_tint.h"
 
 #import <CoreText/CoreText.h>
 
@@ -116,6 +117,57 @@ Texture render_outlined(SDL_Renderer *r, const std::string &s, float pt, int pad
     CFRelease(fill);
     CGColorRelease(white);
     CGColorRelease(dark);
+    if (str) CFRelease(str);
+    CFRelease(font);
+    return t;
+}
+
+int styled_margin(const Style &st) { return (int)std::ceil(st.stroke) + 1; }
+
+Texture render_styled(SDL_Renderer *r, const std::string &s, float pt, bool bold, const Style &st) {
+    CTFontDescriptorRef own = bold ? own_bold : own_regular;
+    CTFontRef font = own ? CTFontCreateWithFontDescriptor(own, pt, nullptr)
+                         : CTFontCreateUIFontForLanguage(bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem, pt, nullptr);
+    CFStringRef str = CFStringCreateWithCString(nullptr, s.c_str(), kCFStringEncodingUTF8);
+    auto make = [&](SDL_Color c, float stroke) {  // (stroke: percent of the size, both sides of the edge; negative: filled too)
+        CGColorRef col = CGColorCreateSRGB(c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0);
+        CFNumberRef sw = CFNumberCreate(nullptr, kCFNumberFloatType, &stroke), kern = CFNumberCreate(nullptr, kCFNumberFloatType, &st.spacing);
+        const void *keys[] = {kCTFontAttributeName, kCTForegroundColorAttributeName, kCTStrokeColorAttributeName, kCTStrokeWidthAttributeName, kCTKernAttributeName};
+        const void *vals[] = {font, col, col, sw, kern};
+        CFDictionaryRef attrs = CFDictionaryCreate(nullptr, keys, vals, 5, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFAttributedStringRef as = CFAttributedStringCreate(nullptr, str ? str : CFSTR("?"), attrs);
+        CTLineRef line = CTLineCreateWithAttributedString(as);
+        CFRelease(as);
+        CFRelease(attrs);
+        CFRelease(sw);
+        CFRelease(kern);
+        CGColorRelease(col);
+        return line;
+    };
+    CTLineRef outline = make(st.outline, -200 * st.stroke / pt), fill = make({255, 255, 255, 255}, 0);
+    CGFloat ascent, descent, leading;
+    const double width = CTLineGetTypographicBounds(fill, &ascent, &descent, &leading);
+    const int pad = styled_margin(st);
+    const int w = std::max(1, (int)std::ceil(width) + 2 * pad), h = std::max(1, (int)std::ceil(ascent + descent) + 2 * pad);
+    std::vector<uint32_t> img((size_t)w * h, 0), white((size_t)w * h, 0);
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto draw = [&](CTLineRef line, std::vector<uint32_t> &to) {
+        CGContextRef ctx = CGBitmapContextCreate(to.data(), w, h, 8, w * 4, cs, (uint32_t)kCGImageAlphaPremultipliedLast | (uint32_t)kCGBitmapByteOrder32Big);
+        CGContextSetLineJoin(ctx, kCGLineJoinRound);
+        CGContextSetTextPosition(ctx, pad, std::ceil(descent) + pad);
+        CTLineDraw(line, ctx);
+        CGContextFlush(ctx);
+        CGContextRelease(ctx);
+    };
+    if (st.stroke > 0) draw(outline, img);
+    draw(fill, white);
+    tint_over(img, white, w, h, pad, st);
+    Texture t{SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h), w, h};
+    SDL_UpdateTexture(t.tex, nullptr, img.data(), w * 4);
+    SDL_SetTextureBlendMode(t.tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    CGColorSpaceRelease(cs);
+    CFRelease(outline);
+    CFRelease(fill);
     if (str) CFRelease(str);
     CFRelease(font);
     return t;

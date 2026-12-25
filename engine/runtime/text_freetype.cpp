@@ -2,6 +2,7 @@
 // Fontconfig picks (the desktop's), falling back through the fonts it sorts after it for characters that font lacks
 // (Japanese names, symbols). Images match text.mm's: the line's ascent and descent plus a pixel of margin.
 #include "text.h"
+#include "text_tint.h"
 
 #if !defined(__ANDROID__)
 #include <fontconfig/fontconfig.h>
@@ -343,6 +344,27 @@ Texture render_outlined(SDL_Renderer *r, const std::string &s, float px, int pad
     const float base = (float)h - std::ceil(line.descent) - pad;
     draw(img, w, h, line, px, (float)pad, base, {20, 20, 26, 255}, px * 0.11f);
     draw(img, w, h, line, px, (float)pad, base, {255, 255, 255, 255}, 0);
+    return upload(r, img, w, h);
+}
+
+int styled_margin(const Style &st) { return (int)std::ceil(st.stroke) + 1; }
+
+Texture render_styled(SDL_Renderer *r, const std::string &s, float px, bool bold, const Style &st) {
+    std::lock_guard<std::mutex> lk(mx);
+    if (!get_fonts()) return upload(r, std::vector<uint32_t>(1, 0), 1, 1);
+    Line line = layout(s, px, bold);
+    for (size_t i = 0; i < line.glyphs.size(); i++) line.glyphs[i].x += st.spacing * i;
+    line.width += st.spacing * line.glyphs.size();
+    const int pad = styled_margin(st);
+    const int w = std::max(1, (int)std::ceil(line.width) + 2 * pad), h = std::max(1, (int)std::ceil(line.ascent + line.descent) + 2 * pad);
+    const float base = (float)h - std::ceil(line.descent) - pad;
+    std::vector<uint32_t> img((size_t)w * h, 0), fill((size_t)w * h, 0);
+    if (st.stroke > 0) {
+        draw(img, w, h, line, px, (float)pad, base, st.outline, st.stroke);
+        draw(img, w, h, line, px, (float)pad, base, st.outline, 0);  // (the stroker leaves small holes inside)
+    }
+    draw(fill, w, h, line, px, (float)pad, base, {255, 255, 255, 255}, 0);
+    tint_over(img, fill, w, h, pad, st);
     return upload(r, img, w, h);
 }
 

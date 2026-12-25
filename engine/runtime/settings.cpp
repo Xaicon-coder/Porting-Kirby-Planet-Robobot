@@ -91,8 +91,7 @@ void settings_load() {
     num("deadzone", s.deadzone);
     num("launcher", s.launcher);
     num("launcher_sounds", s.launcher_sounds);
-    num("launcher_depth", s.launcher_depth);
-    s.launcher_depth = std::clamp(s.launcher_depth, 0, 100);
+    num("launcher_motion", s.launcher_motion);
     num("updates", s.updates);
     for (int i = 0; i < BIND_COUNT; i++) num((std::string("key_") + kBindNames[i]).c_str(), s.key[i]);
     for (int i = 0; i < BIND_BUTTONS; i++) num((std::string("pad_") + kBindNames[i]).c_str(), s.pad[i]);
@@ -137,7 +136,7 @@ void settings_save() {
       << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
-      << "\nlauncher_depth=" << s.launcher_depth << "\nupdates=" << s.updates
+      << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
       << "\nstory=" << s.story << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";

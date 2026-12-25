@@ -90,8 +90,8 @@ def prova_storie_e_salvataggi(base):
     print('Storie e salvataggi:')
     c = os.path.join(base, 'salvataggi')
     storie = {'PLANETPORT_PROVA_STORIE': '1'}
-    launcher(c, ['aspetta:2', 'foto:originale.png', 'tasto:Right', 'aspetta:2', 'foto:difficile.png', 'tasto:Return'], RECOMP_FRAMES='5', **storie)
-    controlla(impostazioni(c).get('story') == '1', 'il riquadro della storia difficile fa partire quella')
+    launcher(c, ['aspetta:2', 'foto:originale.png', 'tasto:Down', 'aspetta:2', 'foto:difficile.png', 'tasto:Return'], RECOMP_FRAMES='5', **storie)
+    controlla(impostazioni(c).get('story') == '1', 'la voce della storia difficile fa partire quella')
     radice = next(r for r, _, file in os.walk(os.path.join(c, 'dati')) if 'settings.ini' in file)
 
     def scrivi(testo, *dove):
@@ -107,15 +107,27 @@ def prova_storie_e_salvataggi(base):
     scrivi('difficile di oggi', 'story-hard')
     scrivi('originale di prima', 'backups', '2026-01-02 10.00.00 auto')
     scrivi('difficile di prima', 'story-hard', 'backups', '2026-01-01 10.00.00 auto')
-    # il riquadro dei salvataggi viene dopo quello della storia difficile; la seconda copia è la sua: sceglierla e confermarla
-    codice = launcher(c, ['aspetta:2', 'tasto:Right', 'aspetta:2', 'tasto:Down', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'aspetta:2',
+    # dalla storia difficile (l'ultima giocata) ai salvataggi; il suo disco, poi la sua copia: sceglierla e confermarla
+    copia = ['aspetta:2', 'tasto:Down', 'tasto:Return', 'aspetta:2', 'tasto:Right', 'tasto:Down', 'tasto:Down', 'tasto:Return']
+    codice = launcher(c, [*copia, 'aspetta:2',
                           'foto:conferma.png', 'esci'], **storie)
     controlla(codice == 0 and leggi('story-hard') == 'difficile di oggi', 'senza conferma il salvataggio non cambia')
-    launcher(c, ['aspetta:2', 'tasto:Right', 'aspetta:2', 'tasto:Down', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'tasto:Return', 'aspetta:2',
+    launcher(c, [*copia, 'tasto:Return', 'aspetta:2',
                  'foto:ripreso.png', 'esci'], **storie)
     controlla(leggi('story-hard') == 'difficile di prima' and leggi() == 'originale di oggi', 'una copia torna al suo posto, e solo nella sua storia')
     prima = [n for n in os.listdir(os.path.join(radice, 'story-hard', 'backups')) if n.endswith('before restore')]
     controlla(len(prima) == 1 and leggi('story-hard', 'backups', prima[0]) == 'difficile di oggi', 'il salvataggio di prima resta tra le copie')
+
+
+def prova_ultimi_schermi(base):
+    print('Ultimi schermi:')
+    c = os.path.join(base, 'ultimi-schermi')
+    # dal menu durante la partita: l'ultima voce è Esci, poi Conferma
+    passi = ','.join('%d:KEY_%s:1' % (330 + 10 * i, n) for i, n in enumerate(('Escape', 'Up', 'Return', 'Down', 'Return')))
+    codice, _ = lancia(c, [DATI, '--save-dir=' + os.path.join(c, 'dati')], RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='460', RECOMP_INPUT=passi)
+    trovati = sorted(n for _, _, file in os.walk(os.path.join(c, 'dati')) for n in file if n.startswith('last-'))
+    controlla(codice == 0 and trovati == ['last-bottom.png', 'last-top.png'], 'uscendo restano i due schermi per il launcher')
+    controlla(launcher(c, ['aspetta:2', 'foto:continua.png', 'esci']) == 0, 'il launcher li mostra')
 
 
 def prova_menu(base):
@@ -281,6 +293,7 @@ def main():
     prova_impostazioni(base)
     prova_storie_e_salvataggi(base)
     prova_menu(base)
+    prova_ultimi_schermi(base)
     if sys.platform != 'darwin':  # (su Mac niente preparazione del dump né aggiornamenti)
         prova_primo_avvio(base)
         prova_aggiornamenti(base)
