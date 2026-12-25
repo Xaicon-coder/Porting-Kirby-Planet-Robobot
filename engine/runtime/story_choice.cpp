@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "lang.h"
 #include "settings.h"
 #include "story.h"
 #include "text.h"
@@ -26,18 +27,7 @@ SDL_FRect cards[MODES];     // where they are, in window pixels
 int stick;                  // the left stick's side, so that one push moves once
 constexpr Uint64 kFade = 220;
 
-bool italian() {
-    static const bool it = [] {
-        if (const char *l = getenv("PLANETPORT_LINGUA")) return !strncmp(l, "it", 2);
-        int n = 0;
-        SDL_Locale **loc = SDL_GetPreferredLocales(&n);
-        const bool r = loc && n > 0 && !strncmp(loc[0]->language, "it", 2);
-        SDL_free(loc);
-        return r;
-    }();
-    return it;
-}
-const char *T(const char *it, const char *en) { return italian() ? it : en; }
+using lang::T;
 
 constexpr SDL_FColor rgb(unsigned c, float a = 1) {
     return {(c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, a};

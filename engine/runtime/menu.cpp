@@ -230,8 +230,9 @@ std::vector<Row> rows(Page p) {
                          s.story == story::HARD ? T("La stessa storia, molto più dura, con un salvataggio suo.", "The same story, much harder, with its own save.")
                                                 : T("Il gioco com'è nato.", "The game as it was made."),
                          [&s](int d) { s.story = (s.story + d + story::MODES) % story::MODES; }});
-            r.push_back({"Choose the story in the game", onoff(s.story_choice),
-                         "The game asks which story to play after its title. From the next start.",
+            r.push_back({T("Scegli la storia nel gioco", "Choose the story in the game"), onoff(s.story_choice),
+                         T("Dopo la schermata del titolo il gioco chiede quale storia giocare. Dal prossimo avvio.",
+                           "The game asks which story to play after its title. From the next start."),
                          [&s](int) { s.story_choice = !s.story_choice; }});
             if (story_pending())
                 r.push_back({T("Riavvia per cambiare storia", "Restart to change story"), "", "", nullptr, [] {
