@@ -16,6 +16,7 @@
 #include "kernel.h"
 #include "loader.h"
 #include "rt.h"
+#include "story.h"
 
 namespace kirby2 {
 namespace {
@@ -118,6 +119,13 @@ float test(const char *name, float otherwise) {
 
 bool wanted() { return forced || coop::connected(); }
 
+// The hard story gives the enemies that appear from now on more health for two. Kept from room to room, since a
+// room's enemies may appear before the second Kirby does.
+void tell_story(int players) {
+    static int told = 1;
+    if (players != told) story::set_players(told = players);
+}
+
 // ---- the second Kirby
 struct State {
     u32 first = 0;   // the game's manager (0: no room)
@@ -219,12 +227,14 @@ void make(CPU *c) {
     p2.refused = true;  // (until it is there)
     if (shooting_map(c)) {
         LOG("[kirby2] a flying level: only the first Kirby\n");
+        tell_story(1);
         return;
     }
     const char *need = getenv("RECOMP_KIRBY2_NEED");  // (KB) what it takes of the scene heap
     const Free f = scene_free(c);
     if (f.largest < (need ? (u32)atoi(need) : 1200u) << 10) {
         LOG("[kirby2] not enough memory: %u KB free, largest block %u KB\n", f.total >> 10, f.largest >> 10);
+        tell_story(1);
         return;
     }
     const u32 memory = rt_guest_call(c, kNew, kManagerSize);
@@ -269,6 +279,7 @@ void make(CPU *c) {
         for (int i = 0; i < 4; i++) wf(scratch + 4 * i, color[i]);
         rt_guest_call(c, kSetColor, r32(h2 + 0x180), scratch);
     }
+    tell_story(2);
     LOG("[kirby2] made: manager %08x, hero %08x (the first: %08x)\n", p2.second, h2, hero_of(p2.first));
     log_free(c, "with the second Kirby");
 }
@@ -297,6 +308,7 @@ void look_after(CPU *c) {
     }
     // a scene: the first Kirby is led by the game (the second finishes its own, such as coming into the room)
     const bool scene = on("demo") && r8(r32(h1 + 0x210) + 4) && !r8(r32(h2 + 0x210) + 4);
+    tell_story(wanted() ? 2 : 1);
     if (!wanted() || p2.back || scene) go_away(c);
     else come_back(c);
 }
@@ -319,6 +331,7 @@ void on_create(CPU *c) {
     least = 0;
     if (probing) log_free(c, "with the first Kirby");
     else if (wanted()) make(c);
+    else tell_story(1);
     c->pc = c->r[14];
 }
 
@@ -477,7 +490,6 @@ void init() {
     if (on("ride")) rt_add_dispatch_hook(kRidingValid, on_riding_valid);
     if (on("death")) rt_add_dispatch_hook(kDeathChecksOn, skip);  // (each change of state turns them on)
     if (on("doors")) rt_add_dispatch_hook(kCanEnterDoor, on_can_enter_door);
-    // (the hard story's branch: story::set_players(2) as the second Kirby comes in, (1) as it leaves)
     LOG("[kirby2] ready%s%s\n", without.empty() ? "" : ", without ", without.c_str());
 }
 

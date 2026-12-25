@@ -110,6 +110,22 @@ Senza il gioco, a ogni modifica:
 Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, sul computer di chi lo possiede:
 `engine/tests/games/0004000000183600/new-game.toml` avvia una partita nuova fino al filmato iniziale.
 
+## Storia difficile
+
+Una seconda storia, scelta nel launcher o nel menu in gioco, con un salvataggio suo (`story-hard/`). Le regole stanno in
+`engine/runtime/story_rules.cpp` e valgono solo nella storia, non in Arena, Meta Knightmare e sottogiochi.
+
+| Regola | Originale | Difficile |
+|---|---|---|
+| Danno a Kirby | con sconti quando ha poca vita | doppio, senza sconti |
+| Cibo | intero | metà; il pomodoro Maxim resta pieno |
+| Invulnerabilità dopo un colpo | 135 fotogrammi | 80 |
+| Vita dei nemici comuni e dei mid-boss | 100% | 150% |
+| Vita dei boss | 100%, meno dopo ogni sconfitta | 175%, sempre |
+
+Con due giocatori la vita dei nemici cresce di un altro 50%. `RECOMP_STORY=hard` forza la modalità e
+`RECOMP_STORY_TRACE=1` scrive nel log ogni colpo e ogni cura.
+
 ## Tappe
 
 1. Motore importato e provato con il programma libero.

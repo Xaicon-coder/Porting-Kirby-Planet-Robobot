@@ -428,6 +428,7 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
     LOG("frontend: restarting\n");
     unsetenv("RECOMP_INPUT");  // a test script runs once
     coop::close();
+    unsetenv("RECOMP_STORY");  // the menu's choice from now on
     if (to_launcher) unsetenv("PLANETPORT_NO_LAUNCHER");
     else setenv("PLANETPORT_NO_LAUNCHER", "1", 1);
     if (const std::string exe = platform::exe_path(); !exe.empty()) execv(exe.c_str(), g_argv);

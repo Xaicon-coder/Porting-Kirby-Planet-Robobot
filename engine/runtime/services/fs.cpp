@@ -13,6 +13,7 @@
 #include "../cloud.h"
 #include "../loader.h"
 #include "../service.h"
+#include "../story.h"
 #include "services.h"
 
 namespace stacks {
@@ -39,11 +40,12 @@ static const u32 ERR_UNSUPPORTED = fs_err(760, 6, 28);
 extern std::string g_save_base;
 namespace kernel {
 
-std::string save_root() {
+std::string config_root() {
     char tid[32];
     snprintf(tid, sizeof tid, "%016llx", (unsigned long long)g_game.program_id);
     return g_save_base + "/" + std::string(tid);
 }
+std::string save_root() { return config_root() + story::save_folder(); }
 
 }  // namespace kernel
 // Held while the game writes its save, and while cloud saves read it (runtime/cloud.cpp): never half a write
