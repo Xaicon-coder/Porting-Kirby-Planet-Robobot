@@ -472,8 +472,12 @@ static void keep_last_screens() {
     unsetenv("RECOMP_INPUT");  // a test script runs once
     coop::close();
     unsetenv("RECOMP_STORY");  // the menu's choice from now on
-    if (to_launcher) unsetenv("PLANETPORT_NO_LAUNCHER"), unsetenv("PLANETPORT_COOP");
-    else setenv("PLANETPORT_NO_LAUNCHER", "1", 1);
+    if (to_launcher) {
+        unsetenv("PLANETPORT_NO_LAUNCHER"), unsetenv("PLANETPORT_COOP");
+        setenv("PLANETPORT_TORNA_AL_LAUNCHER", "1", 1);  // (it opens even with "open the launcher at start" off)
+    } else {
+        setenv("PLANETPORT_NO_LAUNCHER", "1", 1);
+    }
     if (const std::string exe = platform::exe_path(); !exe.empty()) execv(exe.c_str(), g_argv);
     FATAL("cannot restart: %s\n", strerror(errno));
 }
