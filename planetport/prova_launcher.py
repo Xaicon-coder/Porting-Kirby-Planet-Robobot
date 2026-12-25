@@ -86,6 +86,38 @@ def prova_impostazioni(base):
     controlla(codice == 0 and vicino(leggi_ppm(os.path.join(c, 'shot_top_000060.ppm'))[2][:3], BLU), 'GIOCA fa partire il gioco')
 
 
+def prova_storie_e_salvataggi(base):
+    print('Storie e salvataggi:')
+    c = os.path.join(base, 'salvataggi')
+    storie = {'PLANETPORT_PROVA_STORIE': '1'}
+    launcher(c, ['aspetta:2', 'foto:originale.png', 'tasto:Right', 'aspetta:2', 'foto:difficile.png', 'tasto:Return'], RECOMP_FRAMES='5', **storie)
+    controlla(impostazioni(c).get('story') == '1', 'il riquadro della storia difficile fa partire quella')
+    radice = next(r for r, _, file in os.walk(os.path.join(c, 'dati')) if 'settings.ini' in file)
+
+    def scrivi(testo, *dove):
+        p = os.path.join(radice, *dove, 'savedata')
+        os.makedirs(p, exist_ok=True)
+        with open(os.path.join(p, 'partita'), 'w') as f:
+            f.write(testo)
+
+    def leggi(*dove):
+        with open(os.path.join(radice, *dove, 'savedata', 'partita')) as f:
+            return f.read()
+    scrivi('originale di oggi')
+    scrivi('difficile di oggi', 'story-hard')
+    scrivi('originale di prima', 'backups', '2026-01-02 10.00.00 auto')
+    scrivi('difficile di prima', 'story-hard', 'backups', '2026-01-01 10.00.00 auto')
+    # il riquadro dei salvataggi viene dopo quello della storia difficile; la seconda copia è la sua: sceglierla e confermarla
+    codice = launcher(c, ['aspetta:2', 'tasto:Right', 'aspetta:2', 'tasto:Down', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'aspetta:2',
+                          'foto:conferma.png', 'esci'], **storie)
+    controlla(codice == 0 and leggi('story-hard') == 'difficile di oggi', 'senza conferma il salvataggio non cambia')
+    launcher(c, ['aspetta:2', 'tasto:Right', 'aspetta:2', 'tasto:Down', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'tasto:Return', 'aspetta:2',
+                 'foto:ripreso.png', 'esci'], **storie)
+    controlla(leggi('story-hard') == 'difficile di prima' and leggi() == 'originale di oggi', 'una copia torna al suo posto, e solo nella sua storia')
+    prima = [n for n in os.listdir(os.path.join(radice, 'story-hard', 'backups')) if n.endswith('before restore')]
+    controlla(len(prima) == 1 and leggi('story-hard', 'backups', prima[0]) == 'difficile di oggi', 'il salvataggio di prima resta tra le copie')
+
+
 def prova_menu(base):
     print('Menu durante la partita:')
     c = os.path.join(base, 'menu')
@@ -247,6 +279,7 @@ def main():
     base = os.path.abspath(arg.immagini) if arg.immagini else tempfile.mkdtemp(prefix='planetport-')
     prova_controller(base)
     prova_impostazioni(base)
+    prova_storie_e_salvataggi(base)
     prova_menu(base)
     if sys.platform != 'darwin':  # (su Mac niente preparazione del dump né aggiornamenti)
         prova_primo_avvio(base)

@@ -81,6 +81,13 @@ un aggiornamento ha richiesto 91 secondi. Su PC più lenti non è stato misurato
 Prima del gioco si apre un launcher (`planetport/launcher`), in italiano o in inglese, da usare con mouse, tastiera o
 controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; `--play` lo salta una volta.
 
+- **Copertina e riquadri.** In alto un'immagine a piani, che si spostano con il mouse o con la levetta destra quanto dice
+  il cursore 3D; in basso un pannello di riquadri, come i due schermi del 3DS. I disegni sono in
+  `planetport/launcher/arte`: dopo aver cambiato un SVG va rifatto il PNG (`rsvg-convert -z 2`, `-z 3` per le icone). Un
+  riquadro nuovo è una voce di `riquadri()` in `launcher_pc.cpp`.
+- **Salvataggi.** A ogni partita il motore ne fa una copia e tiene le ultime 5. Dal launcher se ne riprende una, di
+  entrambe le storie: quello del momento resta tra le copie.
+
 - **Menu durante la partita.** Si apre con Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
   schermi e comandi usano le stesse righe del launcher e cambiano subito, tranne poche voci che chiedono un riavvio.
 - **120 fotogrammi al secondo.** Il gioco resta al suo ritmo: tra due sue immagini il motore ne disegna una con ogni
@@ -107,7 +114,8 @@ Senza il gioco, a ogni modifica:
 - un programma 3DS scritto da noi (`planetport/prova3ds`), tradotto ed eseguito: controlla grafica, movimento, tasto A
   e immagini identiche in due esecuzioni. Con Vulkan anche immagini intermedie, upscaling e schermo inferiore;
 - la sostituzione dei filmati, con un filmato finto (`planetport/filmati/prova_filmati.py`);
-- il launcher (`planetport/prova_launcher.py`): controller simulati, scelte salvate, aggiornamenti da un server locale.
+- il launcher (`planetport/prova_launcher.py`): controller simulati, scelte salvate, copie dei
+  salvataggi, aggiornamenti da un server locale.
 
 Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, sul computer di chi lo possiede:
 `engine/tests/games/0004000000183600/new-game.toml` avvia una partita nuova fino al filmato iniziale.

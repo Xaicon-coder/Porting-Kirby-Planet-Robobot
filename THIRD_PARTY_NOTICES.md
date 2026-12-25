@@ -48,6 +48,7 @@ Le licenze sono nell'app, nella cartella `licenze/`. Nessuna delle due contiene 
 | [HarfBuzz](https://harfbuzz.github.io) | Android | Old MIT |
 | [shaderc](https://github.com/google/shaderc), con glslang e SPIRV-Tools | Android | Apache-2.0, BSD e MIT |
 
-## Logo
+## Logo e launcher
 
-La scritta usa il carattere [Outfit](https://github.com/Outfitio/Outfit-Fonts), SIL Open Font License.
+La scritta del logo e i testi del launcher usano il carattere [Outfit](https://github.com/Outfitio/Outfit-Fonts), SIL
+Open Font License (`planetport/launcher/arte/OFL.txt`). I disegni del launcher sono originali di PlanetPort.

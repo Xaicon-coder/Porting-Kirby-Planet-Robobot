@@ -10,9 +10,13 @@
 namespace text {
 namespace {
 
-// a line of text in the system font, released by the caller
+CTFontDescriptorRef own_regular, own_bold;  // (use_font)
+
+// a line of text in the system font, or the one of use_font, released by the caller
 CTLineRef make_line(const std::string &s, float px, SDL_Color c, bool bold) {
-    CTFontRef font = CTFontCreateUIFontForLanguage(bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem, px, nullptr);
+    CTFontDescriptorRef own = bold ? own_bold : own_regular;
+    CTFontRef font = own ? CTFontCreateWithFontDescriptor(own, px, nullptr)
+                         : CTFontCreateUIFontForLanguage(bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem, px, nullptr);
     CGColorRef col = CGColorCreateSRGB(c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0);
     CFStringRef str = CFStringCreateWithCString(nullptr, s.c_str(), kCFStringEncodingUTF8);
     const void *keys[] = {kCTFontAttributeName, kCTForegroundColorAttributeName};
@@ -30,6 +34,19 @@ CTLineRef make_line(const std::string &s, float px, SDL_Color c, bool bold) {
 }
 
 }  // namespace
+
+void use_font(const unsigned char *regular, size_t regular_size, const unsigned char *bold, size_t bold_size) {
+    auto open = [](CTFontDescriptorRef &d, const unsigned char *data, size_t n) {
+        if (d) CFRelease(d);
+        d = nullptr;
+        if (!data) return;
+        CFDataRef cf = CFDataCreateWithBytesNoCopy(nullptr, data, (CFIndex)n, kCFAllocatorNull);
+        d = CTFontManagerCreateFontDescriptorFromData(cf);
+        CFRelease(cf);
+    };
+    open(own_regular, regular, regular_size);
+    open(own_bold, bold, bold_size);
+}
 
 float width(const std::string &s, float px, bool bold) {
     CTLineRef line = make_line(s, px, {255, 255, 255, 255}, bold);

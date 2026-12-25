@@ -710,6 +710,7 @@ void cloud_restored() {
         std::lock_guard<std::mutex> l(g_lock);
         g = g_game_now, g_dirty = false;  // (not the save that was there: the one restored, uploaded at the next launch)
     }
+    if (g.root.empty()) return;  // (from the launcher, before cloud_boot)
     Snap s = snap_of(g);
     std::string why;
     if (snapshot(&s, &why) && s.any) state_write(g.root, {s.hash, time(nullptr)});

@@ -41,6 +41,7 @@ struct Face {
 struct Fonts {
     FT_Library lib = nullptr;
     std::unique_ptr<Face> regular, bold;
+    std::unique_ptr<Face> own_regular, own_bold;      // (use_font)
     std::map<int, std::unique_ptr<Face>> fallbacks;   // (opened when a character needs one)
 #if !defined(__ANDROID__)
     FcFontSet *fallback = nullptr;                    // after the regular one, in Fontconfig's order
@@ -206,7 +207,7 @@ void decode(const std::string &s, std::vector<uint32_t> &cps, std::vector<uint32
 // the line laid out: runs of characters one face has, each shaped by HarfBuzz
 Line layout(const std::string &s, float px, bool bold) {
     Line line;
-    Face *own = (bold ? fonts->bold : fonts->regular).get();
+    Face *own = (bold ? fonts->own_bold ? fonts->own_bold : fonts->bold : fonts->own_regular ? fonts->own_regular : fonts->regular).get();
     own->set_size(px);
     const FT_Size_Metrics &m = own->ft->size->metrics;
     line.ascent = m.ascender / 64.0f;
@@ -299,6 +300,22 @@ Texture upload(SDL_Renderer *r, const std::vector<uint32_t> &img, int w, int h) 
 }
 
 }  // namespace
+
+void use_font(const unsigned char *regular, size_t regular_size, const unsigned char *bold, size_t bold_size) {
+    std::lock_guard<std::mutex> lk(mx);
+    if (!get_fonts()) return;
+    auto open = [](const unsigned char *data, size_t n) {
+        std::unique_ptr<Face> f;
+        FT_Face ft;
+        if (!data || FT_New_Memory_Face(fonts->lib, data, (FT_Long)n, 0, &ft)) return f;
+        f = std::make_unique<Face>();
+        f->ft = ft;
+        f->hb = hb_ft_font_create_referenced(ft);
+        return f;
+    };
+    fonts->own_regular = open(regular, regular_size);
+    fonts->own_bold = open(bold, bold_size);
+}
 
 float width(const std::string &s, float px, bool bold) {
     std::lock_guard<std::mutex> lk(mx);

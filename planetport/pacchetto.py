@@ -223,6 +223,7 @@ def main():
 
     copia(os.path.join(RADICE, 'LICENSE'), os.path.join(licenze, 'PlanetPort-EUPL-1.2.txt'))
     copia(os.path.join(RADICE, 'THIRD_PARTY_NOTICES.md'), os.path.join(licenze, 'THIRD_PARTY_NOTICES.md'))
+    copia(os.path.join(QUI, 'launcher', 'arte', 'OFL.txt'), os.path.join(licenze, 'Outfit-OFL.txt'))
     if arg.archivi:
         metti_archivi(os.path.join(qui, 'resources', 'system_archives'), licenze)
     if WINDOWS:

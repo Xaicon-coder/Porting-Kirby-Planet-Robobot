@@ -1,6 +1,7 @@
 // Per-game user settings (<save dir>/<title id>/settings.ini), changed from the in-game menu (runtime/menu.mm).
 // Environment variables given at launch (GPU_MSAA, GPU_ANISO, ...) take precedence over the file.
 #pragma once
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,8 @@ struct Settings {
     int pad[BIND_BUTTONS];     // SDL_GamepadButton or kBind...Trigger (-1: none)
     int deadzone = 12;         // percent of the left stick's travel that does nothing
     bool launcher = true;      // the launcher opens before the game (planetport/launcher)
+    bool launcher_sounds = true;
+    int launcher_depth = 60;   // percent: how far apart the layers of the launcher's cover are
     int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
@@ -72,6 +75,7 @@ struct SaveBackup {
 };
 std::vector<SaveBackup> save_backups();  // newest first
 bool save_exists();
+time_t save_written();                    // when the game last wrote it (0: never)
 std::string save_summary();               // "18 KB, written 27 Oct 19:04" or "no save yet"
 bool save_backup_now(const std::string &suffix = "");
 bool save_restore(const SaveBackup &b);   // backs up the current save first; the game must be restarted

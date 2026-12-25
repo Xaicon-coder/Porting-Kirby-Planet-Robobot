@@ -12,6 +12,7 @@ constexpr u64 kPlanetRobobot = 0x0004000000183600;
 
 bool available();              // the game playing has a hard story
 void boot();                   // after settings_load(): fixes this run's mode (RECOMP_STORY=original|hard wins)
+void look_at(int mode);        // before boot(): whose save kernel::save_root() names (the launcher shows both)
 Mode active();                 // this run's mode (ORIGINAL before boot())
 const char *name(int mode);    // for the menu
 std::string save_folder();     // where this run's save is, under the game's folder: "" or "/story-hard"
