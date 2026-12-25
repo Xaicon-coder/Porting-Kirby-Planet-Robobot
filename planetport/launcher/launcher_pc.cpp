@@ -342,6 +342,7 @@ struct Riga {
     int acceso = -1;      // interruttore: 0 o 1
     float livello = -1;   // cursore: 0-1
     bool titolo = false;
+    bool tasto = false;    // un comando da assegnare
     bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
     bool scelta() const { return !titolo && (cambia || attiva); }
 };
@@ -715,6 +716,7 @@ std::vector<Riga> righe(int scheda) {
                                : nome_tasto(s.key[b]) + (b < BIND_BUTTONS ? "   ·   " + nome_bottone(s.pad[b]) : std::string("   ·   ") + T("Levetta", "Stick"));
             c.nota = aspetta ? T("Sulla tastiera o sul controller. Esc annulla.", "On the keyboard or the controller. Esc cancels.")
                              : T("Tastiera e controller. Invio per cambiare.", "Keyboard and controller. Enter to change.");
+            c.tasto = true;
             c.attiva = [b] { assegno = b, assegno_fino = SDL_GetTicks() + 8000; };
             r.push_back(c);
         }
@@ -1101,6 +1103,8 @@ bool assegna_in_corso() {
 }
 void annulla_assegna() { assegno = -1; }
 
+static std::string in_attesa() { return assegno >= 0 ? nome_comando(assegno) : ""; }
+
 std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
     // (qui il launcher è chiuso: la finestra e i controller sono quelli del gioco)
     fin = finestra;
@@ -1112,8 +1116,13 @@ std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
     SDL_free(ids);
     assegna_in_corso();
     std::vector<Voce> v;
-    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : CONTROLLER))
+    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : CONTROLLER)) {
+        if (r.acceso >= 0) r.valore = r.acceso ? T("Acceso", "On") : T("Spento", "Off");  // (il launcher disegna un interruttore)
+        if (r.tasto && v.size() && !v.back().attiva)
+            v.push_back({T("Tasti: scegli un comando, poi premi il tasto che vuoi", "Buttons: choose one, then press the key you want"), "", "", nullptr, nullptr, true});
+        if (r.tasto && r.nome != in_attesa()) r.nota.clear();  // (uguale per tutti: la dice già il titolo)
         v.push_back({r.nome, r.valore, r.nota, r.cambia, r.attiva, r.titolo, r.riavvio});
+    }
     fin = nullptr;
     pad.clear();
     return v;
