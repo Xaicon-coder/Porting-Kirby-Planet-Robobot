@@ -4,6 +4,7 @@
 Servono ffmpeg con libx264, clang++ e SDL 3. Non serve nessun file del gioco.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,22 @@ def main():
         # (quanti, dipende dal computer: conta che tornino)
         if aperti or int(r[3]) < 20 or float(r[2]) > 12:
             errori.append('la pausa del filmato')
+        # una scena quasi ferma: il fotogramma atteso somiglia un poco meno (50 livelli in tutto) di uno più avanti, e deve vincere
+        file = os.path.join(hd, 'prova.impronte')
+        with open(file, 'rb') as f:
+            dati = bytearray(f.read())
+        celle, giusto, sosia = 240, 8 + 60 * 240, 8 + 80 * 240
+        dati[sosia:sosia + celle] = dati[giusto:giusto + celle]
+        for i in range(giusto, giusto + 100, 10):
+            dati[i] += 5 if dati[i] < 128 else -5
+        with open(file, 'wb') as f:
+            f.write(dati)
+        registro = subprocess.run([programma, hd, crudo, '0', '10'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                  check=True, env=dict(os.environ, PLANETPORT_FILMATI_LOG='1')).stderr
+        visti = [int(n) for n in re.findall(r'filmato 0 fotogramma (\d+)', registro)]
+        print('con un sosia: al fotogramma 60 riconosciuto il %d' % visti[60])
+        if visti[60] != 60:
+            errori.append('un fotogramma quasi uguale prende il posto di quello atteso')
         if errori:
             sys.exit('ERRORE:\n  ' + '\n  '.join(errori))
         print('PROVA SUPERATA')
