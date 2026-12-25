@@ -31,6 +31,7 @@
 #include "hud.h"
 #include "onescreen.h"
 #include "profile.h"
+#include "lang.h"
 #include "menu.h"
 #include "services/services.h"
 #include "settings.h"
@@ -174,6 +175,9 @@ static int vsync = 0;  // presents wait for the display's refresh (no tearing) a
 // covered or minimized presents without vsync until it is shown again.
 static std::chrono::steady_clock::time_point vsync_held_until, vsync_on_since;
 static std::chrono::seconds vsync_hold{2};
+// presents to come that make their window's swapchain again (vsync was switched): often over 50 ms, which says nothing
+// about the window being hidden
+static int vsync_switched;
 static bool window_hidden;
 // for the [stats] lines: the UI thread's time getting the screens' images and presenting (average and max ms), and
 // how many presents waited for vsync
@@ -182,6 +186,8 @@ struct UiTimes {
     int frames, vsynced;
 } ui_times;
 static void present_renderer(SDL_Renderer *r) {
+    const bool switched = vsync_switched > 0;
+    if (switched) vsync_switched--;
     const auto t0 = std::chrono::steady_clock::now();
     SDL_RenderPresent(r);
     const auto took = std::chrono::steady_clock::now() - t0;
@@ -191,7 +197,7 @@ static void present_renderer(SDL_Renderer *r) {
     ui_times.vsynced += vsync != 0;
     if (vsync && took <= std::chrono::milliseconds(50) && t0 - vsync_on_since > std::chrono::seconds(10))
         vsync_hold = std::chrono::seconds(2);
-    if (vsync && took > std::chrono::milliseconds(50)) {
+    if (vsync && !switched && took > std::chrono::milliseconds(50)) {
         vsync_held_until = std::chrono::steady_clock::now() + vsync_hold;
         vsync_hold = std::min(vsync_hold * 2, std::chrono::seconds(30));
         vsync = 0;  // (the main loop sets it again once the hold is over)
@@ -253,7 +259,13 @@ static void store_geometry(SDL_Window *w) {
     SDL_GetWindowSize(w, &g[2], &g[3]);
 }
 int frontend_layout_count() { return touch::enabled() ? kLayouts : kLayouts - 1; }
-const char *frontend_layout_name(int l) { return layouts[std::clamp(l, 0, kLayouts - 1)].name; }
+const char *frontend_layout_name(int l) {
+    static const char *const it[] = {"Uno sopra l'altro", "Solo quello superiore", "Affiancati", "Superiore grande, inferiore piccolo",
+                                     "Solo quello inferiore", "Uno sopra l'altro, invertiti", "Adattata ai comandi a schermo"};
+    static_assert(sizeof it / sizeof it[0] == kLayouts);
+    l = std::clamp(l, 0, kLayouts - 1);
+    return lang::T(it[l], layouts[l].name);
+}
 
 static std::mutex gpu_m;
 static std::condition_variable gpu_cv;
@@ -379,7 +391,7 @@ void frontend_set_split(bool on) {
         SDL_GetWindowPosition(window, &x, &y);
         SDL_GetWindowSize(window, &ww, &wh);
         const float k = std::min((float)ww / layouts[from].w, (float)wh / layouts[from].h);
-        window2 = SDL_CreateWindow((g_game.name + " (bottom screen)").c_str(), (int)(320 * k), (int)(240 * k),
+        window2 = SDL_CreateWindow((g_game.name + lang::T(" (schermo inferiore)", " (bottom screen)")).c_str(), (int)(320 * k), (int)(240 * k),
                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (present_on ? SDL_WINDOW_VULKAN : 0));
         if (!window2) {
             LOG("frontend: cannot open the second window: %s\n", SDL_GetError());
@@ -429,7 +441,7 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
     unsetenv("RECOMP_INPUT");  // a test script runs once
     coop::close();
     unsetenv("RECOMP_STORY");  // the menu's choice from now on
-    if (to_launcher) unsetenv("PLANETPORT_NO_LAUNCHER");
+    if (to_launcher) unsetenv("PLANETPORT_NO_LAUNCHER"), unsetenv("PLANETPORT_COOP");
     else setenv("PLANETPORT_NO_LAUNCHER", "1", 1);
     if (const std::string exe = platform::exe_path(); !exe.empty()) execv(exe.c_str(), g_argv);
     FATAL("cannot restart: %s\n", strerror(errno));
@@ -660,10 +672,10 @@ static float display_rate() {
 }
 constexpr float kFastDisplay = 118;  // (119.88 Hz displays too)
 std::string frontend_fps_note() {
-    if (!gpu::can_interpolate()) return "Needs the Vulkan graphics backend: it stays at 60 here.";
-    if (g_settings.speed > 100) return "Off while the game runs faster than normal.";
+    if (!gpu::can_interpolate()) return lang::T("Serve la grafica Vulkan: qui resta a 60.", "Needs the Vulkan graphics backend: it stays at 60 here.");
+    if (g_settings.speed > 100) return lang::T("Non vale mentre il gioco va più veloce del normale.", "Off while the game runs faster than normal.");
     if (const float hz = display_rate(); hz < kFastDisplay)
-        return "This display refreshes " + std::to_string((int)std::lround(hz)) + " times a second: it stays at 60 here.";
+        return lang::T("Questo schermo è a ", "This display refreshes ") + std::to_string((int)std::lround(hz)) + lang::T(" Hz: qui resta a 60.", " times a second: it stays at 60 here.");
     return "";
 }
 static bool want_doubling() {
@@ -2052,6 +2064,7 @@ void frontend_run() {
                           steady_clock::now() >= vsync_held_until;
             v != vsync) {
             vsync = v;
+            vsync_switched = renderer2 ? 2 : 1;
             vsync_on_since = steady_clock::now();
             SDL_SetRenderVSync(renderer, vsync);
             if (renderer2) SDL_SetRenderVSync(renderer2, vsync);

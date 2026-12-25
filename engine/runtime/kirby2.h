@@ -12,4 +12,6 @@
 
 namespace kirby2 {
 void init();  // after the game is loaded, before it starts
+bool ready();          // this game can have a second Kirby
+bool needs_restart();  // ... but was not started with the memory for it (PLANETPORT_COOP=1)
 }

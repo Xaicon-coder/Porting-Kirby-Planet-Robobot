@@ -20,7 +20,8 @@ Il gioco gira solo dal primo giocatore. Il suo computer manda immagini e audio a
 
 ## Collegarsi
 
-1. Il primo apre il menu (Esc), sceglie **Play with a friend**, poi **Open the game to a friend** e **Copy the invite**.
+1. Il primo apre il menu (Esc) e sceglie **Gioca con un amico**, poi **Apri la partita a un amico**. Il gioco si riavvia,
+   perché il secondo Kirby ha bisogno di memoria in più. Poi torna nella stessa pagina e sceglie **Copia l'invito**.
 2. Manda il codice all'amico, in privato: chi ce l'ha può entrare.
 3. L'amico copia il codice, apre `planetport-player2` e preme Invio.
 

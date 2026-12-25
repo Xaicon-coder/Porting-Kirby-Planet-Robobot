@@ -17,6 +17,8 @@
 #include "coop.h"
 #include "freecam.h"
 #include "gpu_iface.h"
+#include "kirby2.h"
+#include "lang.h"
 #include "loader.h"
 #include "platform.h"
 #include "profile.h"
@@ -25,6 +27,9 @@
 #include "swkbd.h"
 #include "text.h"
 #include "touch.h"
+#ifdef PLANETPORT_LAUNCHER
+#include "../../planetport/launcher/launcher_pc.h"  // (the computers' settings: the same rows as the launcher's)
+#endif
 
 namespace kernel {
 std::string save_root();  // (kernel.h clashes with MacTypes.h)
@@ -33,11 +38,15 @@ std::string save_root();  // (kernel.h clashes with MacTypes.h)
 namespace menu {
 namespace {
 
+using lang::T;
+
 SDL_Window *win;
 SDL_Renderer *ren;
 bool open_ = false;
-constexpr const char *kDevice = HOST_MOBILE ? "device" : TARGET_OS_OSX ? "Mac" : "computer";  // whose clock the 3DS clock follows
+// whose clock the 3DS clock follows (a function: on Android the language can only be asked once SDL has started)
+const char *device() { return HOST_MOBILE ? T("dispositivo", "device") : TARGET_OS_OSX ? "Mac" : "computer"; }
 float fps = 0;
+bool by_pad = false;  // the last button was a gamepad's: the hint names its buttons
 
 // ---- text
 struct Text {
@@ -66,7 +75,7 @@ struct Row {
     std::function<void()> activate;   // action rows
     bool header = false;              // section title, not selectable
 };
-enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SPEED, COOP, CONFIRM };
+enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -80,7 +89,7 @@ std::function<void()> confirm_yes;
 SaveBackup picked;
 std::string toast;
 Uint64 toast_until;
-int msaa_at_launch, aniso_at_launch;  // the values the GPU backend started with
+Settings at_launch;  // (what the GPU backend started with, for the settings it reads only once)
 
 void say(const std::string &s) {
     toast = s;
@@ -101,11 +110,9 @@ template <class T> void cycle(T &v, const std::vector<T> &opts, int dir) {
     int i = it == opts.end() ? 0 : (int)(it - opts.begin());
     v = opts[(i + dir + (int)opts.size()) % opts.size()];
 }
-std::string onoff(bool b) { return b ? "On" : "Off"; }
+std::string onoff(bool b) { return b ? T("Acceso", "On") : T("Spento", "Off"); }
 std::string when(time_t t) {
-    char b[64];
-    strftime(b, sizeof b, "%a %d %b, %H:%M", localtime(&t));
-    return b;
+    return lang::date("%a %d %b, %H:%M", *localtime(&t));
 }
 bool cloud_restart;  // a save picked from the cloud: restored (and the game restarted) once it's downloaded
 
@@ -116,18 +123,17 @@ void cloud_rows(std::vector<Row> &r) {
         cloud_restart = false;
         SaveBackup b{v.fetched.substr(v.fetched.rfind('/') + 1), v.fetched, 0};
         if (save_restore(b)) frontend_restart();
-        say("Could not use the downloaded save");
+        say(T("Il salvataggio scaricato non si può usare", "Could not use the downloaded save"));
     }
     if (cloud_restart && !v.busy && !v.error.empty()) cloud_restart = false;
-    r.push_back({"Cloud saves", "", "", nullptr, nullptr, true});
+    r.push_back({T("Salvataggi nel cloud", "Cloud saves"), "", "", nullptr, nullptr, true});
     if (!v.configured) {
-        r.push_back({"Connect…", "", "Copy your bucket's line first - s3://<key ID>:<application key>@<endpoint>/<bucket> - "
-                                    "then select this. Every game on this " + std::string(kDevice) + " uses it.",
+        r.push_back({T("Collega…", "Connect…"), "", T("Prima copia la riga del tuo spazio, s3://<key ID>:<application key>@<endpoint>/<bucket>, poi scegli questa voce. Vale per tutti i giochi su questo ", "Copy your bucket's line first - s3://<key ID>:<application key>@<endpoint>/<bucket> - then select this. Every game on this ") + std::string(device()) + T(".", " uses it."),
                      nullptr, [] {
                          char *str = SDL_GetClipboardText();
                          std::string why;
-                         if (cloud_connect(str ? str : "", &why)) say("Connected");
-                         else say("Can't connect: " + why);
+                         if (cloud_connect(str ? str : "", &why)) say(T("Collegato", "Connected"));
+                         else say(T("Collegamento non riuscito: ", "Can't connect: ") + why);
                          SDL_free(str);
                      }});
         return;
@@ -139,40 +145,65 @@ void cloud_rows(std::vector<Row> &r) {
     }
     std::string line = v.error.empty() ? v.status : v.error;
     if (v.progress >= 0) line += " " + std::to_string((int)(v.progress * 100)) + "%";
-    r.push_back({"Sync this device", onoff(v.sync), v.where, [v](int) { cloud_set_sync(!v.sync); }});
-    r.push_back({"Status", line.empty() ? (v.busy ? "Working…" : "") : line, "", nullptr, nullptr, true});
-    r.push_back({"Upload now", "", "This device is \"" + v.device + "\" (cloud.ini in the saves folder).", nullptr, [] {
+    r.push_back({T("Sincronizza questo dispositivo", "Sync this device"), onoff(v.sync), v.where, [v](int) { cloud_set_sync(!v.sync); }});
+    r.push_back({T("Stato", "Status"), line.empty() ? (v.busy ? T("In corso…", "Working…") : "") : line, "", nullptr, nullptr, true});
+    r.push_back({T("Carica adesso", "Upload now"), "", T("Questo dispositivo è \"", "This device is \"") + v.device + T("\" (cloud.ini nella cartella dei salvataggi).", "\" (cloud.ini in the saves folder)."), nullptr, [] {
                      cloud_upload_now();
                  }});
-    r.push_back({"Check again", "", "", nullptr, [] { cloud_refresh(); }});
+    r.push_back({T("Controlla di nuovo", "Check again"), "", "", nullptr, [] { cloud_refresh(); }});
     for (auto &s : v.slots) {
-        std::string note = s.current ? "The save here now." : !s.same_game ? "Made with other game files (another version): not used."
-                                                                           : "Select to use this save instead.";
+        std::string note = s.current ? T("È quello in uso qui.", "The save here now.") : !s.same_game ? T("Fatto con un'altra versione del gioco: non si usa.", "Made with other game files (another version): not used.")
+                                                                           : T("Sceglilo per usare questo salvataggio.", "Select to use this save instead.");
         std::function<void()> use;
         if (!s.current && s.same_game)
             use = [s] {
-                confirm("Use the save from " + s.device + " (" + when(s.saved) + ")? It replaces the one here, which is "
-                        "backed up first, and the game restarts.",
+                confirm(T("Usare il salvataggio di ", "Use the save from ") + s.device + " (" + when(s.saved) + T(")? Sostituisce quello che hai qui, di cui resta una copia, e il gioco si riavvia.", ")? It replaces the one here, which is backed up first, and the game restarts."),
                         [s] {
                             cloud_fetch(s.key);
                             cloud_restart = true;
                         });
             };
-        r.push_back({s.device + (s.mine ? " (this device)" : ""), when(s.saved), note, nullptr, use});
+        r.push_back({s.device + (s.mine ? T(" (questo dispositivo)", " (this device)") : ""), when(s.saved), note, nullptr, use});
     }
-    if (v.slots.empty() && v.listed) r.push_back({"No device has uploaded a save of this game yet", "", "", nullptr, nullptr, true});
-    r.push_back({"Disconnect…", "", "", nullptr, [] {
-                     confirm("Stop syncing on this device and forget the key? The saves in the bucket stay.", [] { cloud_disconnect(); });
+    if (v.slots.empty() && v.listed) r.push_back({T("Nessun dispositivo ha ancora caricato un salvataggio di questo gioco", "No device has uploaded a save of this game yet"), "", "", nullptr, nullptr, true});
+    r.push_back({T("Scollega…", "Disconnect…"), "", "", nullptr, [] {
+                     confirm(T("Interrompere la sincronizzazione su questo dispositivo e dimenticare la chiave? I salvataggi nel cloud restano.", "Stop syncing on this device and forget the key? The saves in the bucket stay."), [] { cloud_disconnect(); });
                  }});
 }
 bool story_pending() { return story::available() && g_settings.story != story::active(); }
-bool restart_pending() { return g_settings.msaa != msaa_at_launch || g_settings.aniso != aniso_at_launch; }
+bool restart_pending() {
+    const Settings &s = g_settings;
+    return s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling;
+}
+
+void restart_for_graphics() {
+    confirm(T("Riavviare il gioco? Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart the game? Progress since its last save is lost."),
+            [] { frontend_restart(); });
+}
+
+#ifdef PLANETPORT_LAUNCHER
+// the launcher's rows (planetport/launcher), so that a setting reads the same before and during the game
+void launcher_rows(std::vector<Row> &r, launcher_pc::Pagina p) {
+    for (auto &v : launcher_pc::voci(p, win))
+        r.push_back({v.nome, v.valore, v.riavvio ? v.nota + T(" Vale dopo un riavvio.", " Applies after a restart.") : v.nota, v.cambia, v.attiva, v.titolo});
+}
+#endif
+
+// Puts into effect what changed in the settings since `old`. (Anti-aliasing, texture filtering and the videos' copies
+// wait for a restart: the pages say so.)
+void apply(const Settings &old) {
+    const Settings &s = g_settings;
+    if (s.scale != old.scale) frontend_set_scale_mode(s.scale);
+    if (s.tex_filter != old.tex_filter) gpu::set_texture_filter(s.tex_filter);
+    if (s.layout != old.layout) frontend_set_layout(s.layout);
+    if (s.split != old.split) frontend_set_split(s.split);
+    if (s.fullscreen != old.fullscreen) frontend_set_fullscreen(s.fullscreen);
+    if (s.volume != old.volume) audio::set_volume(s.volume / 100.0f);
+}
 
 std::string clock_text(const char *fmt) {
     time_t t = time(nullptr) + (time_t)g_settings.clock_offset;
-    char b[96];
-    strftime(b, sizeof b, fmt, localtime(&t));
-    return b;
+    return lang::date(fmt, *localtime(&t));
 }
 // moves one field of the 3DS date (tm_year, tm_mon, ...) and keeps the rest
 void shift_clock(int tm::*field, int dir) {
@@ -189,81 +220,82 @@ std::vector<Row> rows(Page p) {
     Settings &s = g_settings;
     switch (p) {
     case MAIN:
-        r.push_back({"Resume", "", "", nullptr, [] { toggle(); }});
-        r.push_back({"Saves", "", "", nullptr, [] { push(SAVES); }});
+        r.push_back({T("Riprendi", "Resume"), "", "", nullptr, [] { toggle(); }});
+        r.push_back({T("Grafica", "Graphics"), "", "", nullptr, [] { push(GRAPHICS); }});
+#ifdef PLANETPORT_LAUNCHER
+        r.push_back({T("Schermi", "Screens"), "", "", nullptr, [] { push(SCREENS); }});
+        r.push_back({T("Comandi", "Controls"), "", T("Tastiera e controller.", "Keyboard and controller."), nullptr, [] { push(CONTROLS); }});
+#endif
+        r.push_back({T("Velocità e audio", "Speed & audio"), "", "", nullptr, [] { push(SPEED); }});
         if (story::available()) {
-            r.push_back({"Story", story::name(s.story),
-                         s.story == story::HARD ? "The same story, much harder, with its own save."
-                                                : "The game as it was made.",
+            r.push_back({T("Storia", "Story"), s.story == story::HARD ? T("Difficile", "Hard") : T("Originale", "Original"),
+                         s.story == story::HARD ? T("La stessa storia, molto più dura, con un salvataggio suo.", "The same story, much harder, with its own save.")
+                                                : T("Il gioco com'è nato.", "The game as it was made."),
                          [&s](int d) { s.story = (s.story + d + story::MODES) % story::MODES; }});
             if (story_pending())
-                r.push_back({"Restart to change story", "", "", nullptr, [] {
-                                 confirm("Restart in the other story? Each keeps its own save; progress since the last "
-                                         "save is lost.", [] { frontend_restart(); });
+                r.push_back({T("Riavvia per cambiare storia", "Restart to change story"), "", "", nullptr, [] {
+                                 confirm(T("Riavviare nell'altra storia? Ognuna ha il suo salvataggio. Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart in the other story? Each keeps its own save; progress since the last save is lost."), [] { frontend_restart(); });
                              }});
         }
-        r.push_back({"Clock", clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
-        r.push_back({"Graphics", "", "", nullptr, [] { push(GRAPHICS); }});
-        r.push_back({"Speed & audio", "", "", nullptr, [] { push(SPEED); }});
-        if (coop::available()) r.push_back({"Play with a friend", "", "", nullptr, [] { push(COOP); }});
+        if (coop::available()) r.push_back({T("Gioca con un amico", "Play with a friend"), "", "", nullptr, [] { push(COOP); }});
+        r.push_back({T("Salvataggi", "Saves"), "", "", nullptr, [] { push(SAVES); }});
+        r.push_back({T("Orologio", "Clock"), clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
         if (!profile::stacks().kinds.empty())
-            r.push_back({"Stack items", onoff(s.stack_items),
-                         "Several of the same item share one pocket, as in New Horizons. Off: stacks go back to "
-                         "free pockets as room allows.",
+            r.push_back({T("Raggruppa gli oggetti", "Stack items"), onoff(s.stack_items),
+                         T("Più oggetti uguali stanno in una sola tasca. Spento: tornano nelle tasche libere, se c'è posto.", "Several of the same item share one pocket, as in New Horizons. Off: stacks go back to free pockets as room allows."),
                          [&s](int) { s.stack_items = !s.stack_items; }});
         if (freecam::configured()) {
-            r.push_back({"Free camera", onoff(s.free_camera),
-                         "The right stick turns the camera around Link. Z-targeting puts it back behind him.",
+            r.push_back({T("Telecamera libera", "Free camera"), onoff(s.free_camera),
+                         T("La levetta destra gira la telecamera intorno a Link. Il puntamento la riporta dietro di lui.", "The right stick turns the camera around Link. Z-targeting puts it back behind him."),
                          [&s](int) { s.free_camera = !s.free_camera; }});
             if (s.free_camera)
-                r.push_back({"Camera up/down", s.camera_invert_y ? "Inverted" : "Normal",
-                             s.camera_invert_y ? "Pushing the stick up looks down." : "Pushing the stick up looks up.",
+                r.push_back({T("Telecamera su e giù", "Camera up/down"), s.camera_invert_y ? T("Invertita", "Inverted") : T("Normale", "Normal"),
+                             s.camera_invert_y ? T("Con la levetta in su si guarda in basso.", "Pushing the stick up looks down.") : T("Con la levetta in su si guarda in alto.", "Pushing the stick up looks up."),
                              [&s](int) { s.camera_invert_y = !s.camera_invert_y; }});
         }
-        if (restart_pending()) r.push_back({"Restart to apply the graphics changes", "", "", nullptr, [] { frontend_restart(); }});
-        r.push_back({"Restart game", "", "", nullptr, [] {
-                         confirm("Restart the game? Progress since its last save is lost.", [] { frontend_restart(); });
+        if (restart_pending()) r.push_back({T("Riavvia per applicare la nuova grafica", "Restart to apply the graphics changes"), "", "", nullptr, restart_for_graphics});
+        r.push_back({T("Riavvia il gioco", "Restart game"), "", "", nullptr, [] {
+                         confirm(T("Riavviare il gioco? Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart the game? Progress since its last save is lost."), [] { frontend_restart(); });
                      }});
 #ifdef PLANETPORT_LAUNCHER
-        r.push_back({"Back to the launcher", "", "", nullptr, [] {
-                         confirm("Leave the game? Progress since its last save is lost.", [] { frontend_open_launcher(); });
+        r.push_back({T("Torna al launcher", "Back to the launcher"), "", "", nullptr, [] {
+                         confirm(T("Uscire dal gioco? Quello che hai fatto dall'ultimo salvataggio si perde.", "Leave the game? Progress since its last save is lost."), [] { frontend_open_launcher(); });
                      }});
 #endif
 #ifdef RECOMP_MODULES
-        r.push_back({"Choose another game", "", "", nullptr, [] {
-                         confirm("Leave this game? Progress since its last save is lost.", [] { frontend_choose_game(); });
+        r.push_back({T("Scegli un altro gioco", "Choose another game"), "", "", nullptr, [] {
+                         confirm(T("Lasciare questo gioco? Quello che hai fatto dall'ultimo salvataggio si perde.", "Leave this game? Progress since its last save is lost."), [] { frontend_choose_game(); });
                      }});
 #endif
 #if !HOST_MOBILE  // (iOS apps are left from the app switcher)
-        r.push_back({"Quit", "", "", nullptr, [] {
-                         confirm("Quit? Progress since the game's last save is lost.", [] { frontend_quit(); });
+        r.push_back({T("Esci", "Quit"), "", "", nullptr, [] {
+                         confirm(T("Uscire? Quello che hai fatto dall'ultimo salvataggio si perde.", "Quit? Progress since the game's last save is lost."), [] { frontend_quit(); });
                      }});
 #endif
         break;
     case SAVES: {
-        r.push_back({"Current save", save_summary(), "The game saves by itself; this is the data it keeps.", nullptr, nullptr, true});
-        r.push_back({"Back up now", "", "", nullptr, [] { say(save_backup_now() ? "Backed up" : "Nothing to back up"); }});
-        r.push_back({"Back up at each launch", onoff(s.auto_backup), "Keeps the last 5 automatic copies.",
+        r.push_back({T("Salvataggio attuale", "Current save"), save_summary(), T("Il gioco salva da solo: questi sono i suoi dati.", "The game saves by itself; this is the data it keeps."), nullptr, nullptr, true});
+        r.push_back({T("Fai una copia adesso", "Back up now"), "", "", nullptr, [] { say(save_backup_now() ? T("Copia fatta", "Backed up") : T("Non c'è ancora niente da copiare", "Nothing to back up")); }});
+        r.push_back({T("Fai una copia a ogni avvio", "Back up at each launch"), onoff(s.auto_backup), T("Tiene le ultime 5 copie automatiche.", "Keeps the last 5 automatic copies."),
                      [&s](int) { s.auto_backup = !s.auto_backup; }});
         if (!profile::unsaved_marks().empty())
-            r.push_back({"Forgive unsaved quits", onoff(s.forgive_unsaved),
-                         "After a crash or closing without saving, the game goes on from what it last wrote without "
-                         "scolding you (Resetti). Applies at the next launch.",
+            r.push_back({T("Ignora le uscite senza salvare", "Forgive unsaved quits"), onoff(s.forgive_unsaved),
+                         T("Dopo una chiusura senza salvare il gioco riparte senza rimproveri. Vale dal prossimo avvio.", "After a crash or closing without saving, the game goes on from what it last wrote without scolding you (Resetti). Applies at the next launch."),
                          [&s](int) { s.forgive_unsaved = !s.forgive_unsaved; }});
 #if !HOST_MOBILE
-        r.push_back({TARGET_OS_OSX ? "Show in Finder" : "Show the folder", "", "", nullptr,
+        r.push_back({TARGET_OS_OSX ? T("Mostra nel Finder", "Show in Finder") : T("Apri la cartella", "Show the folder"), "", "", nullptr,
                      [] { platform::open_folder(kernel::save_root()); }});
 #endif
         cloud_rows(r);
         if (save_exists())
-            r.push_back({"Delete save…", "", "", nullptr, [] {
-                             confirm("Delete the current save and restart the game? A copy is kept in the backups.", [] {
+            r.push_back({T("Elimina il salvataggio…", "Delete save…"), "", "", nullptr, [] {
+                             confirm(T("Eliminare il salvataggio attuale e riavviare il gioco? Ne resta una copia.", "Delete the current save and restart the game? A copy is kept in the backups."), [] {
                                  if (save_delete_current()) frontend_restart();
-                                 say("Could not delete the save");
+                                 say(T("Il salvataggio non è stato eliminato", "Could not delete the save"));
                              });
                          }});
         auto bs = save_backups();
-        r.push_back({bs.empty() ? "No backups yet" : "Backups", "", "", nullptr, nullptr, true});
+        r.push_back({bs.empty() ? T("Ancora nessuna copia", "No backups yet") : T("Copie", "Backups"), "", "", nullptr, nullptr, true});
         for (auto &b : bs)
             r.push_back({b.name, std::to_string((b.bytes + 1023) / 1024) + " KB", "", nullptr, [b] {
                              picked = b;
@@ -272,18 +304,17 @@ std::vector<Row> rows(Page p) {
         break;
     }
     case BACKUP:
-        r.push_back({"Backup " + picked.name, std::to_string((picked.bytes + 1023) / 1024) + " KB", "", nullptr, nullptr, true});
-        r.push_back({"Restore this backup…", "", "", nullptr, [] {
-                         confirm("Replace the current save with this backup and restart the game? The current save is "
-                                 "backed up first.",
+        r.push_back({T("Copia ", "Backup ") + picked.name, std::to_string((picked.bytes + 1023) / 1024) + " KB", "", nullptr, nullptr, true});
+        r.push_back({T("Ripristina questa copia…", "Restore this backup…"), "", "", nullptr, [] {
+                         confirm(T("Sostituire il salvataggio attuale con questa copia e riavviare il gioco? Prima si fa una copia di quello attuale.", "Replace the current save with this backup and restart the game? The current save is backed up first."),
                                  [] {
                                      if (save_restore(picked)) frontend_restart();
-                                     say("Could not restore the backup");
+                                     say(T("La copia non è stata ripristinata", "Could not restore the backup"));
                                  });
                      }});
-        r.push_back({"Delete this backup…", "", "", nullptr, [] {
-                         confirm("Delete this backup? This cannot be undone.", [] {
-                             say(save_delete_backup(picked) ? "Backup deleted" : "Could not delete it");
+        r.push_back({T("Elimina questa copia…", "Delete this backup…"), "", "", nullptr, [] {
+                         confirm(T("Eliminare questa copia? Non si può annullare.", "Delete this backup? This cannot be undone."), [] {
+                             say(save_delete_backup(picked) ? T("Copia eliminata", "Backup deleted") : T("Non è stata eliminata", "Could not delete it"));
                              stack.pop_back();  // (the confirmation is already closed) leave the backup page
                          });
                      }});
@@ -291,148 +322,178 @@ std::vector<Row> rows(Page p) {
     case COOP: {  // a second player over the network (coop.h)
         const coop::View v = coop::view();
         if (!v.open) {
-            r.push_back({"Open the game to a friend", "", "The game runs here; your friend joins with PlanetPort Player 2 and needs no "
-                                                          "copy of the game. For now they can only watch: their Kirby is in the works.",
-                         nullptr, [] {
-                             if (!coop::open()) say(coop::view().message);
+            const bool restart = kirby2::needs_restart();
+            r.push_back({T("Apri la partita a un amico", "Open the game to a friend"), "",
+                         kirby2::ready() ? T("Il gioco gira qui. Il tuo amico entra con PlanetPort Player 2, senza avere il gioco, e guida un secondo Kirby che non può salire sul robot.",
+                                             "The game runs here. Your friend joins with PlanetPort Player 2, without the game, and plays a second Kirby, who cannot ride the robot.")
+                                         : T("Il gioco gira qui. Il tuo amico entra con PlanetPort Player 2, senza avere il gioco, e può solo guardare.",
+                                             "The game runs here. Your friend joins with PlanetPort Player 2, without the game, and can only watch."),
+                         nullptr, [restart] {
+                             if (!restart) {
+                                 if (!coop::open()) say(coop::view().message);
+                                 return;
+                             }
+                             confirm(T("Il gioco si riavvia per fare posto al secondo Kirby. Quello che hai fatto dall'ultimo salvataggio si perde. Poi torna in questa pagina per copiare l'invito.",
+                                       "The game restarts to make room for the second Kirby. Progress since its last save is lost. Then come back to this page to copy the invite."),
+                                     [] {
+                                         setenv("PLANETPORT_COOP", "1", 1);  // (coop::init() opens it)
+                                         frontend_restart();
+                                     });
                          }});
             if (!v.message.empty()) r.push_back({v.message, "", "", nullptr, nullptr, true});
             break;
         }
-        r.push_back({v.connected ? "Your friend is in" : "Waiting for your friend", v.details, "", nullptr, nullptr, true});
+        r.push_back({v.connected ? T("Il tuo amico è in partita", "Your friend is in") : T("In attesa del tuo amico", "Waiting for your friend"), v.details, "", nullptr, nullptr, true});
         if (!v.connected) {
-            r.push_back({"Copy the invite", "", "Send it to your friend only: whoever has it can come in. It changes every time you "
-                                                "open the game.",
-                         nullptr, [v] { say(!v.invite.empty() && SDL_SetClipboardText(v.invite.c_str()) ? "Copied" : "No invite: check the network"); }});
+            r.push_back({T("Copia l'invito", "Copy the invite"), "",
+                         T("Mandalo solo al tuo amico: chi ce l'ha può entrare. Cambia ogni volta che apri la partita.", "Send it to your friend only: whoever has it can come in. It changes every time you open the game."),
+                         nullptr, [v] {
+                             say(!v.invite.empty() && SDL_SetClipboardText(v.invite.c_str()) ? T("Copiato", "Copied")
+                                                                                            : T("Nessun invito: controlla la rete", "No invite: check the network"));
+                         }});
             if (!v.message.empty())
-                r.push_back({"Same network or VPN only", "", v.message, nullptr, [] {}});
+                r.push_back({T("Solo stessa rete o VPN", "Same network or VPN only"), "", v.message, nullptr, [] {}});
         }
-        r.push_back({"Stop playing together", "", "", nullptr, [] { coop::close(); }});
+        r.push_back({T("Smetti di giocare insieme", "Stop playing together"), "", "", nullptr, [] {
+                         coop::close();
+                         unsetenv("PLANETPORT_COOP");
+                     }});
         break;
     }
     case CLOCK: {
         const s64 o = s.clock_offset;
-        r.push_back({"3DS clock", clock_text("%a %d %b %Y, %H:%M:%S"),
-                     o == 0 ? std::string("Follows the ") + kDevice + "'s clock."
-                            : std::string("Set apart from the ") + kDevice + "'s clock; it keeps running from there.",
+        r.push_back({T("Orologio del 3DS", "3DS clock"), clock_text("%a %d %b %Y, %H:%M:%S"),
+                     o == 0 ? std::string(T("Segue l'orologio del ", "Follows the ")) + device() + T(".", "'s clock.")
+                            : std::string(T("Diverso dall'orologio del ", "Set apart from the ")) + device() + T(": continua da questa data.", "'s clock; it keeps running from there."),
                      nullptr, nullptr, true});
-        r.push_back({"Year", clock_text("%Y"), "", [](int d) { shift_clock(&tm::tm_year, d); }});
-        r.push_back({"Month", clock_text("%B"), "", [](int d) { shift_clock(&tm::tm_mon, d); }});
-        r.push_back({"Day", clock_text("%d"), "", [](int d) { shift_clock(&tm::tm_mday, d); }});
-        r.push_back({"Hour", clock_text("%H"), "", [](int d) { shift_clock(&tm::tm_hour, d); }});
-        r.push_back({"Minute", clock_text("%M"), "", [](int d) { shift_clock(&tm::tm_min, d); }});
-        r.push_back({std::string("Use the ") + kDevice + "'s clock", "", "Games read the clock when they need it; some notice when it moves.",
+        r.push_back({T("Anno", "Year"), clock_text("%Y"), "", [](int d) { shift_clock(&tm::tm_year, d); }});
+        r.push_back({T("Mese", "Month"), clock_text("%B"), "", [](int d) { shift_clock(&tm::tm_mon, d); }});
+        r.push_back({T("Giorno", "Day"), clock_text("%d"), "", [](int d) { shift_clock(&tm::tm_mday, d); }});
+        r.push_back({T("Ora", "Hour"), clock_text("%H"), "", [](int d) { shift_clock(&tm::tm_hour, d); }});
+        r.push_back({T("Minuto", "Minute"), clock_text("%M"), "", [](int d) { shift_clock(&tm::tm_min, d); }});
+        r.push_back({std::string(T("Usa l'orologio del ", "Use the ")) + device() + T("", "'s clock"), "", T("I giochi leggono l'orologio quando serve, e alcuni si accorgono se cambia.", "Games read the clock when they need it; some notice when it moves."),
                      nullptr, [&s] { s.clock_offset = 0; }});
         break;
     }
+#ifdef PLANETPORT_LAUNCHER
+    case GRAPHICS:
+        if (const int cur = frontend_current_scale())
+            r.push_back({T("Risoluzione in uso", "Resolution in use"), std::to_string(cur) + "×  (" + std::to_string(400 * cur) + " × " + std::to_string(240 * cur) + ")", "", nullptr, nullptr, true});
+        else
+            r.push_back({T("La grafica software non usa quasi nessuna di queste impostazioni", "The software renderer ignores most of these settings"), "", "", nullptr, nullptr, true});
+        launcher_rows(r, launcher_pc::PAGINA_GRAFICA);
+        if (restart_pending()) r.push_back({T("Riavvia ora per applicare", "Restart now to apply"), "", "", nullptr, restart_for_graphics});
+        break;
+    case SCREENS:
+        launcher_rows(r, launcher_pc::PAGINA_SCHERMI);
+        break;
+    case CONTROLS:
+        launcher_rows(r, launcher_pc::PAGINA_COMANDI);
+        break;
+#else
+    case SCREENS:
+    case CONTROLS: break;  // (computers only: here the layouts are in GRAPHICS, and the controls on the screen)
     case GRAPHICS: {
         const int cur = frontend_current_scale();
-        if (!cur) r.push_back({"The software renderer ignores these settings", "", "", nullptr, nullptr, true});
-        r.push_back({"Internal resolution", s.scale ? std::to_string(s.scale) + "×" : "Auto (" + std::to_string(cur) + "×)",
-                     HOST_MOBILE ? "Auto renders at the window's size." : "Auto renders at twice the window's size, or less when the graphics card can't keep up.", [&s](int d) {
+        if (!cur) r.push_back({T("La grafica software non usa queste impostazioni", "The software renderer ignores these settings"), "", "", nullptr, nullptr, true});
+        r.push_back({T("Risoluzione interna", "Internal resolution"), s.scale ? std::to_string(s.scale) + "×" : T("Automatica (", "Auto (") + std::to_string(cur) + "×)",
+                     HOST_MOBILE ? T("Automatica: la stessa della finestra.", "Auto renders at the window's size.") : T("Automatica: il doppio della finestra, o meno se la scheda video non ce la fa.", "Auto renders at twice the window's size, or less when the graphics card can't keep up."), [&s](int d) {
                          std::vector<int> scales{0, 1, 2, 3, 4};
                          if (gpu::max_scale() >= 8) scales.insert(scales.end(), {5, 6, 8});
                          cycle(s.scale, scales, d);
-                         frontend_set_scale_mode(s.scale);
                      }});
-        r.push_back({"Frame rate", s.fps > 60 ? "120 fps" : "60 fps",
-                     s.fps > 60 ? frontend_fps_note().empty() ? "A picture is drawn in between the game's own ones. The game's speed stays the same."
+        r.push_back({T("Fotogrammi al secondo", "Frame rate"), s.fps > 60 ? "120 fps" : "60 fps",
+                     s.fps > 60 ? frontend_fps_note().empty() ? T("Un'immagine intermedia tra quelle del gioco. La velocità del gioco non cambia.", "A picture is drawn in between the game's own ones. The game's speed stays the same.")
                                                               : frontend_fps_note()
-                                : "As the game draws it. 120 draws a picture in between.",
+                                : T("60 è il ritmo del gioco. 120 aggiunge un'immagine intermedia.", "As the game draws it. 120 draws a picture in between."),
                      [&s](int d) { cycle(s.fps, {60, 120}, d); }});
-        r.push_back({"Vertical sync", onoff(s.vsync), "Off: less delay, but the picture may tear.", [&s](int) { s.vsync = !s.vsync; }});
-        r.push_back({"Anti-aliasing", s.msaa > 1 ? std::to_string(s.msaa) + "× MSAA" : "Off",
-                     s.msaa != msaa_at_launch ? "Applies after a restart." : "", [&s](int d) { cycle(s.msaa, {1, 2, 4, 8}, d); }});
-        r.push_back({"Texture filtering", s.aniso > 1 ? std::to_string(s.aniso) + "× anisotropic" : "Standard",
-                     s.aniso != aniso_at_launch ? "Applies after a restart." : "",
+        r.push_back({T("Sincronia verticale", "Vertical sync"), onoff(s.vsync), T("Spenta: meno ritardo, ma l'immagine può spezzarsi.", "Off: less delay, but the picture may tear."), [&s](int) { s.vsync = !s.vsync; }});
+        r.push_back({T("Bordi levigati", "Anti-aliasing"), s.msaa > 1 ? std::to_string(s.msaa) + "× MSAA" : T("Spento", "Off"),
+                     s.msaa != at_launch.msaa ? T("Vale dopo un riavvio.", "Applies after a restart.") : "", [&s](int d) { cycle(s.msaa, {1, 2, 4, 8}, d); }});
+        r.push_back({T("Filtro delle texture", "Texture filtering"), s.aniso > 1 ? std::to_string(s.aniso) + T("× anisotropico", "× anisotropic") : T("Normale", "Standard"),
+                     s.aniso != at_launch.aniso ? T("Vale dopo un riavvio.", "Applies after a restart.") : "",
                      [&s](int d) { cycle(s.aniso, {1, 2, 4, 8, 16}, d); }});
         if (gpu::texture_filter_count() > 1)
-            r.push_back({"Upscale textures", gpu::texture_filter_name(s.tex_filter),
-                         "Sharpens the game's small textures: Sharp for crisp cartoon edges, Smooth for softer art.",
+            r.push_back({T("Upscaling delle texture", "Upscale textures"), s.tex_filter == 1 ? T("Pixel netti", "Sharp pixels") : s.tex_filter == 2 ? T("Contorni lisci", "Smooth contours") : T("Originali", "Original"),
+                         T("Ridisegna in grande le piccole immagini del gioco: con pixel netti o con contorni lisci.", "Sharpens the game's small textures: Sharp for crisp cartoon edges, Smooth for softer art."),
                          [&s](int d) {
                              const int n = gpu::texture_filter_count();
                              s.tex_filter = (s.tex_filter + d + n) % n;
-                             gpu::set_texture_filter(s.tex_filter);
                          }});
 #if !HOST_MOBILE
-        r.push_back({"Separate windows", s.split ? "One per screen" : "Off",
-                     "Put each screen on its own display; F11 makes the window you are in fullscreen.", [&s](int) {
+        r.push_back({T("Finestre separate", "Separate windows"), s.split ? T("Una per schermo", "One per screen") : T("Spento", "Off"),
+                     T("Per mettere i due schermi su due monitor. F11 porta a schermo intero la finestra in uso.", "Put each screen on its own display; F11 makes the window you are in fullscreen."), [&s](int) {
                          s.split = !s.split;
-                         frontend_set_split(s.split);
                      }});
 #endif
-        r.push_back({"Screen layout", frontend_layout_name(s.layout),
-                     s.split            ? "Used when the screens share one window."
-                     : touch::enabled() ? "Touch controls go in the room the screens leave."
-                                        : "F2 cycles the layouts while playing.",
+        r.push_back({T("Disposizione degli schermi", "Screen layout"), frontend_layout_name(s.layout),
+                     s.split            ? T("Vale quando gli schermi stanno in una sola finestra.", "Used when the screens share one window.")
+                     : touch::enabled() ? T("I comandi a schermo vanno nello spazio libero.", "Touch controls go in the room the screens leave.")
+                                        : T("Mentre giochi si cambia con F2.", "F2 cycles the layouts while playing."),
                      [&s](int d) {
                          const int n = frontend_layout_count();
                          s.layout = (s.layout + d + n) % n;
-                         frontend_set_layout(s.layout);
                      }});
         {
-            static const std::vector<std::string> pip_names = {"Off", "When it changes", "Always"},
-                                                   corners = {"Top right", "Top left", "Bottom right", "Bottom left"},
-                                                   hud_names = {"Off", "When the bottom screen is hidden", "Always"};
-            r.push_back({"Other screen in a corner", pip_names[s.pip],
-                         touch::enabled() ? "In the single-screen layouts. The swap button swaps the screens; tap the corner one to touch it."
-                                          : "In the single-screen layouts. Tab swaps the screens; click the corner to touch it.",
+            static const std::vector<std::string> pip_names = {T("Spento", "Off"), T("Quando cambia", "When it changes"), T("Sempre", "Always")},
+                                                   corners = {T("In alto a destra", "Top right"), T("In alto a sinistra", "Top left"), T("In basso a destra", "Bottom right"), T("In basso a sinistra", "Bottom left")},
+                                                   hud_names = {T("Spento", "Off"), T("Quando lo schermo inferiore è nascosto", "When the bottom screen is hidden"), T("Sempre", "Always")};
+            r.push_back({T("Altro schermo in un angolo", "Other screen in a corner"), pip_names[s.pip],
+                         touch::enabled() ? T("Con un solo schermo in vista. Il tasto di scambio li inverte; tocca l'angolo per usarlo.", "In the single-screen layouts. The swap button swaps the screens; tap the corner one to touch it.")
+                                          : T("Con un solo schermo in vista. Tab li inverte; un clic sull'angolo lo tocca.", "In the single-screen layouts. Tab swaps the screens; click the corner to touch it."),
                          [&s](int d) { cycle(s.pip, {0, 1, 2}, d); }});
             if (s.pip) {
-                r.push_back({"Position", s.pip_x >= 0 ? "Where you dragged it" : corners[s.pip_corner],
-                             touch::enabled() ? "Drag the tab next to it to move it; drag its handle or pinch it to resize it."
-                                              : "Drag the tab next to it to move it; drag its handle or scroll over it to resize it.",
+                r.push_back({T("Posizione", "Position"), s.pip_x >= 0 ? T("Dove l'hai trascinato", "Where you dragged it") : corners[s.pip_corner],
+                             touch::enabled() ? T("Trascina la linguetta per spostarlo; trascina la maniglia o pizzica per ridimensionarlo.", "Drag the tab next to it to move it; drag its handle or pinch it to resize it.")
+                                              : T("Trascina la linguetta per spostarlo; trascina la maniglia o usa la rotella per ridimensionarlo.", "Drag the tab next to it to move it; drag its handle or scroll over it to resize it."),
                              [&s](int d) {
                                  if (s.pip_x >= 0) s.pip_x = s.pip_y = -1;  // back to a corner
                                  else cycle(s.pip_corner, {0, 1, 2, 3}, d);
                              }});
-                r.push_back({"Size", std::to_string(s.pip_size) + "%", "Of the window's height.",
+                r.push_back({T("Grandezza", "Size"), std::to_string(s.pip_size) + "%", T("Rispetto all'altezza della finestra.", "Of the window's height."),
                              [&s](int d) { s.pip_size = std::clamp(s.pip_size + d * 5, 15, 80); }});
             }
-            r.push_back({"Automatic screen", profile::has_focus_rules() ? onoff(s.auto_focus) : "Not for this game",
-                         profile::has_focus_rules() ? "In the single-screen layouts, shows the screen the game needs "
-                                                      "(such as the bottom one on menus that use it)."
+            r.push_back({T("Schermo automatico", "Automatic screen"), profile::has_focus_rules() ? onoff(s.auto_focus) : T("Non per questo gioco", "Not for this game"),
+                         profile::has_focus_rules() ? T("Con un solo schermo in vista, mostra quello che serve al gioco.", "In the single-screen layouts, shows the screen the game needs (such as the bottom one on menus that use it).")
                                                     : "",
                          profile::has_focus_rules() ? std::function<void(int)>([&s](int) { s.auto_focus = !s.auto_focus; })
                                                     : nullptr});
             if (profile::has_hud())
-                r.push_back({"Extra HUD", hud_names[s.hud],
-                             "What the bottom screen shows during play, over the top screen. E (or a left stick click) "
-                             "uses the stored item.",
+                r.push_back({T("Informazioni in più", "Extra HUD"), hud_names[s.hud],
+                             T("Quello che lo schermo inferiore mostra in gioco, sopra a quello superiore. E, o la levetta sinistra premuta, usa l'oggetto di riserva.", "What the bottom screen shows during play, over the top screen. E (or a left stick click) uses the stored item."),
                              [&s](int d) { cycle(s.hud, {0, 1, 2}, d); }});
         }
 #if !HOST_MOBILE
-        r.push_back({"Fullscreen", onoff(s.fullscreen), "", [&s](int) {
+        r.push_back({T("Schermo intero", "Fullscreen"), onoff(s.fullscreen), "", [&s](int) {
                          s.fullscreen = !s.fullscreen;
-                         frontend_set_fullscreen(s.fullscreen);
                      }});
 #endif
-        if (restart_pending()) r.push_back({"Restart now to apply", "", "", nullptr, [] { frontend_restart(); }});
+        if (restart_pending()) r.push_back({T("Riavvia ora per applicare", "Restart now to apply"), "", "", nullptr, restart_for_graphics});
         break;
     }
+#endif
     case SPEED: {
         char f[32];
         snprintf(f, sizeof f, "%.0f fps", fps);
-        r.push_back({"Game frame rate", f, "As the game draws it: most 3DS games run at 30 or 60 fps.", nullptr, nullptr, true});
-        r.push_back({"Game speed", std::to_string(s.speed) + "%",
-                     s.speed == 100 ? "The 3DS's own pace (60 screen refreshes a second)."
-                                    : "Everything runs at this pace, music included.",
+        r.push_back({T("Fotogrammi disegnati dal gioco", "Game frame rate"), f, T("I giochi per 3DS vanno quasi tutti a 30 o 60.", "As the game draws it: most 3DS games run at 30 or 60 fps."), nullptr, nullptr, true});
+        r.push_back({T("Velocità del gioco", "Game speed"), std::to_string(s.speed) + "%",
+                     s.speed == 100 ? T("Quella del 3DS.", "The 3DS's own pace (60 screen refreshes a second).")
+                                    : T("Tutto va a questo ritmo, musica compresa.", "Everything runs at this pace, music included."),
                      [&s](int d) { cycle(s.speed, {50, 75, 100, 150, 200, 300}, d); }});
-        r.push_back({"Frame rate counter", onoff(s.show_fps), "", [&s](int) { s.show_fps = !s.show_fps; }});
-        r.push_back({"Volume", s.volume ? std::to_string(s.volume) + "%" : "Muted", "", [&s](int d) {
+        r.push_back({T("Contatore dei fotogrammi", "Frame rate counter"), onoff(s.show_fps), "", [&s](int) { s.show_fps = !s.show_fps; }});
+        r.push_back({T("Volume", "Volume"), s.volume ? std::to_string(s.volume) + "%" : T("Muto", "Muted"), "", [&s](int d) {
                          s.volume = std::clamp(s.volume + d * 10, 0, 100);
-                         audio::set_volume(s.volume / 100.0f);
                      }});
         if (profile::aim().cond != -2)
-            r.push_back({"Aim speed", std::to_string(s.aim_speed) + "%",
-                         "How fast the right stick and the mouse move the reticle and turn the camera.",
+            r.push_back({T("Velocità della mira", "Aim speed"), std::to_string(s.aim_speed) + "%",
+                         T("Quanto in fretta la levetta destra e il mouse muovono mirino e telecamera.", "How fast the right stick and the mouse move the reticle and turn the camera."),
                          [&s](int d) { cycle(s.aim_speed, {25, 50, 75, 100, 125, 150, 200, 300, 400}, d); }});
         break;
     }
     case CONFIRM:
         r.push_back({confirm_text, "", "", nullptr, nullptr, true});
-        r.push_back({"Cancel", "", "", nullptr, [] { pop(); }});
-        r.push_back({"Confirm", "", "", nullptr, [] {
+        r.push_back({T("Annulla", "Cancel"), "", "", nullptr, [] { pop(); }});
+        r.push_back({T("Conferma", "Confirm"), "", "", nullptr, [] {
                          auto yes = confirm_yes;
                          stack.pop_back();
                          yes();
@@ -444,13 +505,16 @@ std::vector<Row> rows(Page p) {
 
 const char *title(Page p) {
     switch (p) {
-    case MAIN: return "Paused";
-    case SAVES: return "Saves";
-    case BACKUP: return "Backup";
-    case CLOCK: return "Clock";
-    case GRAPHICS: return "Graphics";
-    case SPEED: return "Speed & audio";
-    case CONFIRM: return "Are you sure?";
+    case MAIN: return T("Pausa", "Paused");
+    case SAVES: return T("Salvataggi", "Saves");
+    case BACKUP: return T("Copia", "Backup");
+    case CLOCK: return T("Orologio", "Clock");
+    case GRAPHICS: return T("Grafica", "Graphics");
+    case SCREENS: return T("Schermi", "Screens");
+    case CONTROLS: return T("Comandi", "Controls");
+    case SPEED: return T("Velocità e audio", "Speed & audio");
+    case COOP: return T("Gioca con un amico", "Play with a friend");
+    case CONFIRM: return T("Confermi?", "Are you sure?");
     }
     return "";
 }
@@ -562,9 +626,11 @@ void act(int dir) {  // dir 0: activate, else change
     auto r = rows(stack.back().page);
     int sel = stack.back().sel;
     if (sel < 0 || sel >= (int)r.size()) return;
+    const Settings before = g_settings;
     if (dir && r[sel].change) r[sel].change(dir);
     else if (!dir && r[sel].activate) r[sel].activate();
     else if (!dir && r[sel].change) r[sel].change(1);
+    apply(before);
     if (!stack.empty()) fix_sel();
     settings_save();
 }
@@ -717,7 +783,7 @@ void kb_draw() {
     fill(x, y, w, h, {22, 25, 34, 240});
     fill(x, y, w, 3 * k, accent);
     float cy = y + pad;
-    const std::string hint = !kb.hint.empty() ? kb.hint : kb.numpad ? "Enter a number" : "Enter text";
+    const std::string hint = !kb.hint.empty() ? kb.hint : kb.numpad ? T("Scrivi un numero", "Enter a number") : T("Scrivi un testo", "Enter text");
     put(text(hint, 15 * k, grey), x + pad, cy);
     if (kb.max_len) {
         const Text &c = text(std::to_string(utf16_len(kb_text)) + " / " + std::to_string(kb.max_len), 13 * k, grey);
@@ -763,9 +829,9 @@ void kb_draw() {
         put(kt, rc.x + 10 * k, rc.y + (bh - kt.h) / 2);
         put(lt, rc.x + 20 * k + kt.w, rc.y + (bh - lt.h) / 2);
     };
-    if (kb.can_cancel) button("Esc", kb.cancel.empty() ? "Cancel" : kb.cancel, x + pad, false, true, kb_cancel_rc);
+    if (kb.can_cancel) button("Esc", kb.cancel.empty() ? T("Annulla", "Cancel") : kb.cancel, x + pad, false, true, kb_cancel_rc);
     else kb_cancel_rc = {};
-    button("Return", kb.ok.empty() ? "OK" : kb.ok, x + w - pad, true, kb_valid(), kb_ok_rc);
+    button(T("Invio", "Return"), kb.ok.empty() ? "OK" : kb.ok, x + w - pad, true, kb_valid(), kb_ok_rc);
 }
 
 }  // namespace
@@ -773,8 +839,7 @@ void kb_draw() {
 void init(SDL_Window *w, SDL_Renderer *r) {
     win = w;
     ren = r;
-    msaa_at_launch = g_settings.msaa;
-    aniso_at_launch = g_settings.aniso;
+    at_launch = g_settings;
 }
 
 bool is_open() { return open_; }
@@ -861,6 +926,9 @@ void toggle() {
     open_ = !open_;
     stack.clear();
     fingers.clear();
+#ifdef PLANETPORT_LAUNCHER
+    launcher_pc::annulla_assegna();
+#endif
     if (open_) {
         push(MAIN);
         fix_sel();
@@ -873,8 +941,15 @@ void set_fps(float f) { fps = f; }
 
 bool keyboard_open() { return kb_open; }
 
+// Yes and back on a gamepad: the buttons that play A and B in the game (the 3DS's places when those are elsewhere)
+int pad_yes() { return g_settings.pad[BIND_A] >= 0 && g_settings.pad[BIND_A] <= SDL_GAMEPAD_BUTTON_NORTH ? g_settings.pad[BIND_A] : SDL_GAMEPAD_BUTTON_EAST; }
+int pad_back() { return g_settings.pad[BIND_B] >= 0 && g_settings.pad[BIND_B] <= SDL_GAMEPAD_BUTTON_NORTH ? g_settings.pad[BIND_B] : SDL_GAMEPAD_BUTTON_SOUTH; }
+
 bool handle_event(const SDL_Event &ev) {
     if (kb_open) return kb_event(ev);
+#ifdef PLANETPORT_LAUNCHER
+    if (open_ && launcher_pc::assegna_in_corso() && launcher_pc::assegna_evento(ev)) return true;
+#endif
     const bool key = ev.type == SDL_EVENT_KEY_DOWN, pad = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     if ((key && ev.key.scancode == SDL_SCANCODE_ESCAPE) || (pad && ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)) {
         if (open_) pop();
@@ -883,6 +958,7 @@ bool handle_event(const SDL_Event &ev) {
     }
     if (!open_) return false;
     if (key) {
+        by_pad = false;
         switch (ev.key.scancode) {
         case SDL_SCANCODE_UP: move(-1); break;
         case SDL_SCANCODE_DOWN: move(1); break;
@@ -898,14 +974,14 @@ bool handle_event(const SDL_Event &ev) {
         return true;
     }
     if (pad) {
-        switch (ev.gbutton.button) {
+        by_pad = true;
+        if (ev.gbutton.button == pad_yes()) act(0);
+        else if (ev.gbutton.button == pad_back() || ev.gbutton.button == SDL_GAMEPAD_BUTTON_START) pop();
+        else switch (ev.gbutton.button) {
         case SDL_GAMEPAD_BUTTON_DPAD_UP: move(-1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: move(1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT: act(-1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: act(1); break;
-        case SDL_GAMEPAD_BUTTON_EAST: act(0); break;  // the 3DS's A position
-        case SDL_GAMEPAD_BUTTON_SOUTH:                // B
-        case SDL_GAMEPAD_BUTTON_START: pop(); break;
         default: break;
         }
         return true;
@@ -1001,7 +1077,7 @@ void draw() {
     if (!frontend_typing()) typing_since = 0;
     else if (!typing_since) typing_since = SDL_GetTicks();
     if (typing_since && SDL_GetTicks() - typing_since < 5000 && !kb_open && !open_) {
-        const Text &t = text("Type with your keyboard   ·   Return confirms", 14 * l.k, white, true);
+        const Text &t = text(T("Scrivi con la tastiera   ·   Invio conferma", "Type with your keyboard   ·   Return confirms"), 14 * l.k, white, true);
         int ow, oh;
         SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
         fill((ow - t.w) / 2 - 14 * l.k, 12 * l.k, t.w + 28 * l.k, t.h + 12 * l.k, {20, 22, 30, 215});
@@ -1016,7 +1092,7 @@ void draw() {
         const Text &tt = text(title(p), 28 * l.k, white, true);
         put(tt, l.x, l.top);
         if (touch::enabled()) {  // (the whole title line is the button)
-            const Text &t = text(stack.size() > 1 ? "‹ Back" : "Close", 19 * l.k, accent, true);
+            const Text &t = text(stack.size() > 1 ? T("‹ Indietro", "‹ Back") : T("Chiudi", "Close"), 19 * l.k, accent, true);
             put(t, l.x + l.w - t.w, l.top + (tt.h - t.h) / 2);
         } else if (stack.size() > 1) {
             const Text &t = text(g_game.name, 14 * l.k, grey);
@@ -1081,8 +1157,9 @@ void draw() {
             const float bh = std::max(view * view / total, 24 * l.k), by = l.y + (view - bh) * lv.scroll / max_scroll;
             fill(std::min(l.x + l.w + 16 * l.k, ow - 6 * l.k), by, 3 * l.k, bh, {255, 255, 255, 70});
         }
-        const char *hint = touch::enabled() ? "Drag to scroll   ·   tap ‹ or › to change a value"
-                                            : "↑↓ choose   ←→ change   Return select   Esc back";
+        const char *hint = touch::enabled() ? T("Trascina per scorrere   ·   tocca ‹ o › per cambiare", "Drag to scroll   ·   tap ‹ or › to change a value")
+                                            : by_pad ? T("Croce: scegli e cambia   ·   A conferma   ·   B torna indietro", "D-pad: choose and change   ·   A selects   ·   B goes back")
+                                            : T("↑↓ scegli   ←→ cambia   Invio conferma   Esc indietro", "↑↓ choose   ←→ change   Return select   Esc back");
         const Text &ht = text(hint, 13 * l.k, grey);
         const float hint_y = touch::enabled() ? l.bottom + (30 * l.k - ht.h) / 2 : l.bottom + 70 * l.k - 34 * l.k;
         put(ht, (ow - ht.w) / 2, hint_y);

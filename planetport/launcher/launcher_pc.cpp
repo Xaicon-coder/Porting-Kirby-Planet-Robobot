@@ -19,6 +19,7 @@
 
 #include "aggiorna.h"
 #include "../prepara/prepara.h"
+#include "lang.h"
 #include "loader.h"
 #include "platform.h"
 #include "settings.h"
@@ -34,18 +35,7 @@ const unsigned char kIcona[] = {
 #include "icona.inc"
 };
 
-// ---- lingua: italiano su un sistema in italiano, altrimenti inglese (PLANETPORT_LINGUA=it|en sceglie)
-bool italiano() {
-    static const bool it = [] {
-        if (const char *l = getenv("PLANETPORT_LINGUA")) return !strncmp(l, "it", 2);
-        int n = 0;
-        SDL_Locale **loc = SDL_GetPreferredLocales(&n);
-        const bool r = loc && n > 0 && !strncmp(loc[0]->language, "it", 2);
-        SDL_free(loc);
-        return r;
-    }();
-    return it;
-}
+bool italiano() { return lang::italian(); }
 
 // ---- finestra e disegno
 SDL_Window *fin;
@@ -352,6 +342,8 @@ struct Riga {
     int acceso = -1;      // interruttore: 0 o 1
     float livello = -1;   // cursore: 0-1
     bool titolo = false;
+    bool tasto = false;    // un comando da assegnare
+    bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
     bool scelta() const { return !titolo && (cambia || attiva); }
 };
 enum Scheda { GIOCA, GRAFICA, SCHERMI, AUDIO, CONTROLLER, AGGIORNAMENTI, SCHEDE };
@@ -590,7 +582,7 @@ std::vector<Riga> righe(int scheda) {
         c.titolo = true;
         r.push_back(c);
         r.push_back(interruttore(T("Apri il launcher all'avvio", "Open the launcher at start"), s.launcher,
-                                 T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (Esc), alla voce Back to the launcher.",
+                                 T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (Esc), alla voce Torna al launcher.",
                                    "Off: the game starts right away. The in-game menu (Esc) brings it back.")));
         break;
     }
@@ -613,12 +605,14 @@ std::vector<Riga> righe(int scheda) {
         aa.nota = T("Toglie le scalette dai bordi. Se la scheda video non arriva a 8×, usa il massimo che può.",
                     "Smooths jagged edges. A graphics card that can't do 8× uses the most it can.");
         aa.cambia = [](int d) { ruota(s.msaa, {1, 2, 4, 8}, d); };
+        aa.riavvio = true;
         r.push_back(aa);
         Riga an;
         an.nome = T("Filtro delle texture", "Texture filtering");
         an.valore = s.aniso > 1 ? std::to_string(s.aniso) + "×" : T("Normale", "Standard");
         an.nota = T("Superfici più nitide quando sono viste di taglio.", "Sharper surfaces when seen at an angle.");
         an.cambia = [](int d) { ruota(s.aniso, {1, 2, 4, 8, 16}, d); };
+        an.riavvio = true;
         r.push_back(an);
         Riga tf;
         const char *const filtri[] = {T("Originali", "Original"), T("Pixel netti", "Sharp pixels"), T("Contorni lisci", "Smooth contours")};
@@ -628,12 +622,14 @@ std::vector<Riga> righe(int scheda) {
                     "Redraws the game's small pictures larger. Lettering is crisp either way.");
         tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
         r.push_back(tf);
-        if (s.tex_filter || filmati_convertiti())
+        if (s.tex_filter || filmati_convertiti()) {
             r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
                                      filmati_convertiti() ? T("Le copie in Full HD che hai convertito prendono il posto dei filmati originali.",
                                                               "The Full HD copies you converted take the place of the original videos.")
                                                           : T("Un filtro delicato, che non accentua i difetti della compressione. Spento: come sul 3DS.",
                                                               "A gentle filter that does not bring out compression artefacts. Off: as on the 3DS.")));
+            r.back().riavvio = true;
+        }
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));
@@ -720,6 +716,7 @@ std::vector<Riga> righe(int scheda) {
                                : nome_tasto(s.key[b]) + (b < BIND_BUTTONS ? "   ·   " + nome_bottone(s.pad[b]) : std::string("   ·   ") + T("Levetta", "Stick"));
             c.nota = aspetta ? T("Sulla tastiera o sul controller. Esc annulla.", "On the keyboard or the controller. Esc cancels.")
                              : T("Tastiera e controller. Invio per cambiare.", "Keyboard and controller. Enter to change.");
+            c.tasto = true;
             c.attiva = [b] { assegno = b, assegno_fino = SDL_GetTicks() + 8000; };
             r.push_back(c);
         }
@@ -855,39 +852,6 @@ struct Launcher {
         else if (d > 0) su_gioca = true;
     }
 
-    // un tasto per il comando che si sta assegnando; vero se l'evento è suo
-    bool assegna_evento(const SDL_Event &ev) {
-        if (assegno < 0) return false;
-        Settings &s = g_settings;
-        auto fatto = [&] {
-            assegno = -1;
-            settings_save();
-            return true;
-        };
-        if (ev.type == SDL_EVENT_KEY_DOWN) {
-            const SDL_Scancode sc = ev.key.scancode;
-            if (sc == SDL_SCANCODE_ESCAPE) return assegno = -1, true;
-            // (quelli che il gioco usa per sé: Tab scambia gli schermi, i tasti funzione)
-            if (sc == SDL_SCANCODE_TAB || (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12)) return true;
-            assegna(s.key, assegno, sc);
-            return fatto();
-        }
-        const bool levetta = assegno >= BIND_BUTTONS;  // (le direzioni di Kirby: sul controller è sempre la levetta)
-        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-            if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE || levetta) return true;
-            assegna(s.pad, assegno, ev.gbutton.button);
-            return fatto();
-        }
-        if (ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
-            const bool sx = ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER, dx = ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
-            if ((!sx && !dx) || ev.gaxis.value < 16000 || levetta) return true;
-            assegna(s.pad, assegno, sx ? kBindLeftTrigger : kBindRightTrigger);
-            return fatto();
-        }
-        if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) assegno = -1;
-        return false;
-    }
-
     void clic(float x, float y, bool &gioca) {
         if (dentro(zona_gioca, x, y)) return void(gioca = true);
         for (int i = 0; i < SCHEDE; i++)
@@ -953,7 +917,7 @@ struct Launcher {
                 r = righe(scheda);
             }
             if (gioca && esito < 0) esito = 1;
-            if (assegno >= 0 && SDL_GetTicks() > assegno_fino) assegno = -1;
+            assegna_in_corso();
             r = righe(scheda);
             scelta = std::clamp(scelta, 0, std::max(0, (int)r.size() - 1));
             if (!su_gioca && !r.empty() && !r[scelta].scelta()) {
@@ -1100,6 +1064,70 @@ void SDLCALL file_scelto(void *, const char *const *file, int) {
 
 }  // namespace
 
+// un tasto per il comando che si sta assegnando; vero se l'evento è suo
+bool assegna_evento(const SDL_Event &ev) {
+    if (assegno < 0) return false;
+    Settings &s = g_settings;
+    auto fatto = [&] {
+        assegno = -1;
+        settings_save();
+        return true;
+    };
+    if (ev.type == SDL_EVENT_KEY_DOWN) {
+        const SDL_Scancode sc = ev.key.scancode;
+        if (sc == SDL_SCANCODE_ESCAPE) return assegno = -1, true;
+        // (quelli che il gioco usa per sé: Tab scambia gli schermi, i tasti funzione)
+        if (sc == SDL_SCANCODE_TAB || (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12)) return true;
+        assegna(s.key, assegno, sc);
+        return fatto();
+    }
+    const bool levetta = assegno >= BIND_BUTTONS;  // (le direzioni di Kirby: sul controller è sempre la levetta)
+    if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE || levetta) return true;
+        assegna(s.pad, assegno, ev.gbutton.button);
+        return fatto();
+    }
+    if (ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        const bool sx = ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER, dx = ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+        if ((!sx && !dx) || ev.gaxis.value < 16000 || levetta) return true;
+        assegna(s.pad, assegno, sx ? kBindLeftTrigger : kBindRightTrigger);
+        return fatto();
+    }
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) assegno = -1;
+    return false;
+}
+
+bool assegna_in_corso() {
+    if (assegno >= 0 && SDL_GetTicks() > assegno_fino) assegno = -1;
+    return assegno >= 0;
+}
+void annulla_assegna() { assegno = -1; }
+
+static std::string in_attesa() { return assegno >= 0 ? nome_comando(assegno) : ""; }
+
+std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
+    // (qui il launcher è chiuso: la finestra e i controller sono quelli del gioco)
+    fin = finestra;
+    pad.clear();
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; ids && i < n; i++)
+        if (SDL_Gamepad *g = SDL_GetGamepadFromID(ids[i])) pad.push_back(g);
+    SDL_free(ids);
+    assegna_in_corso();
+    std::vector<Voce> v;
+    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : CONTROLLER)) {
+        if (r.acceso >= 0) r.valore = r.acceso ? T("Acceso", "On") : T("Spento", "Off");  // (il launcher disegna un interruttore)
+        if (r.tasto && v.size() && !v.back().attiva)
+            v.push_back({T("Tasti: scegli un comando, poi premi il tasto che vuoi", "Buttons: choose one, then press the key you want"), "", "", nullptr, nullptr, true});
+        if (r.tasto && r.nome != in_attesa()) r.nota.clear();  // (uguale per tutti: la dice già il titolo)
+        v.push_back({r.nome, r.valore, r.nota, r.cambia, r.attiva, r.titolo, r.riavvio});
+    }
+    fin = nullptr;
+    pad.clear();
+    return v;
+}
+
 bool forzato(int argc, char **argv) {
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--launcher")) return !getenv("PLANETPORT_NO_LAUNCHER");
@@ -1116,7 +1144,6 @@ bool richiesto(int argc, char **argv) {
     return !video || (strcmp(video, "dummy") && strcmp(video, "offscreen"));
 }
 
-const char *T(const char *it, const char *en) { return italiano() ? it : en; }
 
 bool prepara(const std::string &cartella, const std::string &mancanti) {
     using preparazione::Fase;

@@ -67,7 +67,7 @@ constexpr u32 kKnown[] = {0x42d9b0, 0x42ddb8, 0x435d48, 0x4b4a04, 0x4b4a08, 0x42
 constexpr u32 kKnownSum = 0xb1609b83;
 
 // ---- the settings
-bool probing, forced;
+bool probing, forced, hooked, roomy;
 std::string without;
 bool on(const char *piece) { return ("," + without + ",").find(std::string(",") + piece + ",") == std::string::npos; }
 
@@ -491,7 +491,10 @@ void init() {
 
     rt_add_dispatch_hook(kManagerCreate, on_create);
     const char *net = getenv("PLANETPORT_COOP");
-    if ((forced || (net && *net && strcmp(net, "0"))) && on("memory")) rt_add_dispatch_hook(kHeapRange, on_heap_range);
+    if ((forced || (net && *net && strcmp(net, "0"))) && on("memory")) {
+        rt_add_dispatch_hook(kHeapRange, on_heap_range);
+        roomy = true;
+    }
     if (probing) {
         rt_add_dispatch_hook(kFrameEnd, on_step);
         return;
@@ -513,7 +516,11 @@ void init() {
     if (on("ride")) rt_add_dispatch_hook(kRidingValid, on_riding_valid);
     if (on("death")) rt_add_dispatch_hook(kDeathChecksOn, skip);  // (each change of state turns them on)
     if (on("doors")) rt_add_dispatch_hook(kCanEnterDoor, on_can_enter_door);
+    hooked = true;
     LOG("[kirby2] ready%s%s\n", without.empty() ? "" : ", without ", without.c_str());
 }
+
+bool ready() { return hooked; }
+bool needs_restart() { return hooked && !roomy; }
 
 }  // namespace kirby2
