@@ -14,8 +14,10 @@
 
 #include "audio_iface.h"
 #include "cloud.h"
+#include "coop.h"
 #include "freecam.h"
 #include "gpu_iface.h"
+#include "kirby2.h"
 #include "lang.h"
 #include "loader.h"
 #include "platform.h"
@@ -73,7 +75,7 @@ struct Row {
     std::function<void()> activate;   // action rows
     bool header = false;              // section title, not selectable
 };
-enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, CONFIRM };
+enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -235,6 +237,7 @@ std::vector<Row> rows(Page p) {
                                  confirm(T("Riavviare nell'altra storia? Ognuna ha il suo salvataggio. Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart in the other story? Each keeps its own save; progress since the last save is lost."), [] { frontend_restart(); });
                              }});
         }
+        if (coop::available()) r.push_back({T("Gioca con un amico", "Play with a friend"), "", "", nullptr, [] { push(COOP); }});
         r.push_back({T("Salvataggi", "Saves"), "", "", nullptr, [] { push(SAVES); }});
         r.push_back({T("Orologio", "Clock"), clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
         if (!profile::stacks().kinds.empty())
@@ -316,6 +319,47 @@ std::vector<Row> rows(Page p) {
                          });
                      }});
         break;
+    case COOP: {  // a second player over the network (coop.h)
+        const coop::View v = coop::view();
+        if (!v.open) {
+            const bool restart = kirby2::needs_restart();
+            r.push_back({T("Apri la partita a un amico", "Open the game to a friend"), "",
+                         kirby2::ready() ? T("Il gioco gira qui. Il tuo amico entra con PlanetPort Player 2, senza avere il gioco, e guida un secondo Kirby che non può salire sul robot.",
+                                             "The game runs here. Your friend joins with PlanetPort Player 2, without the game, and plays a second Kirby, who cannot ride the robot.")
+                                         : T("Il gioco gira qui. Il tuo amico entra con PlanetPort Player 2, senza avere il gioco, e può solo guardare.",
+                                             "The game runs here. Your friend joins with PlanetPort Player 2, without the game, and can only watch."),
+                         nullptr, [restart] {
+                             if (!restart) {
+                                 if (!coop::open()) say(coop::view().message);
+                                 return;
+                             }
+                             confirm(T("Il gioco si riavvia per fare posto al secondo Kirby. Quello che hai fatto dall'ultimo salvataggio si perde. Poi torna in questa pagina per copiare l'invito.",
+                                       "The game restarts to make room for the second Kirby. Progress since its last save is lost. Then come back to this page to copy the invite."),
+                                     [] {
+                                         setenv("PLANETPORT_COOP", "1", 1);  // (coop::init() opens it)
+                                         frontend_restart();
+                                     });
+                         }});
+            if (!v.message.empty()) r.push_back({v.message, "", "", nullptr, nullptr, true});
+            break;
+        }
+        r.push_back({v.connected ? T("Il tuo amico è in partita", "Your friend is in") : T("In attesa del tuo amico", "Waiting for your friend"), v.details, "", nullptr, nullptr, true});
+        if (!v.connected) {
+            r.push_back({T("Copia l'invito", "Copy the invite"), "",
+                         T("Mandalo solo al tuo amico: chi ce l'ha può entrare. Cambia ogni volta che apri la partita.", "Send it to your friend only: whoever has it can come in. It changes every time you open the game."),
+                         nullptr, [v] {
+                             say(!v.invite.empty() && SDL_SetClipboardText(v.invite.c_str()) ? T("Copiato", "Copied")
+                                                                                            : T("Nessun invito: controlla la rete", "No invite: check the network"));
+                         }});
+            if (!v.message.empty())
+                r.push_back({T("Solo stessa rete o VPN", "Same network or VPN only"), "", v.message, nullptr, [] {}});
+        }
+        r.push_back({T("Smetti di giocare insieme", "Stop playing together"), "", "", nullptr, [] {
+                         coop::close();
+                         unsetenv("PLANETPORT_COOP");
+                     }});
+        break;
+    }
     case CLOCK: {
         const s64 o = s.clock_offset;
         r.push_back({T("Orologio del 3DS", "3DS clock"), clock_text("%a %d %b %Y, %H:%M:%S"),
@@ -469,6 +513,7 @@ const char *title(Page p) {
     case SCREENS: return T("Schermi", "Screens");
     case CONTROLS: return T("Comandi", "Controls");
     case SPEED: return T("Velocità e audio", "Speed & audio");
+    case COOP: return T("Gioca con un amico", "Play with a friend");
     case CONFIRM: return T("Confermi?", "Are you sure?");
     }
     return "";

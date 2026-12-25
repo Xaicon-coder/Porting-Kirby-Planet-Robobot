@@ -24,13 +24,13 @@ pubblicarlo.
 **Windows**, nella finestra MSYS2 CLANG64:
 
 ```sh
-pacman -S --needed mingw-w64-clang-x86_64-{clang,lld,cmake,ninja,python,sdl3,freetype,harfbuzz,fontconfig,curl,openssl,shaderc,vulkan-headers,vulkan-loader,pkgconf,dlfcn}
+pacman -S --needed mingw-w64-clang-x86_64-{clang,lld,cmake,ninja,python,sdl3,freetype,harfbuzz,fontconfig,curl,openssl,shaderc,vulkan-headers,vulkan-loader,pkgconf,dlfcn,libvpx,opus,miniupnpc}
 ```
 
 **Mac con Apple Silicon:** `brew install cmake ninja sdl3`, più gli strumenti da riga di comando di Xcode.
 
 **Linux:** clang, cmake, ninja, SDL 3.4 o successiva, header Vulkan 1.4, shaderc, FreeType, HarfBuzz, Fontconfig,
-curl e OpenSSL. Per Ubuntu 24.04 i comandi esatti sono nel [workflow](../.github/workflows/motore.yml).
+curl e OpenSSL; per il [gioco a distanza](../docs/MULTIPLAYER.md) anche libvpx, Opus e miniupnpc. Per Ubuntu 24.04 i comandi esatti sono nel [workflow](../.github/workflows/motore.yml).
 
 Robobot si chiude all'avvio se manca l'archivio di sistema dei Mii. I sostituti liberi del progetto
 [Azahar](https://github.com/azahar-emu/azahar), che non sono file del gioco, si importano una volta sola:

@@ -24,7 +24,7 @@ Gli autori di 3dsrecomp non hanno approvato PlanetPort e non ne sono responsabil
 | Vulkan Memory Allocator | `engine/third_party/vma` | MIT, testo nel file |
 | xxHash | `engine/third_party/xxhash` | BSD-2-Clause, testo nel file |
 
-SDL3, FreeType, HarfBuzz, Fontconfig, curl, OpenSSL, shaderc e il loader Vulkan si installano a parte. Un pacchetto
+SDL3, FreeType, HarfBuzz, Fontconfig, curl, OpenSSL, shaderc, il loader Vulkan, libvpx, Opus e miniupnpc si installano a parte. Un pacchetto
 che li contiene deve includere anche le loro licenze.
 
 ## Nel pacchetto per Windows

@@ -8,6 +8,7 @@
 #endif
 #include "gpu_iface.h"
 #include "kernel.h"
+#include "kirby2.h"
 #include "loader.h"
 #include "service.h"
 #include "settings.h"
@@ -215,6 +216,7 @@ int main(int argc, char **argv) {
     save_auto_backup();
     kernel::init_services();
     frontend_init();
+    kirby2::init();
     save_forgive_unsaved();  // (after the backup, with the profile loaded, before the game reads its save)
     kernel::BootInfo bi{g_game.text_addr, g_game.stack_size, g_game.priority, g_game.program_id};
     kernel::start(bi);

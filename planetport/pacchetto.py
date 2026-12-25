@@ -58,13 +58,23 @@ COME SI USA
 2. Apri PlanetPort.exe. Se Windows avvisa che il programma non è riconosciuto, è perché non ha una firma a pagamento.
 3. Scegli il file del gioco copiato dalla tua cartuccia. PlanetPort fa il resto: la prima volta servono alcuni minuti.
 
-Il gioco non è incluso e non viene scaricato. Il tuo file non viene modificato e niente lascia il computer.
+Il gioco non è incluso e non viene scaricato. Il tuo file non viene modificato e resta sul computer. Se giochi
+in due, all'amico arrivano solo le immagini, il suono e lo stato della partita.
 La cartella resources\\game contiene dati del gioco: non condividerla.
 I salvataggi stanno in %APPDATA%\\3dsrecomp.
+
+GIOCARE IN DUE A DISTANZA (in prova)
+1. Durante la partita apri il menu con Esc, scegli "Gioca con un amico" e apri la partita. Il gioco si riavvia.
+2. Se Windows chiede se consentire l'uso della rete, consenti: altrimenti l'amico non riesce a entrare.
+3. Torna nella stessa pagina, copia l'invito e mandalo solo al tuo amico.
+4. L'amico copia l'invito, scarica PlanetPort, apre PlanetPort Player 2 e preme Invio. Non gli serve il gioco.
+Non dargli la tua cartella: contiene dati del gioco.
 
 IN ENGLISH
 Extract the whole folder, open PlanetPort.exe and choose the copy of the game made from your own cartridge. The game is
 not included. Do not share resources\\game: it holds game data.
+Two players (experimental): in the menu (Esc) choose "Play with a friend" and send the invite. Your friend opens
+PlanetPort Player 2 from their own download and needs no copy of the game.
 
 Codice e licenze: https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot e la cartella licenses.
 PlanetPort non è legato a Nintendo o HAL Laboratory.
@@ -203,6 +213,12 @@ def main():
     licenze, attrezzi = os.path.join(qui, 'licenses'), os.path.join(qui, 'preparazione')
     programma = os.path.join(qui, 'PlanetPort' + ('.exe' if WINDOWS else ''))
     copia(arg.programma, programma)
+    # il programma del secondo giocatore (planetport/rete), per l'amico che riceve questo stesso pacchetto
+    secondo = os.path.join(os.path.dirname(os.path.abspath(arg.programma)), 'rete', 'planetport-player2' + ('.exe' if WINDOWS else ''))
+    if not os.path.exists(secondo):
+        sys.exit('ERRORE: manca %s: servono libvpx, Opus e OpenSSL' % secondo)
+    programma_due = os.path.join(qui, 'PlanetPort Player 2' + ('.exe' if WINDOWS else ''))
+    copia(secondo, programma_due)
 
     # la preparazione guidata
     for nome in ('prepara.py', 'collega.c'):
@@ -226,9 +242,9 @@ def main():
     if arg.archivi:
         metti_archivi(os.path.join(qui, 'resources', 'system_archives'), licenze)
     if WINDOWS:
-        subprocess.run(['llvm-strip', programma], check=True)
+        subprocess.run(['llvm-strip', programma, programma_due], check=True)
         msys = Msys(licenze)
-        for libreria in msys.librerie(arg.programma):
+        for libreria in sorted({*msys.librerie(arg.programma), *msys.librerie(secondo)}):
             msys.prendi(libreria, qui)
         # (SDL la carica da sé per i controller Switch 2: ldd non la vede)
         msys.prendi('/clang64/bin/libusb-1.0.dll', qui)
