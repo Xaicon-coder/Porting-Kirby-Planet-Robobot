@@ -11,6 +11,7 @@ enum Mode { ORIGINAL, HARD, MODES };
 constexpr u64 kPlanetRobobot = 0x0004000000183600;
 
 bool available();              // the game playing has a hard story
+void look_at(int mode);        // before boot(): whose save kernel::save_root() names (the launcher shows both)
 void boot();                   // after settings_load(): this run's mode (RECOMP_STORY=original|hard wins)
 void change(int mode);         // on the game's thread, nothing of its save being read or written: the other story's
                                // save from now on (the game must then read it again)

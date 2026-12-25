@@ -41,6 +41,7 @@ void change(int m) {
     LOG("[story] now the %s story, with its own save\n", m == HARD ? "hard" : "original");
 }
 
+void look_at(int m) { mode = m == HARD ? HARD : ORIGINAL; }
 Mode active() { return mode; }
 const char *name(int m) { return m == HARD ? "Hard" : "Original"; }
 std::string save_folder() { return mode == HARD ? "/story-hard" : ""; }

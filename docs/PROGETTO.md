@@ -81,6 +81,19 @@ un aggiornamento ha richiesto 91 secondi. Su PC più lenti non è stato misurato
 Prima del gioco si apre un launcher (`planetport/launcher`), in italiano o in inglese, da usare con mouse, tastiera o
 controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; `--play` lo salta una volta.
 
+- **Aspetto.** Un menu a lista su uno sfondo piatto di stelle e ingranaggi, e pagine dentro un grande ingranaggio blu
+  (`scena.cpp`). Forme e SVG (`planetport/launcher/arte`) si tracciano alla grandezza della finestra: restano nitidi e
+  pesano poco. "Sfondo animato" spento: il launcher si ridisegna solo quando serve, per i computer vecchi. Una voce nuova
+  del menu si aggiunge in `Launcher::fai_menu()`, in `launcher_pc.cpp`.
+- **Continua.** Accanto ci sono i due schermi come erano uscendo dal gioco (`last-top.png` e `last-bottom.png`, accanto
+  ai salvataggi). L'icona del gioco viene dalla copia di chi gioca. Nessuna immagine del gioco sta nel programma.
+- **Immagine di sfondo.** Un PNG scelto da chi gioca, o trascinato sulla finestra, prende il posto di stelle e ingranaggi:
+  `launcher-background.png`, accanto alle impostazioni e solo su quel computer.
+- **Gioca in due.** Compare se il programma ha le librerie di rete; "Unisciti a un amico", nella pagina Launcher e al
+  primo avvio, apre PlanetPort Player 2.
+- **Salvataggi.** A ogni partita il motore ne fa una copia e tiene le ultime 5. Dal launcher se ne riprende una, di
+  entrambe le storie: quello del momento resta tra le copie.
+
 - **Menu durante la partita.** Si apre con Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
   schermi e comandi usano le stesse righe del launcher e cambiano subito, tranne poche voci che chiedono un riavvio.
 - **120 fotogrammi al secondo.** Il gioco resta al suo ritmo: tra due sue immagini il motore ne disegna una con ogni
@@ -107,7 +120,8 @@ Senza il gioco, a ogni modifica:
 - un programma 3DS scritto da noi (`planetport/prova3ds`), tradotto ed eseguito: controlla grafica, movimento, tasto A
   e immagini identiche in due esecuzioni. Con Vulkan anche immagini intermedie, upscaling e schermo inferiore;
 - la sostituzione dei filmati, con un filmato finto (`planetport/filmati/prova_filmati.py`);
-- il launcher (`planetport/prova_launcher.py`): controller simulati, scelte salvate, aggiornamenti da un server locale.
+- il launcher (`planetport/prova_launcher.py`): controller simulati, scelte salvate, copie dei
+  salvataggi, aggiornamenti da un server locale.
 
 Queste prove **non dimostrano che Robobot funzioni**. Per quello serve il dump, sul computer di chi lo possiede:
 `engine/tests/games/0004000000183600/new-game.toml` avvia una partita nuova fino al filmato iniziale.

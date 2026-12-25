@@ -37,6 +37,7 @@
 #include "settings.h"
 #include "story_choice.h"
 #include "stacks.h"
+#include "story.h"
 #include "touch.h"
 #include "uiview.h"
 
@@ -428,6 +429,35 @@ void frontend_set_scale_mode(int mode) {
 int frontend_current_scale() { return gpu::scale(); }
 extern char **g_argv;
 extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
+// The two screens as they were when the player stopped, for the launcher: <save dir>/last-top.png and last-bottom.png,
+// at twice the 3DS's size.
+static SDL_Texture *last_screen[2];     // (the ones shown last, owned by the code that uploads them)
+static SDL_Renderer *last_renderer[2];
+static void keep_last_screens() {
+#if !HOST_MOBILE
+    if (frame_count < 300) return;  // (nothing worth keeping yet)
+    for (int i = 0; i < 2; i++) {
+        SDL_Renderer *r = last_renderer[i];
+        if (!r || !last_screen[i]) continue;
+        const int w = i ? 640 : 800, h = 480;
+        SDL_Texture *to = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, w, h);
+        SDL_Texture *before = SDL_GetRenderTarget(r);
+        if (to && SDL_SetRenderTarget(r, to)) {
+            SDL_RenderTexture(r, last_screen[i], nullptr, nullptr);
+            if (SDL_Surface *s = SDL_RenderReadPixels(r, nullptr)) {
+                const std::string file = kernel::config_root() + story::save_folder() + (i ? "/last-bottom.png" : "/last-top.png");
+                if (SDL_Surface *rgb = SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGB24)) {
+                    if (!SDL_SavePNG(rgb, file.c_str())) LOG("frontend: %s: %s\n", file.c_str(), SDL_GetError());
+                    SDL_DestroySurface(rgb);
+                }
+                SDL_DestroySurface(s);
+            }
+            SDL_SetRenderTarget(r, before);
+        }
+        SDL_DestroyTexture(to);
+    }
+#endif
+}
 // starts the app again (an iOS app cannot: it closes, saying so, and the player opens it again)
 [[noreturn]] static void relaunch(const char *ios_message, bool to_launcher = false) {
     store_geometry(window);
@@ -438,6 +468,7 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, g_game.title.c_str(), ios_message, window);
     _exit(0);
 #endif
+    keep_last_screens();
     LOG("frontend: restarting\n");
     unsetenv("RECOMP_INPUT");  // a test script runs once
     coop::close();
@@ -459,6 +490,7 @@ void frontend_choose_game() {
     relaunch("Open the app again to choose another game.");
 }
 void frontend_quit() {
+    keep_last_screens();
     store_geometry(window);
     store_geometry(window2);
     settings_save();
@@ -1266,6 +1298,8 @@ static void present(bool between = false) {
     SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
                                     : upload_screen(renderer, 1, hi_bottom, tex_bottom, bottom);
     gpu::present_images_done();
+    last_screen[0] = t_top, last_screen[1] = t_bottom;
+    last_renderer[0] = renderer, last_renderer[1] = window2 ? renderer2 : renderer;
     if (!between) coop::frame();  // (the second player gets one picture per VBlank)
     gpu::show_halfway(gpu::Halfway::Never);
     {

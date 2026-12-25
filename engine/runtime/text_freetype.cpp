@@ -2,6 +2,7 @@
 // Fontconfig picks (the desktop's), falling back through the fonts it sorts after it for characters that font lacks
 // (Japanese names, symbols). Images match text.mm's: the line's ascent and descent plus a pixel of margin.
 #include "text.h"
+#include "text_tint.h"
 
 #if !defined(__ANDROID__)
 #include <fontconfig/fontconfig.h>
@@ -41,6 +42,7 @@ struct Face {
 struct Fonts {
     FT_Library lib = nullptr;
     std::unique_ptr<Face> regular, bold;
+    std::unique_ptr<Face> own_regular, own_bold;      // (use_font)
     std::map<int, std::unique_ptr<Face>> fallbacks;   // (opened when a character needs one)
 #if !defined(__ANDROID__)
     FcFontSet *fallback = nullptr;                    // after the regular one, in Fontconfig's order
@@ -206,7 +208,7 @@ void decode(const std::string &s, std::vector<uint32_t> &cps, std::vector<uint32
 // the line laid out: runs of characters one face has, each shaped by HarfBuzz
 Line layout(const std::string &s, float px, bool bold) {
     Line line;
-    Face *own = (bold ? fonts->bold : fonts->regular).get();
+    Face *own = (bold ? fonts->own_bold ? fonts->own_bold : fonts->bold : fonts->own_regular ? fonts->own_regular : fonts->regular).get();
     own->set_size(px);
     const FT_Size_Metrics &m = own->ft->size->metrics;
     line.ascent = m.ascender / 64.0f;
@@ -300,6 +302,22 @@ Texture upload(SDL_Renderer *r, const std::vector<uint32_t> &img, int w, int h) 
 
 }  // namespace
 
+void use_font(const unsigned char *regular, size_t regular_size, const unsigned char *bold, size_t bold_size) {
+    std::lock_guard<std::mutex> lk(mx);
+    if (!get_fonts()) return;
+    auto open = [](const unsigned char *data, size_t n) {
+        std::unique_ptr<Face> f;
+        FT_Face ft;
+        if (!data || FT_New_Memory_Face(fonts->lib, data, (FT_Long)n, 0, &ft)) return f;
+        f = std::make_unique<Face>();
+        f->ft = ft;
+        f->hb = hb_ft_font_create_referenced(ft);
+        return f;
+    };
+    fonts->own_regular = open(regular, regular_size);
+    fonts->own_bold = open(bold, bold_size);
+}
+
 float width(const std::string &s, float px, bool bold) {
     std::lock_guard<std::mutex> lk(mx);
     if (!get_fonts()) return 2;
@@ -326,6 +344,27 @@ Texture render_outlined(SDL_Renderer *r, const std::string &s, float px, int pad
     const float base = (float)h - std::ceil(line.descent) - pad;
     draw(img, w, h, line, px, (float)pad, base, {20, 20, 26, 255}, px * 0.11f);
     draw(img, w, h, line, px, (float)pad, base, {255, 255, 255, 255}, 0);
+    return upload(r, img, w, h);
+}
+
+int styled_margin(const Style &st) { return (int)std::ceil(st.stroke) + 1; }
+
+Texture render_styled(SDL_Renderer *r, const std::string &s, float px, bool bold, const Style &st) {
+    std::lock_guard<std::mutex> lk(mx);
+    if (!get_fonts()) return upload(r, std::vector<uint32_t>(1, 0), 1, 1);
+    Line line = layout(s, px, bold);
+    for (size_t i = 0; i < line.glyphs.size(); i++) line.glyphs[i].x += st.spacing * i;
+    line.width += st.spacing * line.glyphs.size();
+    const int pad = styled_margin(st);
+    const int w = std::max(1, (int)std::ceil(line.width) + 2 * pad), h = std::max(1, (int)std::ceil(line.ascent + line.descent) + 2 * pad);
+    const float base = (float)h - std::ceil(line.descent) - pad;
+    std::vector<uint32_t> img((size_t)w * h, 0), fill((size_t)w * h, 0);
+    if (st.stroke > 0) {
+        draw(img, w, h, line, px, (float)pad, base, st.outline, st.stroke);
+        draw(img, w, h, line, px, (float)pad, base, st.outline, 0);  // (the stroker leaves small holes inside)
+    }
+    draw(fill, w, h, line, px, (float)pad, base, {255, 255, 255, 255}, 0);
+    tint_over(img, fill, w, h, pad, st);
     return upload(r, img, w, h);
 }
 
