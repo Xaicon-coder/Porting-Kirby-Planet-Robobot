@@ -58,7 +58,7 @@ constexpr u32 kHud[] = {0x49d1a4, 0x49d1d0, 0x49d1d8, 0x49d208, 0x49d244, 0x49d2
 
 // the lower screen's buttons, which each hero sets by its own ability: at its making, each frame, at a change
 constexpr u32 kButtons[] = {0x4b31fc, 0x4b36a8, 0x4b36d8};
-constexpr u32 kDropPushed = 0x4a4984;  // ("Drop Ability"): is it touched?
+constexpr u32 kDropActive = 0x4a496c, kDropPushed = 0x4a4984;  // ("Drop Ability"): is it lit? is it touched?
 
 constexpr u32 kManagerSize = 0xE7C, kRecordSize = 0x50;
 
@@ -76,7 +76,7 @@ std::vector<Scripted> script;
 
 void parse_script(const char *s) {
     static const struct { const char *name; u32 bits; int cx, cy; } kNames[] = {
-        {"A", 1, 0, 0}, {"B", 2, 0, 0}, {"RIGHT", 0x10, 0, 0}, {"LEFT", 0x20, 0, 0}, {"UP", 0x40, 0, 0},
+        {"A", 1, 0, 0}, {"B", 2, 0, 0}, {"SELECT", 4, 0, 0}, {"RIGHT", 0x10, 0, 0}, {"LEFT", 0x20, 0, 0}, {"UP", 0x40, 0, 0},
         {"DOWN", 0x80, 0, 0}, {"R", 0x100, 0, 0}, {"L", 0x200, 0, 0}, {"X", 0x400, 0, 0}, {"Y", 0x800, 0, 0},
         {"CRIGHT", 0, 156, 0}, {"CLEFT", 0, -156, 0}, {"CUP", 0, 0, 156}, {"CDOWN", 0, 0, -156},
     };
@@ -413,6 +413,7 @@ void on_heap_range(CPU *c) {
 }
 
 // its controls, in place of the first player's while its pad is read
+bool dropping;
 void on_pad(CPU *c) {
     if (!acting(c)) return;
     const u32 hid = c->r[0], pad = rt_guest_call(c, kPadManager, r32(kPads)) + 0xC0;
@@ -421,7 +422,8 @@ void on_pad(CPU *c) {
     memcpy(saved, g_mem + pad + kFrom, kSize);
     static u32 before;
     const coop::Pad p = p2.away ? coop::Pad() : pad_now();
-    u32 held = p.buttons & 0xFF7;  // (no START; SELECT leaves the ability)
+    dropping = p.buttons & 4;      // SELECT is the second's "Drop Ability"
+    u32 held = p.buttons & 0xFF3;  // (neither START nor SELECT)
     float x = p.cx, y = p.cy;
     const float length = sqrtf(x * x + y * y);
     if (length > 40) {  // the 3DS's dead zone and range
@@ -459,8 +461,11 @@ void skip(CPU *c) {
 void on_riding_valid(CPU *c) {
     if (acting(c)) give(c, 0);
 }
+void on_drop_active(CPU *c) {  // the button on the screen is lit for the first's ability only
+    if (acting(c)) give(c, 1);
+}
 void on_drop_pushed(CPU *c) {
-    if (acting(c)) give(c, 0);
+    if (acting(c)) give(c, dropping);
 }
 
 void on_share_data(CPU *c) {  // one player's worth of lives, stars and stickers for both
@@ -510,6 +515,7 @@ void init() {
         for (u32 f : kHud) rt_add_dispatch_hook(f, skip);
     if (on("buttons")) {
         for (u32 f : kButtons) rt_add_dispatch_hook(f, skip);
+        rt_add_dispatch_hook(kDropActive, on_drop_active);
         rt_add_dispatch_hook(kDropPushed, on_drop_pushed);
     }
     if (on("share")) rt_add_dispatch_hook(kShareData, on_share_data);
