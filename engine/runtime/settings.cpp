@@ -15,6 +15,7 @@
 #include "cloud.h"
 #include "kernel.h"
 #include "profile.h"
+#include "story.h"
 
 namespace fs = std::filesystem;
 
@@ -36,7 +37,7 @@ Settings::Settings() {
 static const char *const kBindNames[BIND_COUNT] = {"a", "b", "x", "y", "l", "r", "zl", "zr", "start", "select", "up", "down",
                                                   "left", "right", "stick_up", "stick_down", "stick_left", "stick_right"};
 
-static std::string settings_path() { return kernel::save_root() + "/settings.ini"; }
+static std::string settings_path() { return kernel::config_root() + "/settings.ini"; }
 
 void settings_load() {
     std::ifstream f(settings_path());
@@ -84,6 +85,8 @@ void settings_load() {
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
     num("camera_invert_y", s.camera_invert_y);
+    num("story", s.story);
+    s.story = std::clamp(s.story, 0, story::MODES - 1);
     num("deadzone", s.deadzone);
     num("launcher", s.launcher);
     num("updates", s.updates);
@@ -129,7 +132,8 @@ void settings_save() {
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
       << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
-      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nupdates=" << s.updates << "\n";
+      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nupdates=" << s.updates
+      << "\nstory=" << s.story << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
 }

@@ -22,6 +22,7 @@
 #include "loader.h"
 #include "platform.h"
 #include "settings.h"
+#include "story.h"
 #include "text.h"
 
 extern char **g_argv;
@@ -566,6 +567,18 @@ std::vector<Riga> righe(int scheda) {
     Settings &s = g_settings;
     switch (scheda) {
     case GIOCA: {
+        if (story::available()) {
+            Riga st;
+            st.nome = T("Storia", "Story");
+            st.valore = s.story == story::HARD ? T("Difficile", "Hard") : T("Originale", "Original");
+            st.nota = s.story == story::HARD
+                          ? T("La stessa storia, molto più dura: colpi doppi, cure dimezzate, nemici e boss con più vita. Ha un salvataggio suo.",
+                              "The same story, much harder: double damage, half healing, tougher enemies and bosses. It has its own save.")
+                          : T("Il gioco com'è nato. La storia difficile ha un salvataggio separato.",
+                              "The game as it was made. The hard story keeps a separate save.");
+            st.cambia = [](int d) { s.story = (s.story + d + story::MODES) % story::MODES; };
+            r.push_back(st);
+        }
         r.push_back(riga_qualita());
         r.push_back(riga_fotogrammi());
         r.push_back(interruttore(T("Schermo intero", "Fullscreen"), s.fullscreen, T("Anche in gioco, con F11.", "In the game too, with F11.")));
