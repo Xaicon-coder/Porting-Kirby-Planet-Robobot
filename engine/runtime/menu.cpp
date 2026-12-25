@@ -41,7 +41,8 @@ using lang::T;
 SDL_Window *win;
 SDL_Renderer *ren;
 bool open_ = false;
-const char *const kDevice = HOST_MOBILE ? T("dispositivo", "device") : TARGET_OS_OSX ? "Mac" : "computer";  // whose clock the 3DS clock follows
+// whose clock the 3DS clock follows (a function: on Android the language can only be asked once SDL has started)
+const char *device() { return HOST_MOBILE ? T("dispositivo", "device") : TARGET_OS_OSX ? "Mac" : "computer"; }
 float fps = 0;
 bool by_pad = false;  // the last button was a gamepad's: the hint names its buttons
 
@@ -125,7 +126,7 @@ void cloud_rows(std::vector<Row> &r) {
     if (cloud_restart && !v.busy && !v.error.empty()) cloud_restart = false;
     r.push_back({T("Salvataggi nel cloud", "Cloud saves"), "", "", nullptr, nullptr, true});
     if (!v.configured) {
-        r.push_back({T("Collega…", "Connect…"), "", T("Prima copia la riga del tuo spazio, s3://<key ID>:<application key>@<endpoint>/<bucket>, poi scegli questa voce. Vale per tutti i giochi su questo ", "Copy your bucket's line first - s3://<key ID>:<application key>@<endpoint>/<bucket> - then select this. Every game on this ") + std::string(kDevice) + T(".", " uses it."),
+        r.push_back({T("Collega…", "Connect…"), "", T("Prima copia la riga del tuo spazio, s3://<key ID>:<application key>@<endpoint>/<bucket>, poi scegli questa voce. Vale per tutti i giochi su questo ", "Copy your bucket's line first - s3://<key ID>:<application key>@<endpoint>/<bucket> - then select this. Every game on this ") + std::string(device()) + T(".", " uses it."),
                      nullptr, [] {
                          char *str = SDL_GetClipboardText();
                          std::string why;
@@ -318,15 +319,15 @@ std::vector<Row> rows(Page p) {
     case CLOCK: {
         const s64 o = s.clock_offset;
         r.push_back({T("Orologio del 3DS", "3DS clock"), clock_text("%a %d %b %Y, %H:%M:%S"),
-                     o == 0 ? std::string(T("Segue l'orologio del ", "Follows the ")) + kDevice + T(".", "'s clock.")
-                            : std::string(T("Diverso dall'orologio del ", "Set apart from the ")) + kDevice + T(": continua da questa data.", "'s clock; it keeps running from there."),
+                     o == 0 ? std::string(T("Segue l'orologio del ", "Follows the ")) + device() + T(".", "'s clock.")
+                            : std::string(T("Diverso dall'orologio del ", "Set apart from the ")) + device() + T(": continua da questa data.", "'s clock; it keeps running from there."),
                      nullptr, nullptr, true});
         r.push_back({T("Anno", "Year"), clock_text("%Y"), "", [](int d) { shift_clock(&tm::tm_year, d); }});
         r.push_back({T("Mese", "Month"), clock_text("%B"), "", [](int d) { shift_clock(&tm::tm_mon, d); }});
         r.push_back({T("Giorno", "Day"), clock_text("%d"), "", [](int d) { shift_clock(&tm::tm_mday, d); }});
         r.push_back({T("Ora", "Hour"), clock_text("%H"), "", [](int d) { shift_clock(&tm::tm_hour, d); }});
         r.push_back({T("Minuto", "Minute"), clock_text("%M"), "", [](int d) { shift_clock(&tm::tm_min, d); }});
-        r.push_back({std::string(T("Usa l'orologio del ", "Use the ")) + kDevice + T("", "'s clock"), "", T("I giochi leggono l'orologio quando serve, e alcuni si accorgono se cambia.", "Games read the clock when they need it; some notice when it moves."),
+        r.push_back({std::string(T("Usa l'orologio del ", "Use the ")) + device() + T("", "'s clock"), "", T("I giochi leggono l'orologio quando serve, e alcuni si accorgono se cambia.", "Games read the clock when they need it; some notice when it moves."),
                      nullptr, [&s] { s.clock_offset = 0; }});
         break;
     }
