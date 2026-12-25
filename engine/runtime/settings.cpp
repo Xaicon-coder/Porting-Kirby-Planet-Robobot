@@ -90,6 +90,8 @@ void settings_load() {
     s.story = std::clamp(s.story, 0, story::MODES - 1);
     num("deadzone", s.deadzone);
     num("launcher", s.launcher);
+    num("launcher_sounds", s.launcher_sounds);
+    num("launcher_motion", s.launcher_motion);
     num("updates", s.updates);
     for (int i = 0; i < BIND_COUNT; i++) num((std::string("key_") + kBindNames[i]).c_str(), s.key[i]);
     for (int i = 0; i < BIND_BUTTONS; i++) num((std::string("pad_") + kBindNames[i]).c_str(), s.pad[i]);
@@ -133,7 +135,8 @@ void settings_save() {
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
       << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
-      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nupdates=" << s.updates
+      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
+      << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
       << "\nstory=" << s.story << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
@@ -157,16 +160,21 @@ bool save_exists() {
     return dir_bytes(kernel::save_root() + "/savedata") > 0 || fs::exists(kernel::save_root() + "/extdata", ec);
 }
 
-std::string save_summary() {
+time_t save_written() {
     const fs::path p = kernel::save_root() + "/savedata";
     std::error_code ec;
-    if (!save_exists()) return lang::T("Ancora nessuno", "No save yet");
     time_t newest = 0;
     for (auto it = fs::recursive_directory_iterator(p, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
         struct stat st;
         if (it->is_regular_file(ec) && stat(it->path().string().c_str(), &st) == 0) newest = std::max(newest, st.st_mtime);
     }
-    u64 bytes = dir_bytes(p) + dir_bytes(kernel::save_root() + "/extdata");
+    return newest;
+}
+
+std::string save_summary() {
+    if (!save_exists()) return lang::T("Ancora nessuno", "No save yet");
+    const time_t newest = save_written();
+    u64 bytes = dir_bytes(kernel::save_root() + "/savedata") + dir_bytes(kernel::save_root() + "/extdata");
     const std::string when = newest ? lang::date(lang::T(", scritto il %d %b alle %H:%M", ", last written %d %b %H:%M"), *localtime(&newest)) : "";
     return std::to_string((bytes + 1023) / 1024) + " KB" + when;
 }

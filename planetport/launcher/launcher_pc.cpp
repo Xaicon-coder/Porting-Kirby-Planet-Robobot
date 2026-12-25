@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -18,7 +19,11 @@
 #include <unistd.h>
 
 #include "aggiorna.h"
+#include "scena.h"
+#include "suoni.h"
 #include "../prepara/prepara.h"
+#include "coop.h"
+#include "kernel.h"
 #include "lang.h"
 #include "loader.h"
 #include "platform.h"
@@ -34,71 +39,40 @@ namespace {
 const unsigned char kIcona[] = {
 #include "icona.inc"
 };
+const unsigned char kNormale[] = {
+#include "mplus1p-normale.inc"
+};
+const unsigned char kGrassetto[] = {
+#include "mplus1p-grassetto.inc"
+};
 
 bool italiano() { return lang::italian(); }
 
 // ---- finestra e disegno
 SDL_Window *fin;
 SDL_Renderer *ren;
-SDL_Texture *logo;
 std::vector<SDL_Gamepad *> pad;
 float k = 1, W = 0, H = 0;  // k: pixel per unità; W x H: finestra in pixel
 
 using Colore = SDL_FColor;
 constexpr Colore rgb(unsigned c, float a = 1) { return {(c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, a}; }
-constexpr Colore kSfondo1 = rgb(0x2B1B5A), kSfondo2 = rgb(0x120A2E), kRosa = rgb(0xF5568F), kViola = rgb(0x9A2C93),
-                 kPesca = rgb(0xFF9A9E), kAzzurro = rgb(0x5FD9FF), kBianco = rgb(0xFFFFFF), kGrigio = rgb(0xB9B0D6);
+constexpr Colore kBianco = rgb(0xFFFFFF);
 
 std::map<std::string, text::Texture> testi;
 void svuota_testi() {
     for (auto &[c, t] : testi) SDL_DestroyTexture(t.tex);
     testi.clear();
 }
-const text::Texture &testo(const std::string &s, float px, Colore c, bool grassetto) {
-    char chiave[64];
-    snprintf(chiave, sizeof chiave, "|%.1f|%d|%d|%d|%d", px, (int)(c.r * 255), (int)(c.g * 255), (int)(c.b * 255), grassetto);
-    if (auto it = testi.find(s + chiave); it != testi.end()) return it->second;
-    if (testi.size() > 500) svuota_testi();
-    const SDL_Color c8{(Uint8)(c.r * 255), (Uint8)(c.g * 255), (Uint8)(c.b * 255), 255};
-    return testi[s + chiave] = text::render(ren, s, px, c8, grassetto);
-}
 enum Allinea { SX, CENTRO, DX };
-// scrive s con il centro della riga a y; dimensione in unità
-float scrivi(const std::string &s, float x, float y, float dim, Colore c, bool grassetto = false, Allinea a = SX) {
-    if (s.empty()) return 0;
-    const text::Texture &t = testo(s, dim * k, c, grassetto);
-    if (!t.tex) return 0;
-    const SDL_FRect d{std::round(x - (a == CENTRO ? t.w / 2.0f : a == DX ? (float)t.w : 0)), std::round(y - t.h / 2.0f), (float)t.w, (float)t.h};
-    SDL_RenderTexture(ren, t.tex, nullptr, &d);
-    return (float)t.w;
-}
-std::vector<std::string> a_capo(const std::string &s, float dim, float largo) {
-    std::vector<std::string> righe;
-    std::string riga;
-    for (size_t i = 0; i < s.size();) {
-        size_t j = s.find(' ', i);
-        if (j == std::string::npos) j = s.size();
-        const std::string parola = s.substr(i, j - i), nuova = riga.empty() ? parola : riga + " " + parola;
-        if (!riga.empty() && text::width(nuova, dim * k, false) > largo) righe.push_back(riga), riga = parola;
-        else riga = nuova;
-        i = j + 1;
-    }
-    if (!riga.empty()) righe.push_back(riga);
-    return righe;
-}
 
-// un rettangolo arrotondato con i bordi sfumati di un pixel; il colore va da a (sinistra) a b (destra)
-void riquadro(const SDL_FRect &r, float raggio, Colore a, Colore b) {
+// un rettangolo arrotondato con i bordi sfumati di un pixel
+void riquadro(const SDL_FRect &r, float raggio, Colore c) {
     if (r.w <= 0 || r.h <= 0) return;
     raggio = std::min({raggio, r.w / 2, r.h / 2});
     constexpr int kArco = 8;
     std::vector<SDL_Vertex> v;
     std::vector<int> ix;
-    auto colore = [&](float x) {
-        const float t = std::clamp((x - r.x) / r.w, 0.0f, 1.0f);
-        return Colore{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
-    };
-    v.push_back({{r.x + r.w / 2, r.y + r.h / 2}, colore(r.x + r.w / 2), {}});
+    v.push_back({{r.x + r.w / 2, r.y + r.h / 2}, c, {}});
     const SDL_FPoint centri[4] = {{r.x + r.w - raggio, r.y + r.h - raggio}, {r.x + raggio, r.y + r.h - raggio},
                                   {r.x + raggio, r.y + raggio}, {r.x + r.w - raggio, r.y + raggio}};
     for (int q = 0; q < 4; q++)
@@ -106,10 +80,8 @@ void riquadro(const SDL_FRect &r, float raggio, Colore a, Colore b) {
             const float g = (q + (float)i / kArco) * (float)M_PI / 2, cx = std::cos(g), cy = std::sin(g);
             const float dentro = std::max(0.0f, raggio - 0.5f), fuori = raggio + 0.5f;
             const SDL_FPoint pd{centri[q].x + cx * dentro, centri[q].y + cy * dentro}, pf{centri[q].x + cx * fuori, centri[q].y + cy * fuori};
-            Colore c = colore(pd.x);
             v.push_back({pd, c, {}});
-            c.a = 0;
-            v.push_back({pf, c, {}});
+            v.push_back({pf, {c.r, c.g, c.b, 0}, {}});
         }
     const int n = 4 * (kArco + 1);
     for (int i = 0; i < n; i++) {
@@ -118,15 +90,7 @@ void riquadro(const SDL_FRect &r, float raggio, Colore a, Colore b) {
     }
     SDL_RenderGeometry(ren, nullptr, v.data(), (int)v.size(), ix.data(), (int)ix.size());
 }
-void riquadro(const SDL_FRect &r, float raggio, Colore c) { riquadro(r, raggio, c, c); }
-
-void sfondo() {
-    SDL_Vertex v[4] = {{{0, 0}, kSfondo1, {}}, {{W, 0}, rgb(0x1F1346), {}}, {{0, H}, rgb(0x1F1346), {}}, {{W, H}, kSfondo2, {}}};
-    const int ix[6] = {0, 1, 2, 1, 3, 2};
-    SDL_RenderGeometry(ren, nullptr, v, 4, ix, 6);
-    static const float stelle[][3] = {{0.93f, 0.05f, 3}, {0.97f, 0.44f, 2}, {0.62f, 0.035f, 1.5f}, {0.27f, 0.79f, 2}, {0.985f, 0.72f, 1.5f}};
-    for (auto &s : stelle) riquadro({s[0] * W - s[2] * k, s[1] * H - s[2] * k, 2 * s[2] * k, 2 * s[2] * k}, s[2] * k, rgb(0xFFFFFF, 0.55f));
-}
+Uint64 aperto_da;  // (il tempo dello sfondo)
 
 void apri_finestra() {
     if (fin) return;
@@ -136,17 +100,18 @@ void apri_finestra() {
     SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) FATAL("SDL_Init: %s\n", SDL_GetError());
-    fin = SDL_CreateWindow("PlanetPort", 1120, 700, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    fin = SDL_CreateWindow("PlanetPort", 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!fin) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
-    SDL_SetWindowMinimumSize(fin, 800, 500);
+    SDL_SetWindowMinimumSize(fin, 854, 480);
     ren = SDL_CreateRenderer(fin, nullptr);
     if (!ren) FATAL("SDL_CreateRenderer: %s\n", SDL_GetError());
     SDL_SetRenderVSync(ren, 1);
     if (SDL_Surface *s = SDL_LoadPNG_IO(SDL_IOFromConstMem(kIcona, sizeof kIcona), true)) {
         SDL_SetWindowIcon(fin, s);
-        logo = SDL_CreateTextureFromSurface(ren, s);
         SDL_DestroySurface(s);
     }
+    text::use_font(kNormale, sizeof kNormale, kGrassetto, sizeof kGrassetto);
+    aperto_da = SDL_GetTicksNS();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
     for (int i = 0; i < n; i++)
@@ -157,8 +122,8 @@ void chiudi_finestra() {
     svuota_testi();
     for (SDL_Gamepad *g : pad) SDL_CloseGamepad(g);
     pad.clear();
-    if (logo) SDL_DestroyTexture(logo);
-    logo = nullptr;
+    scena::libera();
+    text::use_font(nullptr, 0, nullptr, 0);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(fin);
     ren = nullptr;
@@ -169,13 +134,8 @@ void inizia_fotogramma() {
     SDL_GetCurrentRenderOutputSize(ren, &w, &h);
     if ((float)w != W || (float)h != H) svuota_testi();
     W = (float)w, H = (float)h;
-    k = std::max(0.4f, std::min(W / 1120, H / 700));
+    k = std::max(0.4f, std::min(W / 1280, H / 720));
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    sfondo();
-}
-void disegna_logo(float x, float y, float lato) {
-    const SDL_FRect d{x, y, lato, lato};
-    if (logo) SDL_RenderTexture(ren, logo, nullptr, &d);
 }
 
 // ---- comandi: gli eventi di mouse, tastiera e controller come poche azioni
@@ -239,7 +199,7 @@ void collega_controller(const SDL_Event &ev) {
 }
 
 // Per le prove automatiche, PLANETPORT_PROVA_LAUNCHER="passo,passo,...", uno per fotogramma: tasto:<nome SDL>,
-// clic:<x>/<y> (unità della finestra 1120x700), foto:<file.png>, aspetta:<fotogrammi>, esiste:<file> (lo aspetta), esci; un controller finto con
+// clic:<x>/<y> (unità della finestra 1280x720), finestra:<l>/<a> (la sua misura), foto:<file.png>, aspetta:<fotogrammi>, esiste:<file> (lo aspetta), esci; un controller finto con
 // trascina:<file> (sulla finestra), pad:<vendor>:<product> (esadecimali), che resta collegato anche nel gioco,
 // e premi:<tasto SDL> o lascia:<tasto SDL>
 struct Prova {
@@ -299,6 +259,10 @@ struct Prova {
                 SDL_SetJoystickVirtualAxis(finto, g, SDL_JOYSTICK_AXIS_MIN);
         } else if (p.rfind("premi:", 0) == 0 || p.rfind("lascia:", 0) == 0) {
             SDL_SetJoystickVirtualButton(finto, atoi(a.c_str()), p[0] == 'p');
+        } else if (p.rfind("finestra:", 0) == 0) {
+            int w = 0, h = 0;
+            sscanf(a.c_str(), "%d/%d", &w, &h);
+            SDL_SetWindowSize(fin, w, h);
         } else if (p.rfind("aspetta:", 0) == 0) {
             attesa = atoi(a.c_str());
         } else if (p == "esci") {
@@ -346,15 +310,14 @@ struct Riga {
     bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
     bool scelta() const { return !titolo && (cambia || attiva); }
 };
-enum Scheda { GIOCA, GRAFICA, SCHERMI, AUDIO, CONTROLLER, AGGIORNAMENTI, SCHEDE };
+enum Scheda { GRAFICA, SCHERMI, AUDIO, CONTROLLER, LAUNCHER, SCHEDE };
 const char *nome_scheda(int s) {
     switch (s) {
-    case GIOCA: return T("Gioca", "Play");
     case GRAFICA: return T("Grafica", "Graphics");
     case SCHERMI: return T("Schermi", "Screens");
     case AUDIO: return T("Audio e velocità", "Audio & speed");
     case CONTROLLER: return T("Comandi", "Controls");
-    default: return T("Aggiornamenti", "Updates");
+    default: return "Launcher";
     }
 }
 
@@ -554,38 +517,133 @@ std::string batteria(SDL_Gamepad *g) {
     return p >= 0 && (s == SDL_POWERSTATE_ON_BATTERY || s == SDL_POWERSTATE_CHARGING) ? std::to_string(p) + "%" : "";
 }
 
+void righe_aggiornamenti(std::vector<Riga> &r) {
+    using aggiorna::Fase;
+    Settings &s = g_settings;
+    r.push_back(titolo(T("Versione installata", "Installed version"), aggiorna::versione_attuale()));
+    if (!aggiorna::disponibile()) {
+        r.push_back(titolo(T("Su Mac si aggiorna dai sorgenti", "On a Mac, update from the source")));
+        return;
+    }
+    const char *const modi[] = {T("Mai", "Never"), T("Avvisami", "Tell me"), T("Installa da solo", "Install by itself")};
+    Riga a;
+    a.nome = T("All'avvio del launcher", "When the launcher starts");
+    a.valore = modi[s.updates];
+    a.nota = T("Il controllo chiede a GitHub l'elenco delle versioni. Senza il tuo consenso non parte nessuna richiesta.",
+               "The check asks GitHub for the list of versions. Nothing is sent unless you turn it on.");
+    a.cambia = [](int d) { ruota(g_settings.updates, {0, 1, 2}, d); };
+    r.push_back(a);
+    const aggiorna::Vista v = aggiorna::vista();
+    Riga c;
+    c.nome = T("Cerca adesso", "Check now");
+    c.attiva = [] { aggiorna::avvia(false); };
+    switch (v.fase) {
+    case Fase::Fermo: break;
+    case Fase::Cerco: c.valore = T("Sto cercando…", "Checking…"); break;
+    case Fase::Aggiornato: c.valore = T("Nessuna versione più recente", "No newer version"); break;
+    case Fase::Errore:
+        c.valore = T("Non riuscito", "Failed");
+        c.nota = v.errore;
+        break;
+    case Fase::Disponibile:
+        if (aggiorna::installabile()) {
+            c.nome = T("Installa la versione ", "Install version ") + v.versione;
+            c.attiva = [] { aggiorna::avvia(true); };
+            c.nota = T("I salvataggi e i file del gioco restano dove sono.", "Saves and game files stay where they are.");
+        } else {
+            c.nome = T("Apri la pagina della versione ", "Open the page of version ") + v.versione;
+            c.attiva = [p = v.pagina] {
+                if (p.rfind("https://github.com/", 0) == 0) SDL_OpenURL(p.c_str());
+            };
+            c.nota = T("Questa copia è compilata dai sorgenti: si aggiorna da lì.", "This copy was built from the source: update it from there.");
+        }
+        break;
+    case Fase::Scarico: {
+        c.nome = T("Scarico la versione ", "Downloading version ") + v.versione;
+        c.valore = std::to_string((int)(v.avanzamento * 100)) + "%";
+        c.livello = v.avanzamento;
+        c.attiva = nullptr;
+        c.titolo = true;
+        break;
+    }
+    case Fase::Installato:
+        c.nome = T("Riavvia PlanetPort", "Restart PlanetPort");
+        c.valore = T("Versione ", "Version ") + v.versione;
+        c.attiva = [] { riavvia(); };
+        break;
+    }
+    r.push_back(c);
+}
+
+// ---- l'immagine di sfondo scelta da chi gioca: una copia PNG accanto alle impostazioni, solo su questo computer
+SDL_Texture *immagine_sfondo;
+std::string file_sfondo() { return kernel::config_root() + "/launcher-background.png"; }
+void carica_sfondo() {
+    SDL_DestroyTexture(immagine_sfondo);
+    immagine_sfondo = nullptr;
+    std::error_code e;
+    if (!std::filesystem::exists(file_sfondo(), e)) return;
+    if (SDL_Surface *s = SDL_LoadPNG(file_sfondo().c_str())) {
+        immagine_sfondo = SDL_CreateTextureFromSurface(ren, s);
+        SDL_DestroySurface(s);
+        if (immagine_sfondo) SDL_SetTextureBlendMode(immagine_sfondo, SDL_BLENDMODE_NONE);
+    }
+}
+bool metti_sfondo(const std::string &da) {
+    SDL_Surface *s = SDL_LoadPNG(da.c_str());
+    if (!s) return false;
+    // (non più grande di quanto serva: le schede video vecchie hanno poca memoria)
+    if (const float q = std::min(1.0f, std::min(2560.0f / s->w, 1440.0f / s->h)); q < 1)
+        if (SDL_Surface *p = SDL_ScaleSurface(s, std::max(1, (int)(s->w * q)), std::max(1, (int)(s->h * q)), SDL_SCALEMODE_LINEAR)) SDL_DestroySurface(s), s = p;
+    const std::string nuovo = file_sfondo() + ".tmp";
+    std::error_code e;
+    const bool ok = SDL_SavePNG(s, nuovo.c_str());
+    SDL_DestroySurface(s);
+    if (ok) std::filesystem::rename(nuovo, file_sfondo(), e);
+    if (ok && !e) carica_sfondo();
+    return ok && !e;
+}
+// la risposta della finestra del sistema arriva da un altro thread
+std::mutex sfondo_mtx;
+std::string sfondo_scelto;
+bool sfondo_rifiutato;
+void SDLCALL sfondo_dal_sistema(void *, const char *const *file, int) {
+    std::lock_guard l(sfondo_mtx);
+    if (file && file[0]) sfondo_scelto = file[0];
+}
+void sfondo_da_mettere() {  // (a ogni fotogramma)
+    std::string f;
+    {
+        std::lock_guard l(sfondo_mtx);
+        f.swap(sfondo_scelto);
+    }
+    if (!f.empty()) sfondo_rifiutato = !metti_sfondo(f);
+}
+
+// il programma di chi entra nella partita di un altro (planetport/rete), se c'è
+std::string secondo_giocatore() {
+    std::error_code e;
+#ifdef _WIN32
+    const char *const nomi[] = {"PlanetPort Player 2.exe", "rete/planetport-player2.exe"};
+#else
+    const char *const nomi[] = {"PlanetPort Player 2", "rete/planetport-player2"};
+#endif
+    const auto qui = std::filesystem::path(platform::exe_path()).parent_path();
+    for (const char *n : nomi)
+        if (const auto p = qui / n; std::filesystem::is_regular_file(p, e)) return p.string();
+    return "";
+}
+void apri_programma(const std::string &p) {
+    const char *const arg[] = {p.c_str(), nullptr};
+    SDL_Process *q = SDL_CreateProcess(arg, false);
+    if (!q) LOG("launcher: %s\n", SDL_GetError());
+    SDL_DestroyProcess(q);  // (continua da solo)
+}
+
 std::vector<Riga> righe(int scheda) {
     std::vector<Riga> r;
     Settings &s = g_settings;
     switch (scheda) {
-    case GIOCA: {
-        if (story::available()) {
-            Riga st;
-            st.nome = T("Storia", "Story");
-            st.valore = s.story == story::HARD ? T("Difficile", "Hard") : T("Originale", "Original");
-            st.nota = s.story == story::HARD
-                          ? T("La stessa storia, molto più dura: colpi doppi, cure dimezzate, nemici e boss con più vita. Ha un salvataggio suo.",
-                              "The same story, much harder: double damage, half healing, tougher enemies and bosses. It has its own save.")
-                          : T("Il gioco com'è nato. La storia difficile ha un salvataggio separato.",
-                              "The game as it was made. The hard story keeps a separate save.");
-            st.cambia = [](int d) { s.story = (s.story + d + story::MODES) % story::MODES; };
-            r.push_back(st);
-        }
-        r.push_back(riga_qualita());
-        r.push_back(riga_fotogrammi());
-        r.push_back(interruttore(T("Schermo intero", "Fullscreen"), s.fullscreen, T("Anche in gioco, con F11.", "In the game too, with F11.")));
-        Riga c;
-        c.nome = "Controller";
-        const char *nome = pad.empty() ? nullptr : SDL_GetGamepadName(pad[0]);
-        c.valore = pad.empty() ? T("Nessuno: si gioca con la tastiera", "None: the keyboard plays") : nome ? nome : "Controller";
-        if (pad.size() > 1) c.valore += " +" + std::to_string(pad.size() - 1);
-        c.titolo = true;
-        r.push_back(c);
-        r.push_back(interruttore(T("Apri il launcher all'avvio", "Open the launcher at start"), s.launcher,
-                                 T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (Esc), alla voce Torna al launcher.",
-                                   "Off: the game starts right away. The in-game menu (Esc) brings it back.")));
-        break;
-    }
     case GRAFICA: {
         r.push_back(riga_qualita());
         r.push_back(riga_fotogrammi());
@@ -732,99 +790,297 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(z);
         break;
     }
-    case AGGIORNAMENTI: {
-        using aggiorna::Fase;
-        r.push_back(titolo(T("Versione installata", "Installed version"), aggiorna::versione_attuale()));
-        if (!aggiorna::disponibile()) {
-            r.push_back(titolo(T("Su Mac si aggiorna dai sorgenti", "On a Mac, update from the source")));
-            break;
+    case LAUNCHER:
+        righe_aggiornamenti(r);
+        r.push_back(interruttore(T("Apri il launcher all'avvio", "Open the launcher at start"), s.launcher,
+                                 T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (Esc), alla voce Torna al launcher.",
+                                   "Off: the game starts right away. The in-game menu (Esc) brings it back.")));
+        r.push_back(interruttore(T("Suoni del launcher", "Launcher sounds"), s.launcher_sounds, T("Le note quando scegli e confermi.", "The notes when you choose and confirm.")));
+        r.push_back(interruttore(T("Sfondo animato", "Moving background"), s.launcher_motion,
+                                 T("Spento, il launcher lavora solo quando premi qualcosa: utile sui computer vecchi e a batteria.",
+                                   "Off: the launcher only works when you press something, for old computers and laptops on battery.")));
+        {
+            Riga i;
+            i.nome = T("Immagine di sfondo", "Background picture");
+            i.valore = sfondo_rifiutato ? T("Non è un PNG leggibile", "Not a readable PNG") : immagine_sfondo ? T("La tua", "Yours") : T("Stelle e ingranaggi", "Stars and gears");
+            i.nota = immagine_sfondo ? T("Premi per tornare alle stelle e agli ingranaggi.", "Press to go back to the stars and gears.")
+                                     : T("Scegli un PNG, per esempio una foto del tuo gioco, o trascinalo qui. Resta su questo computer.", "Choose a PNG, such as a picture of your game, or drop it here. It stays on this computer.");
+            i.attiva = [] {
+                sfondo_rifiutato = false;
+                if (immagine_sfondo) {
+                    std::error_code e;
+                    std::filesystem::remove(file_sfondo(), e);
+                    return carica_sfondo();
+                }
+                static const SDL_DialogFileFilter filtri[] = {{"PNG", "png"}};
+                SDL_ShowOpenFileDialog(sfondo_dal_sistema, nullptr, fin, filtri, 1, nullptr, false);
+            };
+            r.push_back(i);
         }
-        const char *const modi[] = {T("Mai", "Never"), T("Avvisami", "Tell me"), T("Installa da solo", "Install by itself")};
-        Riga a;
-        a.nome = T("All'avvio del launcher", "When the launcher starts");
-        a.valore = modi[s.updates];
-        a.nota = T("Il controllo chiede a GitHub l'elenco delle versioni. Senza il tuo consenso non parte nessuna richiesta.",
-                   "The check asks GitHub for the list of versions. Nothing is sent unless you turn it on.");
-        a.cambia = [](int d) { ruota(s.updates, {0, 1, 2}, d); };
-        r.push_back(a);
-        const aggiorna::Vista v = aggiorna::vista();
-        Riga c;
-        c.nome = T("Cerca adesso", "Check now");
-        c.attiva = [] { aggiorna::avvia(false); };
-        switch (v.fase) {
-        case Fase::Fermo: break;
-        case Fase::Cerco: c.valore = T("Sto cercando…", "Checking…"); break;
-        case Fase::Aggiornato: c.valore = T("Nessuna versione più recente", "No newer version"); break;
-        case Fase::Errore:
-            c.valore = T("Non riuscito", "Failed");
-            c.nota = v.errore;
-            break;
-        case Fase::Disponibile:
-            if (aggiorna::installabile()) {
-                c.nome = T("Installa la versione ", "Install version ") + v.versione;
-                c.attiva = [] { aggiorna::avvia(true); };
-                c.nota = T("I salvataggi e i file del gioco restano dove sono.", "Saves and game files stay where they are.");
-            } else {
-                c.nome = T("Apri la pagina della versione ", "Open the page of version ") + v.versione;
-                c.attiva = [p = v.pagina] {
-                    if (p.rfind("https://github.com/", 0) == 0) SDL_OpenURL(p.c_str());
-                };
-                c.nota = T("Questa copia è compilata dai sorgenti: si aggiorna da lì.", "This copy was built from the source: update it from there.");
-            }
-            break;
-        case Fase::Scarico: {
-            c.nome = T("Scarico la versione ", "Downloading version ") + v.versione;
-            c.valore = std::to_string((int)(v.avanzamento * 100)) + "%";
-            c.livello = v.avanzamento;
-            c.attiva = nullptr;
-            c.titolo = true;
-            break;
+        if (const std::string p = secondo_giocatore(); !p.empty()) {
+            Riga u;
+            u.nome = T("Unisciti a un amico", "Join a friend");
+            u.nota = T("Apre PlanetPort Player 2: serve solo l'invito che ti ha mandato chi ospita la partita.", "Opens PlanetPort Player 2: all it needs is the invite from the friend who hosts.");
+            u.attiva = [p] { apri_programma(p); };
+            r.push_back(u);
         }
-        case Fase::Installato:
-            c.nome = T("Riavvia PlanetPort", "Restart PlanetPort");
-            c.valore = T("Versione ", "Version ") + v.versione;
-            c.attiva = [] { riavvia(); };
-            break;
-        }
-        r.push_back(c);
         break;
-    }
     }
     return r;
 }
 
 bool dentro(const SDL_FRect &r, float x, float y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
 
-// un pulsante grande; quello scelto ha il bordo bianco
-void pulsante(const SDL_FRect &r, const std::string &s, bool scelto, float dim, bool pieno = true) {
-    const float b = 3 * k;
-    if (scelto) riquadro({r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b}, r.h / 2 + b, kBianco);
-    if (pieno) riquadro(r, r.h / 2, kRosa, kViola);
-    else riquadro(r, r.h / 2, rgb(0x4A3A86));
-    scrivi(s, r.x + r.w / 2, r.y + r.h / 2, dim, kBianco, true, CENTRO);
+// ---- le scritte: bianche o di un colore, con il bordo blu notte dei menu
+struct Stile {
+    unsigned sopra, sotto, bordo;
+    float spesso;  // del bordo, in unità
+    float largo;   // spazio tra le lettere, rispetto alla dimensione
+    bool nero;     // il carattere più pesante
+};
+constexpr Stile kTitolo{0xFFFFFF, 0xFFFFFF, 0x08204A, 3.5f, 0.03f, true}, kScelto{0xFFFFFF, 0xC4F53C, 0x08204A, 4, 0.03f, true},
+    kRiga{0xFFFFFF, 0xFFFFFF, 0x08275E, 2, 0.03f, false}, kRigaScelta{0xFFFFFF, 0xFFFFFF, 0xA85200, 2.5f, 0.03f, false},
+    kNota{0xFFFFFF, 0xFFFFFF, 0x08275E, 2, 0.02f, false}, kChiaro{0xA9DCFF, 0xA9DCFF, 0, 0, 0.03f, false}, kTasto{0xFFFFFF, 0xFFFFFF, 0, 0, 0.03f, false},
+    kAvviso{0xFFFFFF, 0xFFE27A, 0x7A2A00, 2, 0.02f, false}, kBuio{0x08204A, 0x08204A, 0, 0, 0.03f, false};
+
+int lettere_in(const std::string &s) {
+    return (int)std::count_if(s.begin(), s.end(), [](char c) { return ((unsigned char)c >> 6) != 2; });
+}
+float larghezza(const std::string &s, float dim, const Stile &st) { return text::width(s, dim * k, st.nero) + lettere_in(s) * dim * k * st.largo; }
+// con il centro della riga a y; massimo: la larghezza oltre cui si rimpicciolisce (in unità, 0: nessuna)
+float lettere(const std::string &s, float x, float y, float dim, const Stile &st, Allinea a = SX, float massimo = 0, float opaco = 1) {
+    if (s.empty()) return 0;
+    if (massimo > 0)
+        if (const float w = larghezza(s, dim, st); w > massimo * k) dim *= massimo * k / w;
+    char chiave[80];
+    snprintf(chiave, sizeof chiave, "|%.1f|%x|%x|%x|%.1f", dim, st.sopra, st.sotto, st.bordo, st.spesso);
+    auto it = testi.find(s + chiave);
+    text::Style t;
+    t.stroke = st.spesso * k, t.spacing = dim * k * st.largo;
+    if (it == testi.end()) {
+        if (testi.size() > 500) svuota_testi();
+        auto c8 = [](unsigned c) { return SDL_Color{(Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255}; };
+        t.top = c8(st.sopra), t.bottom = c8(st.sotto), t.outline = c8(st.bordo);
+        it = testi.emplace(s + chiave, text::render_styled(ren, s, dim * k, st.nero, t)).first;
+    }
+    const text::Texture &q = it->second;
+    if (!q.tex) return 0;
+    const float m = (float)text::styled_margin(t), w = q.w - 2 * m;
+    const SDL_FRect d{std::round(x - m - (a == CENTRO ? w / 2 : a == DX ? w : 0)), std::round(y - q.h / 2.0f), (float)q.w, (float)q.h};
+    SDL_SetTextureColorModFloat(q.tex, opaco, opaco, opaco);
+    SDL_SetTextureAlphaModFloat(q.tex, opaco);
+    SDL_RenderTexture(ren, q.tex, nullptr, &d);
+    return w;
+}
+std::vector<std::string> a_capo(const std::string &s, float dim, const Stile &st, float largo) {  // (in pixel)
+    std::vector<std::string> righe;
+    std::string riga;
+    for (size_t i = 0; i < s.size();) {
+        size_t j = s.find(' ', i);
+        if (j == std::string::npos) j = s.size();
+        const std::string parola = s.substr(i, j - i), nuova = riga.empty() ? parola : riga + " " + parola;
+        if (!riga.empty() && larghezza(nuova, dim, st) > largo) righe.push_back(riga), riga = parola;
+        else riga = nuova;
+        i = j + 1;
+    }
+    if (!riga.empty()) righe.push_back(riga);
+    return righe;
 }
 
-// ---- la finestra delle impostazioni
+// ---- pezzi comuni alle schermate. Il disegno è di 1280x720 unità, centrato in altezza; a destra segue la finestra
+float Y(float y) { return H / 2 + (y - 360) * k; }
+float destra(float x) { return W - (1280 - x) * k; }
+bool ferma_la_prova() {
+    static const bool f = getenv("PLANETPORT_PROVA_LAUNCHER") && !getenv("PLANETPORT_PROVA_ANIMAZIONI");
+    return f;
+}
+bool si_muove() { return g_settings.launcher_motion && !ferma_la_prova(); }
+scena::Vista vista() { return {W, H, k, H / 2, si_muove() ? (SDL_GetTicksNS() - aperto_da) / 1e9f : 0}; }
+
+// la barra di quello che è scelto (la sua riga comincia a y)
+void barra(float x, float y, float fino_a = 1) {
+    if (fino_a < 1) {
+        const SDL_Rect r{(int)((x - 2) * k), 0, (int)(694 * k * std::max(0.0f, fino_a)), (int)H};
+        SDL_SetRenderClipRect(ren, &r);
+    }
+    scena::disegna(ren, scena::BARRA, vista(), x * k, Y(y - 2));
+    if (fino_a < 1) SDL_SetRenderClipRect(ren, nullptr);
+}
+void freccia(float x, float y, int verso) {  // rossa, con la punta a x
+    const Colore c = rgb(0xEF3355);
+    const SDL_Vertex t[3] = {{{x, y}, c, {}}, {{x - verso * 14 * k, y - 9 * k}, c, {}}, {{x - verso * 14 * k, y + 9 * k}, c, {}}};
+    SDL_RenderGeometry(ren, nullptr, t, 3, nullptr, 0);
+}
+// una linguetta in basso, attaccata all'angolo: il tasto e che cosa fa
+SDL_FRect linguetta(bool a_destra, const std::string &tasto, const char *cosa) {
+    const bool lungo = lettere_in(tasto) > 1;  // (una lettera sta nel tondo; il nome di un tasto, da solo)
+    const float wt = lungo ? larghezza(tasto, 17, kChiaro) + 12 * k : 38 * k, wc = larghezza(cosa, 21, kTasto);
+    const float larga = std::max(200 * k, 40 * k + wt + wc + 62 * k), cy = H - 27 * k;
+    const float x0 = a_destra ? W - larga : 0;
+    const float dritto = larga - 70 * k;
+    const SDL_FRect piena{a_destra ? W - dritto : 0, H - 54 * k, dritto, 54 * k}, filo{piena.x, H - 54 * k, dritto, 3 * k};
+    const float bordo = std::round(piena.x + (a_destra ? 0 : piena.w));
+    scena::disegna(ren, scena::ANGOLO, vista(), bordo, H - 54 * k, 1, {1, 1, 1, 1}, a_destra);
+    SDL_SetRenderDrawColorFloat(ren, 0x07 / 255.0f, 0x74 / 255.0f, 0x80 / 255.0f, 1);
+    SDL_RenderFillRect(ren, &piena);
+    SDL_SetRenderDrawColorFloat(ren, 0x8F / 255.0f, 0xE9 / 255.0f, 0xE0 / 255.0f, 1);
+    SDL_RenderFillRect(ren, &filo);
+    float x = a_destra ? W - 40 * k - wc - wt : 40 * k;
+    if (lungo) {
+        lettere(tasto, x, cy, 17, kChiaro);
+    } else {
+        riquadro({x, cy - 15 * k, 30 * k, 30 * k}, 15 * k, kBianco);
+        riquadro({x + 3 * k, cy - 12 * k, 24 * k, 24 * k}, 12 * k, rgb(0x077480));
+        lettere(tasto, x + 15 * k, cy, 18, {0xFFFFFF, 0xFFFFFF, 0, 0, 0, true}, CENTRO);
+    }
+    lettere(cosa, x + wt, cy, 21, kTasto);
+    return {x0, H - 54 * k, larga, 54 * k};
+}
+std::string tasto_si() {
+    if (pad.empty()) return T("Invio", "Enter");
+    return nome_bottone(e_conferma(pad[0], SDL_GAMEPAD_BUTTON_SOUTH) ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST);
+}
+std::string tasto_no() {
+    if (pad.empty()) return "Esc";
+    return nome_bottone(e_conferma(pad[0], SDL_GAMEPAD_BUTTON_SOUTH) ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH);
+}
+
+// ---- storie e copie dei salvataggi
+bool due_storie() {
+    static const bool prova = getenv("PLANETPORT_PROVA_STORIE");  // (nelle prove, con un programma che non è Robobot)
+    return story::available() || prova;
+}
+int quante_storie() { return due_storie() ? (int)story::MODES : 1; }
+// i salvataggi di una storia per volta (prima di story::boot, che poi sceglie quella da giocare)
+struct Guarda {
+    explicit Guarda(int storia) { story::look_at(storia); }
+    ~Guarda() { story::look_at(story::ORIGINAL); }
+};
+std::string quando(const tm &t) {
+    const time_t ora = time(nullptr), ieri = ora - 86400;
+    auto stesso = [&](time_t g) {
+        const tm *q = localtime(&g);
+        return q->tm_year == t.tm_year && q->tm_yday == t.tm_yday;
+    };
+    return stesso(ora) ? lang::date(T("oggi, %H:%M", "today, %H:%M"), t) : stesso(ieri) ? lang::date(T("ieri, %H:%M", "yesterday, %H:%M"), t)
+                                                                           : lang::date("%d %B, %H:%M", t);
+}
+std::string maiuscola(std::string s) {
+    if (!s.empty()) s[0] = (char)toupper((unsigned char)s[0]);
+    return s;
+}
+std::string nome_copia(const SaveBackup &b) {
+    tm t{};
+    if (sscanf(b.name.c_str(), "%d-%d-%d %d.%d.%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) return b.name;
+    t.tm_year -= 1900, t.tm_mon -= 1, t.tm_isdst = -1;
+    mktime(&t);
+    return maiuscola(quando(t));
+}
+
 struct Launcher {
-    int scheda = GIOCA, scelta = 0;
-    bool su_gioca = true;  // il pulsante GIOCA è scelto (altrimenti la riga `scelta`)
-    float scorri = 0;
-    SDL_Texture *icona = nullptr;
+    enum Pagina { PRINCIPALE, SALVATAGGI, IMPOSTAZIONI } pagina = PRINCIPALE;
+    enum Tipo { STORIA, IN_DUE, V_SALVATAGGI, V_IMPOSTAZIONI, ESCI };
+    struct Scelta {
+        Tipo tipo;
+        int storia;
+        std::string nome, sotto;
+    };
+    struct Storia {
+        bool c_e = false;
+        time_t scritto = 0;
+        std::vector<SaveBackup> copie;
+        SDL_Texture *foto[2] = {};  // gli schermi come erano quando si è smesso
+    };
+    std::vector<Storia> storie;
+    std::vector<Scelta> menu;
+    int scelto = 0;        // nel menu principale
+    float da_scelta = 9;   // secondi da quando la voce è cambiata
+    // salvataggi: su un disco (riga -1) o su una riga (0: fai una copia; poi le copie della storia)
+    int disco = 0, riga = -1, conferma = -1, prima_copia = 0;
+    std::string detto;
+    int scheda = GRAFICA, scelta = 0, prima_riga = 0;
     std::vector<Riga> r;
-    // dove sono le cose, dal disegno, per il mouse
-    SDL_FRect zona_gioca{}, zona_schede[SCHEDE]{}, zona_righe{};
-    std::vector<SDL_FRect> zone;
+    float passo = 0, dentro_campo = 0, giro = 0, giro_a = 0;  // l'ingranaggio delle pagine fa uno scatto a ogni scelta
+    SDL_Texture *icona = nullptr;                              // quella del gioco, dalla copia di chi gioca
+    SDL_FRect zona_si{}, zona_no{}, zone_schede[SCHEDE]{};
+    std::vector<SDL_FRect> zone, zone_dischi;
 
-    static constexpr float kRiga = 50, kPasso = 56;
+    static constexpr int kRighe = 10, kCopie = 3;
 
-    void vai(int s) {
+    Launcher() {
+        for (int s = 0; s < quante_storie(); s++) {
+            storie.emplace_back();
+            leggi(s);
+            for (int i = 0; i < 2; i++) {
+                const std::string f = kernel::config_root() + (s == story::HARD ? "/story-hard" : "") + (i ? "/last-bottom.png" : "/last-top.png");
+                if (SDL_Surface *im = SDL_LoadPNG(f.c_str())) {
+                    storie[s].foto[i] = SDL_CreateTextureFromSurface(ren, im);
+                    SDL_DestroySurface(im);
+                }
+            }
+        }
+        if (std::vector<Uint32> px = smdh_icon(g_game.dir + "/exefs/icon.bin"); px.size() == 48 * 48) {
+            px = scena::ingrandita(px, 48);
+            icona = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, 192, 192);
+            SDL_UpdateTexture(icona, nullptr, px.data(), 192 * 4);
+            SDL_SetTextureBlendMode(icona, SDL_BLENDMODE_BLEND);
+        }
+        carica_sfondo();
+        fai_menu();
+        for (int i = 0; i < (int)menu.size(); i++)
+            if (menu[i].tipo == STORIA && menu[i].storia == g_settings.story) scelto = i;
+    }
+    ~Launcher() {
+        SDL_DestroyTexture(icona);
+        SDL_DestroyTexture(immagine_sfondo);
+        immagine_sfondo = nullptr;
+        for (Storia &s : storie)
+            for (SDL_Texture *t : s.foto) SDL_DestroyTexture(t);
+    }
+    void leggi(int s) {
+        const Guarda g(s);
+        storie[s].c_e = save_exists();
+        storie[s].scritto = save_written();
+        storie[s].copie = save_backups();
+    }
+    std::string ultimo(const Storia &s, const char *se_no) const {
+        return s.c_e && s.scritto ? T("Ultimo salvataggio: ", "Last save: ") + quando(*localtime(&s.scritto)) : se_no;
+    }
+    void fai_menu() {
+        menu.clear();
+        menu.push_back({STORIA, story::ORIGINAL, storie[0].c_e ? T("Continua", "Continue") : T("Inizia", "Start"), ultimo(storie[0], T("Una partita nuova", "A new game"))});
+        if (due_storie())
+            menu.push_back({STORIA, story::HARD, T("Storia difficile", "Hard story"), ultimo(storie[1], T("Colpi doppi, cure dimezzate", "Double damage, half healing"))});
+        if (coop::available()) menu.push_back({IN_DUE, 0, T("Gioca in due", "Play together"), T("In gioco, con Esc copi l'invito", "In the game, Esc copies the invite")});
+        menu.push_back({V_SALVATAGGI, 0, T("Salvataggi", "Saves"), due_storie() ? T("Due storie e le loro copie", "Two stories and their copies") : T("Il tuo salvataggio e le copie", "Your save and its copies")});
+        const auto fase = aggiorna::vista().fase;
+        const bool nuova = fase == aggiorna::Fase::Disponibile || fase == aggiorna::Fase::Installato;
+        menu.push_back({V_IMPOSTAZIONI, 0, T("Impostazioni", "Settings"), nuova ? T("C'è una versione nuova", "There is a new version") : T("Grafica, schermi, audio, comandi", "Graphics, screens, audio, controls")});
+        menu.push_back({ESCI, 0, T("Esci", "Quit"), T("Chiudi PlanetPort", "Close PlanetPort")});
+    }
+
+    // ---- scelte. Quelle che chiudono il launcher danno 1 (gioca) o 0 (esci); le altre -1
+    void scatto(int verso) { giro_a += verso * 4.5f; }
+    void vai(int i) {
+        i = (i + (int)menu.size()) % (int)menu.size();
+        if (i == scelto) return;
+        scelto = i, da_scelta = 0;
+        suoni::suona(suoni::SCELTA, i);
+    }
+    void vai_scheda(int s) {
         scheda = (s + SCHEDE) % SCHEDE;
-        assegno = -1;
-        scorri = 0;
-        su_gioca = false;
+        annulla_assegna();
         r = righe(scheda);
-        scelta = prossima(-1, 1);
-        if (scelta < 0) su_gioca = true;
+        prima_riga = 0;
+        scelta = std::max(0, prossima(-1, 1));
+        scatto(1);
+    }
+    void apri(Pagina p) {
+        pagina = p;
+        riga = conferma = -1, disco = 0, prima_copia = 0;
+        detto.clear();
+        if (p == IMPOSTAZIONI) vai_scheda(scheda);
+        suoni::suona(suoni::CONFERMA);
     }
     int prossima(int da, int d) const {
         for (int i = da + d; i >= 0 && i < (int)r.size(); i += d)
@@ -833,224 +1089,348 @@ struct Launcher {
     }
     void usa(int i, int d) {  // d 0: conferma
         if (i < 0 || i >= (int)r.size() || !r[i].scelta()) return;
-        const Riga riga = r[i];
-        if (riga.attiva) {
-            if (d == 0) riga.attiva();
+        const Riga q = r[i];
+        if (q.attiva) {
+            if (d != 0) return;
+            q.attiva();
         } else {
-            riga.cambia(d ? d : 1);
+            q.cambia(d ? d : 1);
         }
         settings_save();
+        suoni::suona(suoni::CAMBIO);
     }
-    void muovi(int d) {
-        if (su_gioca) {
-            if (d < 0)
-                if (const int i = prossima((int)r.size(), -1); i >= 0) su_gioca = false, scelta = i;
-            return;
+    int gioca(int storia, bool in_due) {
+        if (due_storie()) g_settings.story = storia;
+        if (in_due) setenv("PLANETPORT_COOP", "1", 1);  // (il gioco apre la stanza da solo)
+        else unsetenv("PLANETPORT_COOP");
+        settings_save();
+        return 1;
+    }
+    int usa_menu() {
+        const Scelta &s = menu[scelto];
+        switch (s.tipo) {
+        case STORIA: return gioca(s.storia, false);
+        case IN_DUE: return gioca(g_settings.story, true);
+        case V_SALVATAGGI: apri(SALVATAGGI); return -1;
+        case V_IMPOSTAZIONI: apri(IMPOSTAZIONI); return -1;
+        case ESCI: return 0;
         }
-        const int i = prossima(scelta, d);
-        if (i >= 0) scelta = i;
-        else if (d > 0) su_gioca = true;
+        return -1;
+    }
+    void vai_disco(int d) {
+        d = std::clamp(d, 0, (int)storie.size() - 1);
+        if (d == disco && riga < 0) return;
+        if (d != disco) prima_copia = 0;
+        scatto(d < disco ? -1 : 1);
+        disco = d, riga = conferma = -1;
+        detto.clear();
+        suoni::suona(suoni::SCELTA, d);
+    }
+    void vai_copia(int i) {
+        i = std::clamp(i, -1, (int)storie[disco].copie.size());
+        if (i == riga) return;
+        scatto(i < riga ? -1 : 1);
+        riga = i, conferma = -1;
+        detto.clear();
+        if (i >= 0) prima_copia = std::clamp(prima_copia, std::max(0, i - kCopie + 1), i);
+        suoni::suona(suoni::CAMBIO);
+    }
+    int usa_salvataggi() {
+        if (riga < 0) return gioca(disco, false);
+        const Guarda g(disco);
+        if (riga == 0) {
+            detto = !save_exists() ? T("Non c'è ancora niente da copiare.", "There is nothing to copy yet.")
+                    : save_backup_now() ? T("Copia fatta.", "Copy made.") : T("La copia non è riuscita.", "The copy failed.");
+        } else if (conferma != riga) {
+            conferma = riga;
+            suoni::suona(suoni::CAMBIO);
+            return -1;
+        } else {
+            const SaveBackup b = storie[disco].copie[riga - 1];
+            detto = save_restore(b) ? T("Fatto: si riparte da quella copia. Il salvataggio di prima è tra le copie.", "Done: you will play on from that copy. The save from before is among the copies.")
+                                    : T("Non è riuscito. Il salvataggio di prima è tra le copie.", "It failed. The save from before is among the copies.");
+            riga = 0, prima_copia = 0, conferma = -1;
+        }
+        leggi(disco);
+        fai_menu();
+        suoni::suona(suoni::CONFERMA);
+        return -1;
+    }
+    int conferma_qui() {
+        if (pagina == PRINCIPALE) return usa_menu();
+        if (pagina == SALVATAGGI) return usa_salvataggi();
+        usa(scelta, 0);
+        return -1;
+    }
+    void indietro() {
+        if (pagina == PRINCIPALE) return vai((int)menu.size() - 1);
+        if (conferma >= 0) conferma = -1;
+        else pagina = PRINCIPALE, annulla_assegna(), fai_menu();
+        suoni::suona(suoni::INDIETRO);
     }
 
-    void clic(float x, float y, bool &gioca) {
-        if (dentro(zona_gioca, x, y)) return void(gioca = true);
-        for (int i = 0; i < SCHEDE; i++)
-            if (dentro(zona_schede[i], x, y)) return vai(i);
-        if (!dentro(zona_righe, x, y)) return;
-        for (int i = 0; i < (int)zone.size() && i < (int)r.size(); i++) {
+    int clic(float x, float y) {
+        if (dentro(zona_no, x, y)) return pagina == PRINCIPALE ? 0 : (indietro(), -1);
+        if (dentro(zona_si, x, y)) return conferma_qui();
+        for (int i = 0; i < (int)zone.size(); i++) {
             const SDL_FRect &z = zone[i];
-            if (!dentro(z, x, y) || !r[i].scelta()) continue;
-            su_gioca = false;
-            scelta = i;
-            if (r[i].attiva || r[i].acceso >= 0) return usa(i, 0);
-            usa(i, x < z.x + z.w * 0.72f ? -1 : 1);  // (la freccia sinistra e quella destra)
-            return;
+            if (!dentro(z, x, y)) continue;
+            if (pagina == PRINCIPALE) return vai(i), usa_menu();
+            if (pagina == SALVATAGGI) return vai_copia(prima_copia + i), usa_salvataggi();
+            const int q = prima_riga + i;
+            if (q >= (int)r.size() || !r[q].scelta()) return -1;
+            scelta = q;
+            if (r[q].attiva) usa(q, 0);
+            else usa(q, x > z.x + 382 * k && x < z.x + 517 * k ? -1 : 1);  // (la metà del valore dalla parte della freccia)
+            return -1;
         }
+        for (int i = 0; i < (int)zone_dischi.size(); i++)
+            if (dentro(zone_dischi[i], x, y)) {
+                if (i == disco && riga < 0) return usa_salvataggi();
+                return vai_disco(i), -1;
+            }
+        if (pagina == IMPOSTAZIONI)
+            for (int i = 0; i < SCHEDE; i++)
+                if (dentro(zone_schede[i], x, y)) return vai_scheda(i), suoni::suona(suoni::SCELTA, i), -1;
+        return -1;
+    }
+    void passa(float x, float y) {  // il mouse si muove: sceglie quello che ha sotto
+        for (int i = 0; i < (int)zone.size(); i++)
+            if (dentro(zone[i], x, y)) {
+                if (pagina == PRINCIPALE) vai(i);
+                else if (pagina == SALVATAGGI) vai_copia(prima_copia + i);
+                else if (const int q = prima_riga + i; q != scelta && q < (int)r.size() && r[q].scelta()) scatto(q < scelta ? -1 : 1), scelta = q;
+                return;
+            }
+    }
+    void rotella(float d) {
+        const int n = d > 0 ? -1 : 1;
+        if (pagina == IMPOSTAZIONI) prima_riga = std::clamp(prima_riga + n, 0, std::max(0, (int)r.size() - kRighe));
+        else if (pagina == SALVATAGGI) prima_copia = std::clamp(prima_copia + n, 0, std::max(0, (int)storie[disco].copie.size() + 1 - kCopie));
+    }
+    int tasto(Azione a, int verso) {
+        if (a == GIOCA_ORA) return gioca(pagina == PRINCIPALE && menu[scelto].tipo == STORIA ? menu[scelto].storia : pagina == SALVATAGGI ? disco : g_settings.story, false);
+        if (a == INDIETRO) return indietro(), -1;
+        if (a == SCHEDA_PRIMA || a == SCHEDA_DOPO) {
+            if (pagina != IMPOSTAZIONI) scheda = a == SCHEDA_DOPO ? 0 : SCHEDE - 1, apri(IMPOSTAZIONI);
+            else vai_scheda(scheda + (a == SCHEDA_DOPO ? 1 : -1)), suoni::suona(suoni::SCELTA, scheda);
+            return -1;
+        }
+        if (a == CONFERMA) return conferma_qui();
+        const int su_giu = a == SU ? -1 : a == GIU ? 1 : 0;
+        if (pagina == PRINCIPALE) {
+            if (su_giu) vai(scelto + su_giu);
+        } else if (pagina == SALVATAGGI) {
+            if (su_giu) vai_copia(riga + su_giu);
+            else if (riga < 0) vai_disco(disco + verso);
+        } else if (su_giu) {
+            int i = prossima(scelta, su_giu);
+            if (i < 0) i = su_giu > 0 ? prossima(-1, 1) : prossima((int)r.size(), -1);
+            if (i >= 0 && i != scelta) {
+                scatto(su_giu), scelta = i;
+                prima_riga = std::clamp(prima_riga, std::max(0, i - kRighe + 1), i == prossima(-1, 1) ? 0 : i);
+                suoni::suona(suoni::CAMBIO);
+            }
+        } else {
+            usa(scelta, verso);
+        }
+        return -1;
     }
 
     // vero: gioca; falso: esci
     bool ciclo() {
-        if (const auto px = smdh_icon(g_game.dir + "/exefs/icon.bin"); !px.empty()) {
-            icona = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 48, 48);
-            if (icona) SDL_UpdateTexture(icona, nullptr, px.data(), 48 * 4);
-        }
-        r = righe(scheda);
-        scelta = prossima(-1, 1);
-        int esito = -1;
+        Uint64 prima = SDL_GetTicksNS();
+        int esito = -1, uguali = 0;
         while (esito < 0) {
-            bool gioca = false;
+            bool mosso = false;
             for (SDL_Event ev; SDL_PollEvent(&ev);) {
+                mosso = true;
                 collega_controller(ev);
-                r = righe(scheda);
+                if (pagina == IMPOSTAZIONI) r = righe(scheda);
                 if (ev.type == SDL_EVENT_QUIT) esito = 0;
-                if (assegna_evento(ev)) continue;
+                if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) sfondo_rifiutato = !metti_sfondo(ev.drop.data);
+                if (assegna_evento(ev) || esito >= 0) continue;
                 const float d = SDL_GetWindowPixelDensity(fin);
-                if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) clic(ev.button.x * d, ev.button.y * d, gioca);
-                if (ev.type == SDL_EVENT_MOUSE_MOTION) {
-                    const float x = ev.motion.x * d, y = ev.motion.y * d;
-                    if (dentro(zona_gioca, x, y)) su_gioca = true;
-                    if (dentro(zona_righe, x, y))
-                        for (int i = 0; i < (int)zone.size() && i < (int)r.size(); i++)
-                            if (dentro(zone[i], x, y) && r[i].scelta()) su_gioca = false, scelta = i;
-                }
-                if (ev.type == SDL_EVENT_MOUSE_WHEEL) scorri -= ev.wheel.y * kPasso;
-                switch (azione(ev)) {
-                case SU: muovi(-1), in_vista(); break;
-                case GIU: muovi(1), in_vista(); break;
-                case SINISTRA:
-                case DESTRA:
-                    if (!su_gioca) usa(scelta, azione_verso(ev));
-                    break;
-                case CONFERMA:
-                    if (su_gioca) gioca = true;
-                    else usa(scelta, 0);
-                    break;
-                case INDIETRO:
-                    if (scheda != GIOCA) vai(GIOCA);
-                    su_gioca = true;
-                    break;
-                case SCHEDA_PRIMA: vai(scheda - 1); break;
-                case SCHEDA_DOPO: vai(scheda + 1); break;
-                case GIOCA_ORA: gioca = true; break;
-                case NIENTE: break;
-                }
-                r = righe(scheda);
+                if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) esito = clic(ev.button.x * d, ev.button.y * d);
+                if (ev.type == SDL_EVENT_MOUSE_MOTION) passa(ev.motion.x * d, ev.motion.y * d);
+                if (ev.type == SDL_EVENT_MOUSE_WHEEL && ev.wheel.y) rotella(ev.wheel.y);
+                if (const Azione a = azione(ev); a != NIENTE && esito < 0) esito = tasto(a, a == SINISTRA || a == DESTRA ? azione_verso(ev) : 0);
             }
-            if (gioca && esito < 0) esito = 1;
+            sfondo_da_mettere();
             assegna_in_corso();
-            r = righe(scheda);
-            scelta = std::clamp(scelta, 0, std::max(0, (int)r.size() - 1));
-            if (!su_gioca && !r.empty() && !r[scelta].scelta()) {
-                const int i = prossima(scelta, 1);
-                if (i >= 0) scelta = i;
-                else su_gioca = true;
+            if (pagina == IMPOSTAZIONI) {
+                r = righe(scheda);
+                scelta = std::clamp(scelta, 0, std::max(0, (int)r.size() - 1));
+                if (!r.empty() && !r[scelta].scelta()) scelta = std::max({0, prossima(scelta, 1), prossima(scelta, -1)});
+                prima_riga = std::clamp(prima_riga, 0, std::max(0, (int)r.size() - kRighe));
             }
+            const Uint64 ora = SDL_GetTicksNS();
+            passo = ferma_la_prova() ? -1 : std::min(0.1f, (ora - prima) / 1e9f);
+            prima = ora;
+            avanza();
             disegna();
             mostra();
+            if (!suonato) suonato = true, suoni::apri(), suoni::suona(suoni::APERTURA);  // (dopo la prima immagine: aprire l'audio non la ritarda)
+            // con lo sfondo fermo non serve ridisegnare di continuo: si aspetta il prossimo evento
+            uguali = mosso ? 0 : uguali + 1;
+            if (!g_settings.launcher_motion && !ferma_la_prova() && uguali > 40) SDL_WaitEventTimeout(nullptr, 250);
         }
-        if (icona) SDL_DestroyTexture(icona);
+        if (esito == 1) {
+            suoni::suona(suoni::PARTENZA);
+            for (float t = ferma_la_prova() ? 1 : 0; t < 1;) {
+                const Uint64 ora = SDL_GetTicksNS();
+                passo = std::min(0.05f, (ora - prima) / 1e9f), prima = ora;
+                t += passo / 0.45f;
+                SDL_PumpEvents();
+                disegna();
+                scena::cerchio(ren, vista(), 1 - std::min(1.0f, t * t));
+                mostra();
+            }
+        }
         return esito == 1;
+    }
+    bool suonato = false;
+    void avanza() {
+        const float a = pagina == PRINCIPALE ? 0 : 1;
+        if (passo < 0) return void((da_scelta = 9, dentro_campo = a, giro = giro_a));
+        da_scelta += passo;
+        dentro_campo += (a - dentro_campo) * (1 - std::exp(-passo * 16));
+        if (std::abs(a - dentro_campo) < 0.002f) dentro_campo = a;
+        // (a scatti, come una ruota vera)
+        const float manca = giro_a - giro, q = 90 * passo;
+        giro = std::abs(manca) <= q ? giro_a : giro + (manca > 0 ? q : -q);
     }
     static int azione_verso(const SDL_Event &ev) {
         if (ev.type == SDL_EVENT_KEY_DOWN) return ev.key.scancode == SDL_SCANCODE_RIGHT ? 1 : -1;
         if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) return ev.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? 1 : -1;
         return ev.gaxis.value > 0 ? 1 : -1;
     }
-    void in_vista() {  // la riga scelta con tasti o controller non resta fuori
-        if (su_gioca || zona_righe.h <= 0) return;
-        const float alto = zona_righe.h / k, y = scelta * kPasso;
-        scorri = std::clamp(scorri, y + kRiga - alto, std::max(0.0f, y - (scelta == prossima(-1, 1) ? y : 0)));
-    }
 
-    void disegna_riga(const Riga &q, const SDL_FRect &z, bool scelto) {
-        const float cy = z.y + z.h / 2, m = 20 * k;
-        if (q.titolo) {
-            riquadro(z, 14 * k, rgb(0xFFFFFF, 0.04f));
-        } else {
-            if (scelto) riquadro({z.x - 2 * k, z.y - 2 * k, z.w + 4 * k, z.h + 4 * k}, 16 * k, kRosa, kPesca);
-            riquadro(z, 14 * k, scelto ? rgb(0x4B3A8E) : rgb(0x35276B));
+    // ---- disegno
+    void figura(float x, float y, float raggio, bool gioco, float stella, unsigned colore) {
+        if (gioco && icona) scena::tonda(ren, icona, x, y, raggio * k);
+        else scena::disegna(ren, scena::STELLA, vista(), x, y, stella, rgb(colore));
+    }
+    void disegna_menu() {
+        // (con molte voci il menu parte più in alto, per restare sopra le linguette)
+        float y = 118 - std::max(0.0f, (float)menu.size() * 72 + 76 - 520) / 2;
+        for (int i = 0; i < (int)menu.size(); i++) {
+            const Scelta &s = menu[i];
+            const float alta = i == scelto ? 148 : 72;
+            zone.push_back({60 * k, Y(y), 560 * k, alta * k});
+            if (i != scelto) {
+                lettere(s.nome, 94 * k, Y(y + 36), 36, kTitolo);
+            } else {
+                const float t = std::min(1.0f, da_scelta / 0.12f), x = 38 - 16 * (1 - t) * (1 - t), cima = y + 4;
+                scena::disegna(ren, scena::TARGA, vista(), x * k, Y(cima));
+                figura((x + 68) * k, Y(cima + 66), 41, s.tipo == STORIA && s.storia == story::ORIGINAL, 1, 0x3BC8BF);
+                lettere(s.nome, (x + 148) * k, Y(cima + 44.5f), 42, kScelto, SX, 330);
+                lettere(s.sotto, (x + 148) * k, Y(cima + 99), 19, kBuio, SX, 336);
+            }
+            y += alta;
         }
-        scrivi(q.nome, z.x + m, cy, 18, q.titolo ? kGrigio : kBianco, !q.titolo);
-        if (q.acceso >= 0) {
-            const SDL_FRect i{z.x + z.w - m - 52 * k, cy - 14 * k, 52 * k, 28 * k};
-            if (q.acceso) riquadro(i, 14 * k, kRosa, kPesca);
-            else riquadro(i, 14 * k, rgb(0x1B1240));
-            const float c = q.acceso ? i.x + i.w - 14 * k : i.x + 14 * k;
-            riquadro({c - 10 * k, cy - 10 * k, 20 * k, 20 * k}, 10 * k, q.acceso ? kBianco : kGrigio);
-            return;
-        }
-        const Colore cv = q.titolo ? kGrigio : kAzzurro;
-        if (!q.cambia) {
-            if (q.livello >= 0) riquadro({z.x + m, z.y + z.h - 8 * k, (z.w - 2 * m) * q.livello, 3 * k}, 1.5f * k, kRosa, kPesca);
-            scrivi(q.valore, z.x + z.w - m, cy, 17, cv, false, DX);
-            return;
-        }
-        // il valore tra due frecce, nella parte destra della riga
-        const float sx = z.x + z.w * 0.47f, dx = z.x + z.w - m, mezzo = (sx + dx) / 2;
-        const Colore f = scelto ? kBianco : kGrigio;
-        for (int v = 0; v < 2; v++) {
-            const float x = v ? dx : sx, a = (v ? -8 : 8) * k;
-            SDL_Vertex t[3] = {{{x, cy}, f, {}}, {{x + a, cy - 7 * k}, f, {}}, {{x + a, cy + 7 * k}, f, {}}};
-            SDL_RenderGeometry(ren, nullptr, t, 3, nullptr, 0);
-        }
-        if (q.livello >= 0) {
-            const float largo = dx - sx - 100 * k, x0 = sx + 20 * k;
-            riquadro({x0, cy - 3 * k, largo, 6 * k}, 3 * k, rgb(0x1B1240));
-            riquadro({x0, cy - 3 * k, largo * std::max(q.livello, 0.01f), 6 * k}, 3 * k, kRosa, kPesca);
-            riquadro({x0 + largo * q.livello - 8 * k, cy - 8 * k, 16 * k, 16 * k}, 8 * k, kBianco);
-            scrivi(q.valore, dx - 18 * k, cy, 16, cv, false, DX);
-        } else {
-            scrivi(q.valore, mezzo, cy, 17, cv, true, CENTRO);
+        // gli schermi come li si è lasciati
+        const Scelta &s = menu[scelto];
+        if (s.tipo != STORIA) return;
+        const SDL_FRect dove[2] = {{destra(816), Y(88), 400 * k, 240 * k}, {destra(856), Y(337), 320 * k, 240 * k}};
+        for (int i = 0; i < 2; i++) {
+            SDL_Texture *t = storie[s.storia].foto[i];
+            if (!t) continue;
+            const SDL_FRect b{dove[i].x - 3 * k, dove[i].y - 3 * k, dove[i].w + 6 * k, dove[i].h + 6 * k};
+            SDL_SetRenderDrawColorFloat(ren, 0x08 / 255.0f, 0x20 / 255.0f, 0x4A / 255.0f, 1);
+            SDL_RenderFillRect(ren, &b);
+            SDL_RenderTexture(ren, t, nullptr, &dove[i]);
         }
     }
-
+    void disegna_nota(const std::string &testo, float y) {
+        for (const std::string &l : a_capo(testo, 19, kNota, 650 * k)) lettere(l, 60 * k, Y(y + 13), 19, kNota), y += 25.7f;
+    }
+    void disegna_salvataggi() {
+        lettere(T("Salvataggi", "Saves"), 60 * k, Y(49), 36, kTitolo);
+        for (int i = 0; i < (int)storie.size(); i++) {
+            const float x = (178 + i * 290) * k, y = Y(230);
+            const bool su = i == disco && riga < 0;
+            zone_dischi.push_back({x - 112 * k, y - 112 * k, 224 * k, 224 * k});
+            scena::disco(ren, vista(), x, y, rgb(su ? 0xFF8A00 : i == disco ? 0x73DAF9 : 0x6F86E0), su ? 16 : 8);
+            figura(x, Y(174), 30, i == 0, 0.85f, 0x077480);
+            lettere(i ? T("Difficile", "Hard") : due_storie() ? T("Originale", "Original") : T("Partita", "Game"), x, Y(237), 31, kScelto, CENTRO, 180);
+            const Storia &s = storie[i];
+            lettere(s.c_e && s.scritto ? maiuscola(quando(*localtime(&s.scritto))) : T("Da iniziare", "Not started"), x, Y(276), 16, kBuio, CENTRO, 150);
+        }
+        const Storia &s = storie[disco];
+        lettere(!due_storie() ? T("Le copie", "The copies") : disco ? T("Copie della storia difficile", "Copies of the hard story") : T("Copie della storia originale", "Copies of the original story"),
+                60 * k, Y(390), 21, kNota);
+        for (int i = prima_copia; i <= (int)s.copie.size() && i < prima_copia + kCopie; i++) {
+            const float y = 414 + (i - prima_copia) * 42;
+            const bool su = i == riga;
+            zone.push_back({0, Y(y), 740 * k, 42 * k});
+            if (su) barra(36, y);
+            const Stile &st = su ? kRigaScelta : kRiga;
+            lettere(i ? nome_copia(s.copie[i - 1]) : T("Fai una copia adesso", "Make a copy now"), 60 * k, Y(y + 21), 21, st, SX, 370);
+            if (i) {
+                const std::string &n = s.copie[i - 1].name;
+                lettere(conferma == i ? T("Premi ancora per confermare", "Press again to confirm") : n.find(" before ") != std::string::npos ? T("Prima di un cambio", "Before a change")
+                        : n.find(" auto") != std::string::npos ? T("Automatica", "Automatic") : T("Fatta da te", "Made by you"),
+                        577 * k, Y(y + 21), 21, st, CENTRO, 260);
+            }
+        }
+        barra_scorri(prima_copia, kCopie, (int)s.copie.size() + 1, 414);
+        disegna_nota(!detto.empty() ? detto
+                     : riga > 0 ? T("Rimette la storia com'era in quel momento. Prima di farlo salva una copia di quella attuale.", "Puts the story back as it was then. It makes a copy of the current one first.")
+                     : riga == 0 ? T("Mette da parte la storia com'è adesso.", "Sets the story aside as it is now.")
+                     : disco ? T("La stessa storia, molto più dura. Ha un salvataggio suo e non tocca quello originale.", "The same story, much harder. It has its own save and leaves the original alone.")
+                             : T("Il gioco com'è nato. PlanetPort ne fa una copia da solo a ogni partita.", "The game as it was made. PlanetPort makes a copy by itself each time you play."),
+                     566);
+    }
+    void barra_scorri(int prima, int viste, int tutte, float y) {
+        if (tutte <= viste) return;
+        const float h = viste * 42.0f, a = h * viste / tutte;
+        riquadro({738 * k, Y(y), 6 * k, h * k}, 0, rgb(0x08275E));
+        riquadro({738 * k, Y(y + (h - a) * prima / (tutte - viste)), 6 * k, a * k}, 0, rgb(0x8FE9E0));
+    }
+    void disegna_impostazioni() {
+        lettere(T("Impostazioni", "Settings"), 60 * k, Y(49), 36, kTitolo);
+        lettere(pad.empty() ? T("Tab: cambia pagina", "Tab: next page")
+                            : nome_bottone(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) + "  " + nome_bottone(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) + T(": cambia pagina", ": change page"),
+                690 * k, Y(52), 16, kChiaro, DX);
+        float x = 60 * k;
+        for (int i = 0; i < SCHEDE; i++) {
+            const float w = lettere(nome_scheda(i), x, Y(92), 18, i == scheda ? kRiga : kChiaro);
+            zone_schede[i] = {x - 8 * k, Y(76), w + 16 * k, 36 * k};
+            if (i == scheda) riquadro({x, Y(104), w, 4 * k}, 0, rgb(0xFF8A00));
+            x += w + 22 * k;
+        }
+        for (int i = prima_riga; i < (int)r.size() && i < prima_riga + kRighe; i++) {
+            const float y = 126 + (i - prima_riga) * 42, cy = Y(y + 21);
+            const Riga &q = r[i];
+            const bool su = i == scelta && q.scelta();
+            zone.push_back({0, Y(y), 740 * k, 42 * k});
+            if (su) barra(36, y);
+            const Stile &st = su ? kRigaScelta : q.titolo ? kChiaro : kRiga;
+            const std::string valore = q.acceso >= 0 ? q.acceso ? T("Acceso", "On") : T("Spento", "Off") : q.valore;
+            lettere(q.nome, 60 * k, cy, 21, st, SX, valore.empty() ? 640 : 372);
+            lettere(valore, 577 * k, cy, 21, st, CENTRO, su && q.cambia ? 216 : 262);
+            if (su && q.cambia) freccia(442 * k, cy, -1), freccia(712 * k, cy, 1);
+        }
+        barra_scorri(prima_riga, kRighe, (int)r.size(), 126);
+        if (scelta < (int)r.size()) disegna_nota(r[scelta].nota, 566);
+    }
     void disegna() {
         inizia_fotogramma();
         zone.clear();
-        // a sinistra: il nome e le schede
-        const float barra = 250 * k;
-        riquadro({-20 * k, -20 * k, barra + 20 * k, H + 40 * k}, 0, rgb(0x0D0724, 0.55f));
-        disegna_logo(24 * k, 24 * k, 56 * k);
-        scrivi("PlanetPort", 92 * k, 46 * k, 23, kBianco, true);
-        scrivi(std::string(T("versione ", "version ")) + aggiorna::versione_attuale(), 92 * k, 69 * k, 12.5f, kGrigio);
-        for (int i = 0; i < SCHEDE; i++) {
-            const SDL_FRect z{14 * k, (112 + 52 * i) * k, barra - 28 * k, 44 * k};
-            zona_schede[i] = z;
-            if (i == scheda) riquadro(z, 14 * k, kRosa, kViola);
-            scrivi(nome_scheda(i), z.x + 18 * k, z.y + z.h / 2, 18, i == scheda ? kBianco : kGrigio, i == scheda);
-            if (i == AGGIORNAMENTI && i != scheda) {
-                const auto f = aggiorna::vista().fase;  // un puntino quando c'è qualcosa da vedere
-                if (f == aggiorna::Fase::Disponibile || f == aggiorna::Fase::Installato)
-                    riquadro({z.x + z.w - 26 * k, z.y + z.h / 2 - 5 * k, 10 * k, 10 * k}, 5 * k, kAzzurro);
-            }
-        }
-        const bool con_pad = !pad.empty();
-        scrivi(con_pad ? nome_bottone(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) + " / " + nome_bottone(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) + T("  cambia scheda", "  switch page")
-                       : T("Tab  cambia scheda", "Tab  switch page"),
-               24 * k, H - 28 * k, 13, kGrigio);
-
-        // a destra: titolo, righe, nota e GIOCA
-        const float x = barra + 32 * k, largo = W - x - 32 * k;
-        float y = 34 * k;
-        if (scheda == GIOCA) {
-            const SDL_FRect c{x, y, largo, 132 * k};
-            riquadro(c, 20 * k, rgb(0x9A2C93, 0.55f), rgb(0xF5568F, 0.55f));
-            if (icona) {
-                const SDL_FRect i{c.x + 24 * k, c.y + 24 * k, 84 * k, 84 * k};
-                riquadro({i.x - 4 * k, i.y - 4 * k, i.w + 8 * k, i.h + 8 * k}, 12 * k, kBianco);
-                SDL_RenderTexture(ren, icona, nullptr, &i);
-            } else {
-                disegna_logo(c.x + 24 * k, c.y + 24 * k, 84 * k);
-            }
-            scrivi(g_game.name, c.x + 132 * k, c.y + 52 * k, 28, kBianco, true);
-            scrivi(T("Pronto per giocare", "Ready to play"), c.x + 132 * k, c.y + 86 * k, 16, rgb(0xFFE3EC));
-            y += 152 * k;
-        } else {
-            scrivi(nome_scheda(scheda), x, y + 16 * k, 28, kBianco, true);
-            y += 54 * k;
-        }
-        const float fondo = H - 104 * k;
-        zona_righe = {x - 4 * k, y - 4 * k, largo + 8 * k, fondo - y};
-        const float alto = zona_righe.h / k, tutto = r.size() * kPasso;
-        scorri = std::clamp(scorri, 0.0f, std::max(0.0f, tutto - alto + 4));
-        const SDL_Rect taglio{(int)zona_righe.x, (int)zona_righe.y, (int)zona_righe.w, (int)zona_righe.h};
-        SDL_SetRenderClipRect(ren, &taglio);
-        for (size_t i = 0; i < r.size(); i++) {
-            const SDL_FRect z{x, y + (i * kPasso - scorri) * k, largo, kRiga * k};
-            zone.push_back(z);
-            if (z.y + z.h > zona_righe.y && z.y < zona_righe.y + zona_righe.h) disegna_riga(r[i], z, !su_gioca && (int)i == scelta);
-        }
-        SDL_SetRenderClipRect(ren, nullptr);
-        if (tutto > alto) {
-            const float h = zona_righe.h * alto / tutto;
-            riquadro({W - 18 * k, zona_righe.y + (zona_righe.h - h) * scorri / (tutto - alto + 4), 5 * k, h}, 2.5f * k, rgb(0xFFFFFF, 0.3f));
-        }
-        zona_gioca = {W - 32 * k - 210 * k, H - 82 * k, 210 * k, 56 * k};
-        pulsante(zona_gioca, T("GIOCA", "PLAY"), su_gioca, 23);
-        const std::string nota = su_gioca ? "" : r.empty() ? "" : r[scelta].nota;
-        const auto linee = a_capo(nota, 14.5f, zona_gioca.x - x - 24 * k);
-        const float y0 = zona_gioca.y + zona_gioca.h / 2 - (linee.size() - 1) * 10 * k;
-        for (size_t i = 0; i < linee.size() && i < 3; i++) scrivi(linee[i], x, y0 + i * 20 * k, 14.5f, kGrigio);
+        zone_dischi.clear();
+        for (SDL_FRect &z : zone_schede) z = {};
+        scena::sfondo(ren, vista(), immagine_sfondo);
+        if (dentro_campo > 0) scena::campo(ren, vista(), giro, dentro_campo);
+        if (pagina == PRINCIPALE) disegna_menu();
+        else if (dentro_campo > 0.6f && pagina == SALVATAGGI) disegna_salvataggi();
+        else if (dentro_campo > 0.6f) disegna_impostazioni();
+        zona_no = linguetta(false, tasto_no(), pagina == PRINCIPALE ? T("Esci", "Quit") : conferma >= 0 ? T("Annulla", "Cancel") : T("Indietro", "Back"));
+        const Tipo t = menu[scelto].tipo;
+        zona_si = linguetta(true, tasto_si(),
+                            pagina == PRINCIPALE ? t == STORIA || t == IN_DUE ? T("Gioca", "Play") : t == ESCI ? T("Esci", "Quit") : T("Apri", "Open")
+                            : pagina == IMPOSTAZIONI ? T("Cambia", "Change")
+                            : riga < 0 ? T("Gioca", "Play") : riga == 0 ? T("Copia", "Copy") : conferma == riga ? T("Conferma", "Confirm") : T("Rimetti", "Put back"));
     }
 };
 
@@ -1153,8 +1533,12 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
     if (!serve_dump) preparazione::avvia("", cartella, mancanti);
     bool fatto = false, esci = false;
     std::string avviso;
-    SDL_FRect zona{};
+    SDL_FRect zona{}, zona_no{};
+    std::vector<SDL_FRect> zone;
+    int scelta = 0;
+    const std::string altro = secondo_giocatore();  // (chi entra nella partita di un amico non ha bisogno del gioco)
     auto premuto = [&] {
+        if (scelta == 1 && !preparazione::in_corso()) return apri_programma(altro);
         avviso.clear();
         if (preparazione::in_corso()) {
             preparazione::annulla();
@@ -1173,9 +1557,20 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
             if (ev.type == SDL_EVENT_QUIT) esci = true;
             if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) dump = ev.drop.data;
             const float d = SDL_GetWindowPixelDensity(fin);
-            if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && dentro(zona, ev.button.x * d, ev.button.y * d)) premuto();
-            // (Annulla solo con il mouse: un tasto premuto per sbaglio non deve fermare tutto)
-            if (const Azione a = azione(ev); (a == CONFERMA || a == GIOCA_ORA) && !preparazione::in_corso()) premuto();
+            const bool in_corso = preparazione::in_corso();
+            if (ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                const float mx = (ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.x : ev.button.x) * d, my = (ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.y : ev.button.y) * d;
+                const bool giu = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                for (int i = 0; i < (int)zone.size(); i++)
+                    if (dentro(zone[i], mx, my)) scelta = i, giu ? premuto() : void();
+                if (giu && dentro(zona, mx, my)) premuto();
+                // (Annulla solo con il mouse: un tasto premuto per sbaglio non deve fermare tutto)
+                if (giu && dentro(zona_no, mx, my)) in_corso ? premuto() : void(esci = true);
+            }
+            const Azione a = in_corso ? NIENTE : azione(ev);
+            if (a == CONFERMA || a == GIOCA_ORA) premuto();
+            if (a == INDIETRO) esci = true;
+            if ((a == SU || a == GIU) && zone.size() > 1) scelta ^= 1;
         }
         {
             std::lock_guard l(scelto_mtx);
@@ -1190,11 +1585,13 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
         }
         fatto = v.fase == Fase::Fatto;
         const bool lavora = preparazione::in_corso();
+        std::vector<std::string> voci{serve_dump ? T("Scegli il file", "Choose the file") : T("Riprendi", "Continue")};
+        if (!altro.empty()) voci.push_back(T("Entra nella partita di un amico", "Join a friend's game"));
 
         inizia_fotogramma();
-        disegna_logo(W / 2 - 60 * k, H / 2 - 270 * k, 120 * k);
-        scrivi(T("Prepariamo il gioco", "Let's set the game up"), W / 2, H / 2 - 110 * k, 34, kBianco, true, CENTRO);
-        float y = H / 2 - 62 * k;
+        scena::sfondo(ren, vista());
+        scena::campo(ren, vista(), scelta * 4.5f, 1);
+        lettere(T("Prepariamo il gioco", "Let's set the game up"), 60 * k, Y(108), 42, kScelto);
         const char *testo =
             lavora ? T("Si fa una volta sola e può richiedere qualche minuto. Intanto puoi usare il computer.",
                        "This is done only once and can take a few minutes. You can use the computer meanwhile.")
@@ -1202,31 +1599,33 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
                              "PlanetPort does not contain the game. Choose the copy made from your own cartridge (.3ds, .cci, .cxi, .app or .cia), or drop it here. The file is not changed and nothing leaves this computer.")
                          : T("I file del gioco ci sono già: manca solo l'ultima parte, che riprende da dove era arrivata.",
                              "The game files are already here: only the last part is missing, and it goes on from where it was.");
-        for (const std::string &l : a_capo(testo, 17, 760 * k)) {
-            scrivi(l, W / 2, y, 17, kGrigio, false, CENTRO);
-            y += 25 * k;
-        }
+        float y = 160;
+        for (const std::string &l : a_capo(testo, 21, kNota, 650 * k)) lettere(l, 60 * k, Y(y + 14), 21, kNota), y += 30;
+        y = std::max(y + 30, 320.0f);
+        zone.clear();
         if (lavora) {
-            const char *passo = v.fase == Fase::Lettura        ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
-                                : v.fase == Fase::Traduzione   ? T("2 di 3: traduco il gioco per il PC", "2 of 3: translating the game for the PC")
-                                                               : T("3 di 3: costruisco il programma", "3 of 3: building the program");
-            char percento[8];
-            snprintf(percento, sizeof percento, "%d%%", (int)(v.avanzamento * 100));
-            const SDL_FRect barra{W / 2 - 300 * k, H / 2 + 34 * k, 600 * k, 14 * k};
-            scrivi(passo, barra.x, barra.y - 14 * k, 16, kBianco);
-            scrivi(percento, barra.x + barra.w, barra.y - 14 * k, 16, kBianco, true, DX);
-            riquadro(barra, 7 * k, rgb(0xFFFFFF, 0.14f));
-            riquadro({barra.x, barra.y, std::max(barra.h, barra.w * v.avanzamento), barra.h}, 7 * k, rgb(0xF5568F), rgb(0xFFB199));
-        }
-        zona = {W / 2 - 150 * k, H / 2 + (lavora ? 84 : 50) * k, 300 * k, 58 * k};
-        pulsante(zona, lavora ? T("Annulla", "Cancel") : serve_dump ? T("Scegli il file", "Choose the file") : T("Riprendi", "Continue"),
-                 !lavora, 20, !lavora);
-        y = H / 2 + 150 * k;
-        if (!lavora)
-            for (const std::string &l : a_capo(avviso, 15, 860 * k)) {
-                scrivi(l, W / 2, y, 15, kPesca, false, CENTRO);
-                y += 22 * k;
+            lettere(v.fase == Fase::Lettura      ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
+                    : v.fase == Fase::Traduzione ? T("2 di 3: traduco il gioco per il PC", "2 of 3: translating the game for the PC")
+                                                 : T("3 di 3: costruisco il programma", "3 of 3: building the program"),
+                    60 * k, Y(y), 21, kNota);
+            y += 26;
+            riquadro({36 * k, Y(y - 2), 690 * k, 46 * k}, 0, rgb(0x08275E));
+            barra(36, y, v.avanzamento);
+            char pc[8];
+            snprintf(pc, sizeof pc, "%d%%", (int)(v.avanzamento * 100));
+            lettere(pc, 381 * k, Y(y + 21), 21, kRigaScelta, CENTRO);
+            y += 62;
+        } else {
+            for (int i = 0; i < (int)voci.size(); i++, y += 48) {
+                zone.push_back({0, Y(y), 740 * k, 46 * k});
+                if (i == scelta) barra(36, y);
+                lettere(voci[i], 60 * k, Y(y + 21), 21, i == scelta ? kRigaScelta : kRiga, SX, 640);
             }
+        }
+        if (!lavora && !avviso.empty())  // l'errore
+            for (const std::string &l : a_capo(avviso, 18, kAvviso, 650 * k)) lettere(l, 60 * k, Y(y + 26), 18, kAvviso), y += 25;
+        zona_no = linguetta(false, lavora ? "" : tasto_no(), lavora ? T("Annulla", "Cancel") : T("Esci", "Quit"));
+        zona = lavora ? SDL_FRect{} : linguetta(true, tasto_si(), T("Scegli", "Choose"));
         mostra();
     }
     preparazione::annulla();
@@ -1240,9 +1639,10 @@ bool apri() {
         aggiorna::pulisci();
         if (g_settings.updates) aggiorna::avvia(g_settings.updates == 2);
     }
-    const bool gioca = Launcher{}.ciclo();
+    const bool gioca = Launcher().ciclo();
     settings_save();
     chiudi_finestra();
+    suoni::chiudi();
     return gioca;
 }
 
