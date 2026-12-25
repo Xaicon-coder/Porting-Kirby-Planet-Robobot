@@ -6,7 +6,7 @@ giocatore sta davanti al proprio dispositivo.
 | Parte | Stato |
 |---|---|
 | Collegamento tra i due giocatori: immagini, audio e comandi | Provato con il nostro programma per 3DS, non ancora tra due case |
-| Secondo Kirby nel gioco | In corso: per ora il secondo giocatore può solo guardare |
+| Secondo Kirby nel gioco | In corso: il codice c'è (`engine/runtime/kirby2.cpp`), le prove nel gioco non sono finite |
 
 ## Come funziona
 

@@ -274,7 +274,7 @@ static void trace(CPU *c, const char *why) {
     }
 }
 
-constexpr int kHooks = 4;
+constexpr int kHooks = 48;
 static struct {
     u32 addr;
     void (*fn)(CPU *);
