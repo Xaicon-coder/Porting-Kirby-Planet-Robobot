@@ -173,6 +173,9 @@ static int vsync = 0;  // presents wait for the display's refresh (no tearing) a
 // covered or minimized presents without vsync until it is shown again.
 static std::chrono::steady_clock::time_point vsync_held_until, vsync_on_since;
 static std::chrono::seconds vsync_hold{2};
+// presents to come that make their window's swapchain again (vsync was switched): often over 50 ms, which says nothing
+// about the window being hidden
+static int vsync_switched;
 static bool window_hidden;
 // for the [stats] lines: the UI thread's time getting the screens' images and presenting (average and max ms), and
 // how many presents waited for vsync
@@ -181,6 +184,8 @@ struct UiTimes {
     int frames, vsynced;
 } ui_times;
 static void present_renderer(SDL_Renderer *r) {
+    const bool switched = vsync_switched > 0;
+    if (switched) vsync_switched--;
     const auto t0 = std::chrono::steady_clock::now();
     SDL_RenderPresent(r);
     const auto took = std::chrono::steady_clock::now() - t0;
@@ -190,7 +195,7 @@ static void present_renderer(SDL_Renderer *r) {
     ui_times.vsynced += vsync != 0;
     if (vsync && took <= std::chrono::milliseconds(50) && t0 - vsync_on_since > std::chrono::seconds(10))
         vsync_hold = std::chrono::seconds(2);
-    if (vsync && took > std::chrono::milliseconds(50)) {
+    if (vsync && !switched && took > std::chrono::milliseconds(50)) {
         vsync_held_until = std::chrono::steady_clock::now() + vsync_hold;
         vsync_hold = std::min(vsync_hold * 2, std::chrono::seconds(30));
         vsync = 0;  // (the main loop sets it again once the hold is over)
@@ -2045,6 +2050,7 @@ void frontend_run() {
                           steady_clock::now() >= vsync_held_until;
             v != vsync) {
             vsync = v;
+            vsync_switched = renderer2 ? 2 : 1;
             vsync_on_since = steady_clock::now();
             SDL_SetRenderVSync(renderer, vsync);
             if (renderer2) SDL_SetRenderVSync(renderer2, vsync);
