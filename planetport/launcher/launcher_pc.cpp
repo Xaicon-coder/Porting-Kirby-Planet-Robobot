@@ -578,6 +578,9 @@ std::vector<Riga> righe(int scheda) {
                               "The game as it was made. The hard story keeps a separate save.");
             st.cambia = [](int d) { s.story = (s.story + d + story::MODES) % story::MODES; };
             r.push_back(st);
+            r.push_back(interruttore(T("Scegli la storia nel gioco", "Choose the story in the game"), s.story_choice,
+                                     T("Dopo la schermata del titolo, Kirby ti chiede se giocare la storia originale o quella difficile.",
+                                       "After the title screen, the game asks whether to play the original story or the hard one.")));
         }
         r.push_back(riga_qualita());
         r.push_back(riga_fotogrammi());

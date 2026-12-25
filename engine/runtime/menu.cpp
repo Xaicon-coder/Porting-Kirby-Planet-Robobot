@@ -195,6 +195,9 @@ std::vector<Row> rows(Page p) {
                          s.story == story::HARD ? "The same story, much harder, with its own save."
                                                 : "The game as it was made.",
                          [&s](int d) { s.story = (s.story + d + story::MODES) % story::MODES; }});
+            r.push_back({"Choose the story in the game", onoff(s.story_choice),
+                         "The game asks which story to play after its title. From the next start.",
+                         [&s](int) { s.story_choice = !s.story_choice; }});
             if (story_pending())
                 r.push_back({"Restart to change story", "", "", nullptr, [] {
                                  confirm("Restart in the other story? Each keeps its own save; progress since the last "

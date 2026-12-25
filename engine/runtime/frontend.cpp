@@ -33,6 +33,7 @@
 #include "menu.h"
 #include "services/services.h"
 #include "settings.h"
+#include "story_choice.h"
 #include "stacks.h"
 #include "touch.h"
 #include "uiview.h"
@@ -1323,7 +1324,8 @@ static void present(bool between = false) {
     const bool bottom_seen = window2 || (pl.bottom.w && (pl.pip != 1 || pl.alpha > 0.5f));
     if (pl.top.w && pl.pip != 0 && (g_settings.hud == 2 || (g_settings.hud == 1 && !bottom_seen))) hud::draw(renderer, pl.top);
     onescreen::draw(renderer, t_bottom, f);
-    if (touch::enabled() && !menu::is_open() && !menu::keyboard_open()) touch::draw();
+    if (touch::enabled() && !menu::is_open() && !menu::keyboard_open() && !story::asking()) touch::draw();
+    story::choice_draw(window, renderer);
     menu::draw();
     write_window_shot(renderer, "window");
     present_renderer(renderer);
@@ -1942,6 +1944,7 @@ void frontend_run() {
                 type_key("escape");
                 continue;
             }
+            if (!menu::is_open() && !menu::keyboard_open() && story::choice_event(window, ev)) continue;
             if (menu::handle_event(ev)) continue;
             if (touch::enabled()) {  // fingers; the mouse events iOS makes from them were only for the menu
                 if (!menu::is_open() && !menu::keyboard_open() && touch::handle_event(ev)) continue;
@@ -2057,7 +2060,8 @@ void frontend_run() {
             u16 tx = 0, ty = 0;
             s16 sx, sy;
             poll_input(b, cx, cy, touch, tx, ty, sx, sy);
-            if (paused || menu::keyboard_open()) b = 0, cx = cy = sx = sy = 0, touch = false;
+            if (story::asking()) story::choice_held(b || touch);
+            if (paused || menu::keyboard_open() || story::asking()) b = 0, cx = cy = sx = sy = 0, touch = false;
             {
                 std::lock_guard<std::mutex> lk(input_m);
                 input_now = {b, cx, cy, touch, tx, ty, sx, sy};

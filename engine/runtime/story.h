@@ -1,6 +1,6 @@
 // The story modes: the game's own, and PlanetPort's hard one, which plays the same story with harsher rules and
-// keeps a save of its own. The mode is chosen in the menu and holds for the whole run (a change needs a restart: the
-// game reads its save at boot).
+// keeps a save of its own. The mode is chosen in the launcher or the menu, and holds for the whole run unless the game
+// asks which story to play after its title (Settings::story_choice, story_choice.h).
 #pragma once
 #include <string>
 
@@ -11,7 +11,9 @@ enum Mode { ORIGINAL, HARD, MODES };
 constexpr u64 kPlanetRobobot = 0x0004000000183600;
 
 bool available();              // the game playing has a hard story
-void boot();                   // after settings_load(): fixes this run's mode (RECOMP_STORY=original|hard wins)
+void boot();                   // after settings_load(): this run's mode (RECOMP_STORY=original|hard wins)
+void change(int mode);         // on the game's thread, nothing of its save being read or written: the other story's
+                               // save from now on (the game must then read it again)
 Mode active();                 // this run's mode (ORIGINAL before boot())
 const char *name(int mode);    // for the menu
 std::string save_folder();     // where this run's save is, under the game's folder: "" or "/story-hard"

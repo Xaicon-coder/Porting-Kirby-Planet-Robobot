@@ -86,6 +86,7 @@ void settings_load() {
     num("free_camera", s.free_camera);
     num("camera_invert_y", s.camera_invert_y);
     num("story", s.story);
+    num("story_choice", s.story_choice);
     s.story = std::clamp(s.story, 0, story::MODES - 1);
     num("deadzone", s.deadzone);
     num("launcher", s.launcher);
@@ -133,7 +134,7 @@ void settings_save() {
       << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nupdates=" << s.updates
-      << "\nstory=" << s.story << "\n";
+      << "\nstory=" << s.story << "\nstory_choice=" << s.story_choice << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
 }
