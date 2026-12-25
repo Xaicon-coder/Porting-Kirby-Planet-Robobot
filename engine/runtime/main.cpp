@@ -11,6 +11,7 @@
 #include "loader.h"
 #include "service.h"
 #include "settings.h"
+#include "story.h"
 
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -89,7 +90,7 @@ static std::string choose_game(const std::filesystem::path &games_dir, const std
 
 // In an app bundle nobody sees stderr: show fatal errors in a dialog that says where the log is.
 static void fatal_dialog(const char *msg) {
-    std::string text = std::string(msg) + "\nLog: " + kernel::save_root() + "/log.txt";
+    std::string text = std::string(msg) + "\nLog: " + kernel::config_root() + "/log.txt";
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, g_game.title.c_str(), text.c_str(), nullptr);
 }
 
@@ -191,8 +192,8 @@ int main(int argc, char **argv) {
     }
 #endif
     load_game(dir);
-    std::filesystem::create_directories(kernel::save_root());
-    rt_log_open(kernel::save_root() + "/log.txt");
+    std::filesystem::create_directories(kernel::config_root());
+    rt_log_open(kernel::config_root() + "/log.txt");
     if (bundle) g_fatal_hook = fatal_dialog;
     settings_load();
 #if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)
@@ -201,6 +202,8 @@ int main(int argc, char **argv) {
         settings_export();
     }
 #endif
+    story::boot();  // (before anything touches the save: each story has its own)
+    std::filesystem::create_directories(kernel::save_root());
 #ifdef PLANETPORT_LAUNCHER
     if (g_settings.video_upscaling) {  // the player's own Full HD copies of the game's videos, if there are any
         const char *f = getenv("PLANETPORT_FILMATI");

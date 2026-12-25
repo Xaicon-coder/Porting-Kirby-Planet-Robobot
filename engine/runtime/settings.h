@@ -56,6 +56,7 @@ struct Settings {
     int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
+    int story = 0;                 // story::Mode, for games with a hard story (applies at launch)
 };
 
 extern Settings g_settings;
