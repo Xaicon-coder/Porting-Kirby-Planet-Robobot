@@ -82,6 +82,8 @@ def prova_impostazioni(base):
     controlla(codice == 0, 'il launcher si apre e si chiude')
     controlla(s.get('fps') == '120', 'i 120 fotogrammi restano salvati')
     controlla(s.get('key_a') == '29' and s.get('key_b') == '27', 'un tasto già in uso si scambia con quello nuovo')
+    launcher(c, ['trascina:' + os.path.join(c, 'grafica.png'), 'aspetta:2', 'foto:sfondo.png', 'esci'])
+    controlla(any('launcher-background.png' in f for _, _, f in os.walk(os.path.join(c, 'dati'))), "un'immagine trascinata diventa lo sfondo")
     codice = launcher(c, ['tasto:F5'], RECOMP_FRAMES='60', RECOMP_SHOT='60')
     controlla(codice == 0 and vicino(leggi_ppm(os.path.join(c, 'shot_top_000060.ppm'))[2][:3], BLU), 'GIOCA fa partire il gioco')
 
@@ -108,7 +110,8 @@ def prova_storie_e_salvataggi(base):
     scrivi('originale di prima', 'backups', '2026-01-02 10.00.00 auto')
     scrivi('difficile di prima', 'story-hard', 'backups', '2026-01-01 10.00.00 auto')
     # dalla storia difficile (l'ultima giocata) ai salvataggi; il suo disco, poi la sua copia: sceglierla e confermarla
-    copia = ['aspetta:2', 'tasto:Down', 'tasto:Return', 'aspetta:2', 'tasto:Right', 'tasto:Down', 'tasto:Down', 'tasto:Return']
+    # (dal fondo del menu: "Gioca in due" c'è solo con le librerie di rete)
+    copia = ['aspetta:2', *['tasto:Up'] * 4, 'tasto:Return', 'aspetta:2', 'tasto:Right', 'tasto:Down', 'tasto:Down', 'tasto:Return']
     codice = launcher(c, [*copia, 'aspetta:2',
                           'foto:conferma.png', 'esci'], **storie)
     controlla(codice == 0 and leggi('story-hard') == 'difficile di oggi', 'senza conferma il salvataggio non cambia')

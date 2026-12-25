@@ -87,6 +87,8 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
   del menu si aggiunge in `Launcher::fai_menu()`, in `launcher_pc.cpp`.
 - **Continua.** Accanto ci sono i due schermi come erano uscendo dal gioco (`last-top.png` e `last-bottom.png`, accanto
   ai salvataggi). L'icona del gioco viene dalla copia di chi gioca. Nessuna immagine del gioco sta nel programma.
+- **Immagine di sfondo.** Un PNG scelto da chi gioca, o trascinato sulla finestra, prende il posto di stelle e ingranaggi:
+  `launcher-background.png`, accanto alle impostazioni e solo su quel computer.
 - **Gioca in due.** Compare se il programma ha le librerie di rete; "Unisciti a un amico", nella pagina Launcher e al
   primo avvio, apre PlanetPort Player 2.
 - **Salvataggi.** A ogni partita il motore ne fa una copia e tiene le ultime 5. Dal launcher se ne riprende una, di

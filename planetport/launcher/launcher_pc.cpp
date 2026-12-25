@@ -575,6 +575,51 @@ void righe_aggiornamenti(std::vector<Riga> &r) {
     r.push_back(c);
 }
 
+// ---- l'immagine di sfondo scelta da chi gioca: una copia PNG accanto alle impostazioni, solo su questo computer
+SDL_Texture *immagine_sfondo;
+std::string file_sfondo() { return kernel::config_root() + "/launcher-background.png"; }
+void carica_sfondo() {
+    SDL_DestroyTexture(immagine_sfondo);
+    immagine_sfondo = nullptr;
+    std::error_code e;
+    if (!std::filesystem::exists(file_sfondo(), e)) return;
+    if (SDL_Surface *s = SDL_LoadPNG(file_sfondo().c_str())) {
+        immagine_sfondo = SDL_CreateTextureFromSurface(ren, s);
+        SDL_DestroySurface(s);
+        if (immagine_sfondo) SDL_SetTextureBlendMode(immagine_sfondo, SDL_BLENDMODE_NONE);
+    }
+}
+bool metti_sfondo(const std::string &da) {
+    SDL_Surface *s = SDL_LoadPNG(da.c_str());
+    if (!s) return false;
+    // (non più grande di quanto serva: le schede video vecchie hanno poca memoria)
+    if (const float q = std::min(1.0f, std::min(2560.0f / s->w, 1440.0f / s->h)); q < 1)
+        if (SDL_Surface *p = SDL_ScaleSurface(s, std::max(1, (int)(s->w * q)), std::max(1, (int)(s->h * q)), SDL_SCALEMODE_LINEAR)) SDL_DestroySurface(s), s = p;
+    const std::string nuovo = file_sfondo() + ".tmp";
+    std::error_code e;
+    const bool ok = SDL_SavePNG(s, nuovo.c_str());
+    SDL_DestroySurface(s);
+    if (ok) std::filesystem::rename(nuovo, file_sfondo(), e);
+    if (ok && !e) carica_sfondo();
+    return ok && !e;
+}
+// la risposta della finestra del sistema arriva da un altro thread
+std::mutex sfondo_mtx;
+std::string sfondo_scelto;
+bool sfondo_rifiutato;
+void SDLCALL sfondo_dal_sistema(void *, const char *const *file, int) {
+    std::lock_guard l(sfondo_mtx);
+    if (file && file[0]) sfondo_scelto = file[0];
+}
+void sfondo_da_mettere() {  // (a ogni fotogramma)
+    std::string f;
+    {
+        std::lock_guard l(sfondo_mtx);
+        f.swap(sfondo_scelto);
+    }
+    if (!f.empty()) sfondo_rifiutato = !metti_sfondo(f);
+}
+
 // il programma di chi entra nella partita di un altro (planetport/rete), se c'è
 std::string secondo_giocatore() {
     std::error_code e;
@@ -754,6 +799,24 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(interruttore(T("Sfondo animato", "Moving background"), s.launcher_motion,
                                  T("Spento, il launcher lavora solo quando premi qualcosa: utile sui computer vecchi e a batteria.",
                                    "Off: the launcher only works when you press something, for old computers and laptops on battery.")));
+        {
+            Riga i;
+            i.nome = T("Immagine di sfondo", "Background picture");
+            i.valore = sfondo_rifiutato ? T("Non è un PNG leggibile", "Not a readable PNG") : immagine_sfondo ? T("La tua", "Yours") : T("Stelle e ingranaggi", "Stars and gears");
+            i.nota = immagine_sfondo ? T("Premi per tornare alle stelle e agli ingranaggi.", "Press to go back to the stars and gears.")
+                                     : T("Scegli un PNG, per esempio una foto del tuo gioco, o trascinalo qui. Resta su questo computer.", "Choose a PNG, such as a picture of your game, or drop it here. It stays on this computer.");
+            i.attiva = [] {
+                sfondo_rifiutato = false;
+                if (immagine_sfondo) {
+                    std::error_code e;
+                    std::filesystem::remove(file_sfondo(), e);
+                    return carica_sfondo();
+                }
+                static const SDL_DialogFileFilter filtri[] = {{"PNG", "png"}};
+                SDL_ShowOpenFileDialog(sfondo_dal_sistema, nullptr, fin, filtri, 1, nullptr, false);
+            };
+            r.push_back(i);
+        }
         if (const std::string p = secondo_giocatore(); !p.empty()) {
             Riga u;
             u.nome = T("Unisciti a un amico", "Join a friend");
@@ -962,12 +1025,15 @@ struct Launcher {
             SDL_UpdateTexture(icona, nullptr, px.data(), 192 * 4);
             SDL_SetTextureBlendMode(icona, SDL_BLENDMODE_BLEND);
         }
+        carica_sfondo();
         fai_menu();
         for (int i = 0; i < (int)menu.size(); i++)
             if (menu[i].tipo == STORIA && menu[i].storia == g_settings.story) scelto = i;
     }
     ~Launcher() {
         SDL_DestroyTexture(icona);
+        SDL_DestroyTexture(immagine_sfondo);
+        immagine_sfondo = nullptr;
         for (Storia &s : storie)
             for (SDL_Texture *t : s.foto) SDL_DestroyTexture(t);
     }
@@ -1182,6 +1248,7 @@ struct Launcher {
                 collega_controller(ev);
                 if (pagina == IMPOSTAZIONI) r = righe(scheda);
                 if (ev.type == SDL_EVENT_QUIT) esito = 0;
+                if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) sfondo_rifiutato = !metti_sfondo(ev.drop.data);
                 if (assegna_evento(ev) || esito >= 0) continue;
                 const float d = SDL_GetWindowPixelDensity(fin);
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) esito = clic(ev.button.x * d, ev.button.y * d);
@@ -1189,6 +1256,7 @@ struct Launcher {
                 if (ev.type == SDL_EVENT_MOUSE_WHEEL && ev.wheel.y) rotella(ev.wheel.y);
                 if (const Azione a = azione(ev); a != NIENTE && esito < 0) esito = tasto(a, a == SINISTRA || a == DESTRA ? azione_verso(ev) : 0);
             }
+            sfondo_da_mettere();
             assegna_in_corso();
             if (pagina == IMPOSTAZIONI) {
                 r = righe(scheda);
@@ -1352,7 +1420,7 @@ struct Launcher {
         zone.clear();
         zone_dischi.clear();
         for (SDL_FRect &z : zone_schede) z = {};
-        scena::sfondo(ren, vista());
+        scena::sfondo(ren, vista(), immagine_sfondo);
         if (dentro_campo > 0) scena::campo(ren, vista(), giro, dentro_campo);
         if (pagina == PRINCIPALE) disegna_menu();
         else if (dentro_campo > 0.6f && pagina == SALVATAGGI) disegna_salvataggi();

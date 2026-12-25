@@ -19,7 +19,8 @@ struct Vista {
 void libera();  // (prima di chiudere il renderer)
 // d con il punto (0, 0) del suo SVG a (x, y); grande: volte la sua misura
 void disegna(SDL_Renderer *r, Disegno d, const Vista &v, float x, float y, float grande = 1, SDL_FColor tinta = {1, 1, 1, 1}, bool specchio = false);
-void sfondo(SDL_Renderer *r, const Vista &v);
+// immagine: quella scelta da chi gioca, al posto degli ingranaggi (nullptr: nessuna)
+void sfondo(SDL_Renderer *r, const Vista &v, SDL_Texture *immagine = nullptr);
 // il campo delle pagine, bordato da un ingranaggio girato di tanti gradi; esce da sinistra: 0 fuori, 1 al suo posto
 void campo(SDL_Renderer *r, const Vista &v, float gradi, float dentro);
 // un disco con le righe da monitor; bordo: il suo anello

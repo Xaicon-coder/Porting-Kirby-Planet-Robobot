@@ -151,8 +151,21 @@ void disegna(SDL_Renderer *r, Disegno d, const Vista &v, float x, float y, float
     SDL_RenderTextureRotated(r, t, nullptr, &q, 0, nullptr, specchio ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 }
 
-void sfondo(SDL_Renderer *r, const Vista &v) {
+void sfondo(SDL_Renderer *r, const Vista &v, SDL_Texture *immagine) {
     const float k = v.k;
+    if (immagine) {
+        // riempie la finestra e si avvicina appena, avanti e indietro; a sinistra si scurisce, sotto le scritte
+        const float s = std::max(v.W / immagine->w, v.H / immagine->h) * (1.03f - 0.03f * std::cos(v.tempo * 0.12f));
+        const SDL_FRect d{(v.W - immagine->w * s) / 2, (v.H - immagine->h * s) / 2, immagine->w * s, immagine->h * s};
+        SDL_RenderTexture(r, immagine, nullptr, &d);
+        Forme f;
+        const SDL_FColor c = colore(0x061C48, 0.85f);
+        const float x = std::min(v.W, 860 * k);
+        const int a = f.punto(0, 0, c), b = f.punto(x, 0, via(c)), e = f.punto(x, v.H, via(c)), g = f.punto(0, v.H, c);
+        f.quadro(a, b, e, g);
+        f.disegna(r);
+        return;
+    }
     const SDL_FColor alto = colore(0x0D3D8C), basso = colore(0x1259B6), segno = colore(0x1B66C2);
     Forme f;
     const int a = f.punto(0, 0, alto), b = f.punto(v.W, 0, alto), c = f.punto(v.W, v.H, basso), d = f.punto(0, v.H, basso);
