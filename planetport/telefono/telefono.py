@@ -44,7 +44,7 @@ class Errore(Exception):
 def esegui(comando, cartella=None):
     r, testo = prepara.esegui(comando, cartella)
     if r:
-        raise Errore('comando non riuscito: %s\n%s' % (' '.join(comando), testo.strip()[-4000:]))
+        raise Errore('command failed: %s\n%s' % (' '.join(comando), testo.strip()[-4000:]))
 
 
 def opzioni(sistema):
@@ -106,7 +106,7 @@ def collegatore(clang, nome):
         # (Ubuntu installa ld64.lld solo nella cartella di LLVM)
         trovato = os.path.join(os.path.dirname(os.path.realpath(clang)), nome)
         if not os.path.exists(trovato):
-            raise Errore('%s non trovato' % nome)
+            raise Errore('%s not found' % nome)
     return trovato
 
 
@@ -118,7 +118,7 @@ def file_del_gioco(dati, archivi):
         if os.path.isfile(f):
             trovati.append((f, nome))
         elif nome in OBBLIGATORI:
-            raise Errore('manca %s in %s' % (nome, dati))
+            raise Errore('%s is missing from %s' % (nome, dati))
     if archivi and os.path.isdir(archivi):
         for nome in sorted(os.listdir(archivi)):
             if nome.endswith('.romfs'):
@@ -150,11 +150,11 @@ def app_iphone(ipa, libreria, file, uscita):
         app = {n.split('/')[1] for n in origine.namelist() if n.startswith('Payload/') and n.count('/') >= 2}
         app = [a for a in app if a.endswith('.app')]
         if len(app) != 1:
-            raise Errore('%s non è l\'app di PlanetPort' % ipa)
+            raise Errore('%s is not the PlanetPort app' % ipa)
         base = 'Payload/%s/' % app[0]
         info = plistlib.loads(origine.read(base + 'Info.plist'))
         if not info.get('PlanetPortSenzaGioco'):
-            raise Errore('%s non è l\'app di PlanetPort senza gioco' % ipa)
+            raise Errore('%s is not the PlanetPort app without the game' % ipa)
         with zipfile.ZipFile(uscita, 'w', zipfile.ZIP_STORED, allowZip64=True) as z:
             for voce in origine.infolist():
                 nuova = zipfile.ZipInfo(voce.filename, voce.date_time)
@@ -212,7 +212,7 @@ def main():
         if os.path.exists(provvisorio):
             os.remove(provvisorio)
     prepara.avanza('unione', 1)
-    prepara.di('Creato %s. Contiene il gioco: non condividerlo.' % uscita)
+    prepara.di('Created %s. It contains the game: do not share it. / Contiene il gioco: non condividerlo.' % uscita)
     prepara.di('FATTO')
 
 

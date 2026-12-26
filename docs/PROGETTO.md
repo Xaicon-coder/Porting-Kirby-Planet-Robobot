@@ -48,7 +48,7 @@ Il gioco per i telefoni lo prepara `planetport/telefono/telefono.py`, dai file e
 compilatore, senza gli SDK di Android e Apple:
 
     telefono.py android <cartella del gioco> gioco.planetport
-    telefono.py iphone  <cartella del gioco> PlanetPort-gioco.ipa --ipa PlanetPort-iphone-senza-gioco.ipa
+    telefono.py iphone  <cartella del gioco> PlanetPort-gioco.ipa --ipa PlanetPort-iphone.ipa
 
 - **Android** (13 o successivo): al primo avvio l'app chiede il file `.planetport` e lo importa.
 - **iPhone**: il programma restituisce una copia dell'app con il gioco dentro, da firmare e installare. iOS non carica
@@ -75,6 +75,14 @@ La libreria non dipende da nulla, neppure dalla libreria C: il programma le pass
 Con Robobot, il 24 dicembre 2026, su un PC con Ryzen 7 7800X3D: circa 97 secondi dal dump al launcher pronto (57 di
 traduzione, 38 di compilazione) e 3,9 GB di memoria al massimo, con 16 compilatori insieme. Rifare solo la libreria dopo
 un aggiornamento ha richiesto 91 secondi. Su PC più lenti non è stato misurato.
+
+### Pubblicare una versione
+
+1. Aggiornare `planetport/VERSION` e scrivere le note in `docs/release/<versione>.md`.
+2. Da GitHub, scheda Actions, avviare **Release** sul ramo `main` con la stessa versione.
+3. Il lavoro ripete tutte le prove e crea una bozza `pc-v<versione>` con gli stessi file che le hanno superate. Le 0.x hanno
+   "beta" nel titolo, ma non il segno di pre-release: gli aggiornamenti del launcher e Recomp Launcher le saltano.
+4. Controllare la bozza e pubblicarla.
 
 ## Launcher e grafica su computer
 
@@ -110,7 +118,7 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 - **Aggiornamenti.** Spenti finché non li si accende. Leggono le release con tag `pc-vX.Y.Z` e il file
   `PlanetPort-windows-x64.tar.gz` (o `-linux-`): una cartella `PlanetPort/` con `planetport-pacchetto.txt`. Il pacchetto
   deve avere l'impronta SHA-256 dichiarata da GitHub, e non può contenere file del gioco né salvataggi. La versione è in
-  `planetport/VERSION`. Nessuna di queste release esiste ancora.
+  `planetport/VERSION`.
 
 ## Prove
 
@@ -155,5 +163,4 @@ Con due giocatori la vita dei nemici cresce di un altro 50%. `RECOMP_STORY=hard`
 
 Il nome indica [RecompLauncher](https://github.com/elripalda/RecompLauncher). Per l'installazione guidata chiede un
 `recomplauncher.json` in ogni pacchetto della release, accanto all'eseguibile
-([istruzioni](https://github.com/elripalda/RecompLauncher/blob/main/docs/ADD-SUPPORT.md)). La richiesta parte solo
-quando esiste una release di PlanetPort che avvia il gioco dal dump.
+([istruzioni](https://github.com/elripalda/RecompLauncher/blob/main/docs/ADD-SUPPORT.md)).

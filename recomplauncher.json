@@ -1,0 +1,12 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Xaicon-coder/Porting-Kirby-Planet-Robobot",
+  "start": {
+    "program": ["PlanetPort.exe"],
+    "args": ["--launcher"],
+    "env": { "RECOMP_SAVE_DIR": "{data}" },
+    "opens": "launcher"
+  },
+  "saves": ["{data}/0004000000183600"]
+}

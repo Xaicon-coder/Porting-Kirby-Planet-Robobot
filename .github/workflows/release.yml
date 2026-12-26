@@ -48,10 +48,11 @@ jobs:
         run: |
           cd file
           ls -l
-          for f in PlanetPort-windows-x64.zip PlanetPort-windows-x64.tar.gz PlanetPort-android-senza-gioco.apk PlanetPort-iphone-senza-gioco.ipa; do
+          for f in PlanetPort-windows-x64.zip PlanetPort-windows-x64.tar.gz PlanetPort-android.apk PlanetPort-iphone.ipa; do
             [ -s "$f" ] || { echo "::error::manca $f"; exit 1; }
           done
           sha256sum PlanetPort-* > SHA256SUMS.txt
           # (il tag pc-v è quello che cercano gli aggiornamenti del launcher)
-          gh release create "pc-v$VERSIONE" --draft --target "$GITHUB_SHA" --title "PlanetPort $VERSIONE" \
+          case "$VERSIONE" in 0.*) set -- --title "PlanetPort $VERSIONE beta" ;; *) set -- --title "PlanetPort $VERSIONE" ;; esac
+          gh release create "pc-v$VERSIONE" --draft --target "$GITHUB_SHA" "$@" \
             --notes-file "../docs/release/$VERSIONE.md" PlanetPort-* SHA256SUMS.txt
