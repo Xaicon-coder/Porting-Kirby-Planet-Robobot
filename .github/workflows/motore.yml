@@ -133,6 +133,9 @@ jobs:
             pacchetto/PlanetPort-windows-x64.zip
             pacchetto/PlanetPort-windows-x64.tar.gz
           compression-level: 0
+      # (i pacchetti non hanno i simboli: qui restano, per leggere i file crash-<data>.txt)
+      - uses: actions/upload-artifact@v4
+        with: { name: simboli-windows, path: engine/build-senza/PlanetPort.exe, retention-days: 90 }
 
   apple:
     name: Mac (software) e compilazione iPhone
