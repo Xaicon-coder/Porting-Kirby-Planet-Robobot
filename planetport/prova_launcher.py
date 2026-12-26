@@ -148,6 +148,16 @@ def prova_menu(base):
     controlla(s.get('key_x') == '14', 'un comando prende un tasto nuovo')
     menu, gioco = (leggi_ppm(os.path.join(c, 'window_%06d.ppm' % n))[2] for n in (83, 120))
     controlla(menu != gioco, 'il menu si apre e si chiude')
+    # "Torna al launcher" (la penultima voce) lo apre anche quando all'avvio non si vuole
+    for radice, _, file in os.walk(os.path.join(c, 'dati')):
+        if 'settings.ini' in file:
+            with open(os.path.join(radice, 'settings.ini'), 'r+') as f:
+                righe = [r for r in f if not r.startswith('launcher=')]
+                f.seek(0), f.truncate()
+                f.writelines(righe + ['launcher=0\n'])
+    lancia(c, [DATI, '--save-dir=' + os.path.join(c, 'dati')], RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='300',
+           RECOMP_INPUT=tasti('Escape', 'Up', 'Up', 'Return', 'Up', 'Return'), PLANETPORT_PROVA_LAUNCHER='aspetta:2,foto:tornato.png,esci')
+    controlla(os.path.exists(os.path.join(c, 'tornato.png')), 'dal menu si torna al launcher anche se all\'avvio è spento')
 
 
 def prova_primo_avvio(base):
