@@ -27,6 +27,7 @@ std::string app_data_dir() {
 
 const char *module_suffix() { return ".dylib"; }
 
+void report_crashes(const std::string &, const char *) {}
 void open_folder(const std::string &path) {
 #if !TARGET_OS_IPHONE
     NSString *p = [NSString stringWithUTF8String:path.c_str()];

@@ -39,8 +39,8 @@ def controlla(vero, cosa):
 def lancia(cartella, argomenti, programma=PROGRAMMA, **altro):
     os.makedirs(cartella, exist_ok=True)
     ambiente = {k: v for k, v in os.environ.items() if not k.startswith(('RECOMP_', 'GPU_', 'PLANETPORT_'))}
-    ambiente.update(SDL_VIDEO_DRIVER='dummy' if sys.platform == 'darwin' else 'offscreen', SDL_AUDIO_DRIVER='dummy',
-                    PLANETPORT_LINGUA='it', GPU_BACKEND='sw', **altro)
+    ambiente.update({'SDL_VIDEO_DRIVER': 'dummy' if sys.platform == 'darwin' else 'offscreen', 'SDL_AUDIO_DRIVER': 'dummy',
+                     'PLANETPORT_LINGUA': 'it', 'GPU_BACKEND': 'sw', **altro})
     r = subprocess.run([programma, *argomenti], cwd=cartella, env=ambiente, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=120, text=True, encoding='utf-8', errors='replace')
     return r.returncode, r.stdout
@@ -160,6 +160,36 @@ def prova_menu(base):
     controlla(os.path.exists(os.path.join(c, 'tornato.png')), 'dal menu si torna al launcher anche se all\'avvio è spento')
 
 
+def prova_chiusura(base):
+    print('Chiusura improvvisa:')
+    c = os.path.join(base, 'chiusura')
+    lancia(c, [DATI, '--play', '--save-dir=' + os.path.join(c, 'dati')], PLANETPORT_PROVA_CHIUSURA='1')
+    testi = []
+    for radice, _, file in os.walk(os.path.join(c, 'dati')):
+        for f in file:
+            if f.startswith('crash-'):
+                with open(os.path.join(radice, f), encoding='utf-8', errors='replace') as aperto:
+                    testi.append(aperto.read())
+    print(''.join(testi))
+    controlla(len(testi) == 1 and '0xc0000005' in testi[0] and testi[0].lower().count(EXE.lower() + '+0x') >= 3 and ':' not in testi[0],
+              'resta un file con il punto dell\'errore, senza percorsi del computer')
+
+
+def prova_lingua(base):
+    print('Lingua:')
+
+    def foto(nome, **ambiente):
+        c = os.path.join(base, 'lingua-' + nome)
+        launcher(c, ['aspetta:2', 'foto:lingua.png', 'esci'], **ambiente)
+        with open(os.path.join(c, 'lingua.png'), 'rb') as f:
+            return f.read()
+    inglese, italiano = foto('en', PLANETPORT_LINGUA='en'), foto('it')
+    # (PLANETPORT_LINGUA vuota: decide il sistema)
+    per_sistema = {s: foto(s, PLANETPORT_LINGUA='', LANG=s, LC_ALL=s, LANGUAGE='') for s in ('it_IT.UTF-8', 'de_DE.UTF-8', 'C')}
+    controlla(inglese != italiano and per_sistema == {'it_IT.UTF-8': italiano, 'de_DE.UTF-8': inglese, 'C': inglese},
+              'italiano se il sistema è in italiano, altrimenti inglese')
+
+
 def prova_primo_avvio(base):
     print('Primo avvio:')
     c = os.path.join(base, 'primo-avvio')
@@ -262,6 +292,10 @@ def prova_aggiornamenti(base):
     pubblica(buono)
     invariata('la ricerca da sola non installa', "c'è la 9.0.0", comando='--cerca-aggiornamenti')
     invariata('una copia compilata dai sorgenti viene solo avvisata', "c'è la 9.0.0", copia(segno=False))
+    c = copia()
+    prima = contenuto(c)
+    codice, testo = lancia(c, ['--aggiorna'], programma=os.path.join(c, EXE), PLANETPORT_PROVA_AGGIORNA=radice + '/elenco', RECOMPLAUNCHER='1')
+    controlla(codice == 1 and 'Lo aggiorna Recomp Launcher' in testo and contenuto(c) == prima, 'da Recomp Launcher non si aggiorna da solo')
     pubblica(buono, impronta='0' * 64)
     invariata("un pacchetto con l'impronta sbagliata è rifiutato", 'non corrisponde')
     pubblica({**buono, 'resources/game/code.bin': b'x'})
@@ -307,6 +341,10 @@ def main():
     prova_storie_e_salvataggi(base)
     prova_menu(base)
     prova_ultimi_schermi(base)
+    if os.name == 'nt':
+        prova_chiusura(base)
+    if sys.platform.startswith('linux'):  # (su Windows e Mac la lingua non si cambia da qui)
+        prova_lingua(base)
     if sys.platform != 'darwin':  # (su Mac niente preparazione del dump né aggiornamenti)
         prova_primo_avvio(base)
         prova_aggiornamenti(base)

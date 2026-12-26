@@ -51,9 +51,11 @@ int da_riga_di_comando(bool) { return 1; }
 #include <thread>
 #include <vector>
 
+#include "lang.h"
 #include "platform.h"
 
 namespace fs = std::filesystem;
+using lang::T;
 
 namespace aggiorna {
 namespace {
@@ -219,7 +221,7 @@ std::string prendi_da_rete(const std::string &url, Scarico &s) {
     if (const CURLcode r = curl_easy_perform(c.get()); r != CURLE_OK) return curl_easy_strerror(r);
     long codice = 0;
     curl_easy_getinfo(c.get(), CURLINFO_RESPONSE_CODE, &codice);
-    if (codice == 403 || codice == 429) return "GitHub: troppe richieste, riprova tra un'ora";
+    if (codice == 403 || codice == 429) return T("GitHub: troppe richieste, riprova tra un'ora", "GitHub: too many requests, try again in an hour");
     if (codice != 200) return "HTTP " + std::to_string(codice);
     return "";
 }
@@ -244,7 +246,7 @@ Trovata cerca(std::string &errore) {
     Lettore l{testo.data(), testo.data() + testo.size()};
     const Json elenco = l.valore();
     if (!l.ok || elenco.tipo != Json::Lista) {
-        errore = "risposta di GitHub non valida";
+        errore = T("risposta di GitHub non valida", "GitHub's answer is not valid");
         return t;
     }
     for (const Json &r : elenco.lista) {
@@ -291,14 +293,14 @@ std::string sostituisci(const fs::path &nuovi, const fs::path &qui, const fs::pa
     std::error_code ec;
     std::vector<fs::path> file;
     for (fs::recursive_directory_iterator it(nuovi, ec), f; !ec && it != f; it.increment(ec)) {
-        if (it->is_symlink(ec)) return "il pacchetto contiene un collegamento";
+        if (it->is_symlink(ec)) return T("il pacchetto contiene un collegamento", "the package contains a link");
         if (!it->is_regular_file(ec)) continue;
         file.push_back(it->path().lexically_relative(nuovi));
-        if (del_giocatore(file.back())) return "il pacchetto contiene dati di gioco";
+        if (del_giocatore(file.back())) return T("il pacchetto contiene dati di gioco", "the package contains game data");
     }
-    if (ec || file.empty()) return "pacchetto illeggibile";
+    if (ec || file.empty()) return T("pacchetto illeggibile", "the package cannot be read");
     const std::string programma = fs::path(platform::exe_path()).filename().string();
-    if (!fs::exists(nuovi / programma, ec) || !fs::exists(nuovi / kSegno, ec)) return "pacchetto incompleto";
+    if (!fs::exists(nuovi / programma, ec) || !fs::exists(nuovi / kSegno, ec)) return T("pacchetto incompleto", "the package is incomplete");
     fs::remove_all(vecchi, ec);
     std::vector<fs::path> messi, spostati;
     std::string errore;
@@ -327,12 +329,12 @@ std::string sostituisci(const fs::path &nuovi, const fs::path &qui, const fs::pa
 }
 
 std::string installa(const Trovata &t) {
-    if (t.sha256.size() != 64) return "il pacchetto non ha l'impronta SHA-256";
+    if (t.sha256.size() != 64) return T("il pacchetto non ha l'impronta SHA-256", "the package has no SHA-256 checksum");
     const fs::path qui = cartella(), nuovi = qui / kNuovi;
     std::error_code ec;
     fs::remove_all(nuovi, ec);
     fs::create_directories(nuovi / "file", ec);
-    if (ec) return "non posso scrivere in " + qui.string();
+    if (ec) return std::string(T("non posso scrivere in ", "cannot write in ")) + qui.string();
     const fs::path archivio = nuovi / "pacchetto.tar.gz";
     std::unique_ptr<EVP_MD_CTX, void (*)(EVP_MD_CTX *)> md(EVP_MD_CTX_new(), EVP_MD_CTX_free);
     if (!md || EVP_DigestInit_ex(md.get(), EVP_sha256(), nullptr) != 1) return "SHA-256";
@@ -343,7 +345,7 @@ std::string installa(const Trovata &t) {
         s.impronta = md.get();
         if (const std::string e = prendi_da_rete(t.url, s); !e.empty()) return e;
         f.close();
-        if (!f) return "disco pieno o non scrivibile";
+        if (!f) return T("disco pieno o non scrivibile", "the disk is full or cannot be written");
     }
     unsigned char h[EVP_MAX_MD_SIZE];
     unsigned n = 0;
@@ -354,8 +356,8 @@ std::string installa(const Trovata &t) {
         snprintf(b, sizeof b, "%02x", h[i]);
         esa += b;
     }
-    if (esa != t.sha256) return "il file scaricato non corrisponde a quello pubblicato";
-    if (!estrai(archivio, nuovi / "file")) return "pacchetto illeggibile";
+    if (esa != t.sha256) return T("il file scaricato non corrisponde a quello pubblicato", "the downloaded file is not the published one");
+    if (!estrai(archivio, nuovi / "file")) return T("pacchetto illeggibile", "the package cannot be read");
     // (il pacchetto ha una sola cartella, PlanetPort/)
     const std::string e = sostituisci(nuovi / "file" / "PlanetPort", qui, qui / kVecchi);
     fs::remove_all(nuovi, ec);
@@ -378,7 +380,11 @@ void lavora(bool installa_anche) {
 
 }  // namespace
 
-bool disponibile() { return true; }
+// (avviato da Recomp Launcher, che aggiorna lui i programmi e lo chiede: niente ricerca né installazione)
+bool disponibile() {
+    const char *r = getenv("RECOMPLAUNCHER");
+    return !r || !*r || !strcmp(r, "0");
+}
 
 bool installabile() {
     std::error_code ec;
@@ -387,6 +393,7 @@ bool installabile() {
 }
 
 void avvia(bool installa_anche) {
+    if (!disponibile()) return;
     {
         std::lock_guard<std::mutex> lk(m);
         if (in_corso || stato.fase == Fase::Installato) return;
@@ -414,13 +421,14 @@ void pulisci() {
 }
 
 int da_riga_di_comando(bool installa_anche) {
+    if (!disponibile()) return puts(T("Lo aggiorna Recomp Launcher", "Updated by Recomp Launcher")), 1;
     lavora(installa_anche);
     const Vista v = vista();
     switch (v.fase) {
-    case Fase::Aggiornato: printf("PlanetPort %s: nessuna versione più recente\n", versione_attuale()); return 0;
-    case Fase::Disponibile: printf("PlanetPort %s: c'è la %s (%s)\n", versione_attuale(), v.versione.c_str(), v.pagina.c_str()); return 0;
-    case Fase::Installato: printf("PlanetPort aggiornato alla %s\n", v.versione.c_str()); return 0;
-    default: printf("Aggiornamento non riuscito: %s\n", v.errore.c_str()); return 1;
+    case Fase::Aggiornato: printf(T("PlanetPort %s: nessuna versione più recente\n", "PlanetPort %s: no newer version\n"), versione_attuale()); return 0;
+    case Fase::Disponibile: printf(T("PlanetPort %s: c'è la %s (%s)\n", "PlanetPort %s: version %s is out (%s)\n"), versione_attuale(), v.versione.c_str(), v.pagina.c_str()); return 0;
+    case Fase::Installato: printf(T("PlanetPort aggiornato alla %s\n", "PlanetPort updated to %s\n"), v.versione.c_str()); return 0;
+    default: printf(T("Aggiornamento non riuscito: %s\n", "Update failed: %s\n"), v.errore.c_str()); return 1;
     }
 }
 
