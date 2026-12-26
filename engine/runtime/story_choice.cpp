@@ -191,12 +191,22 @@ void choice_draw(SDL_Window *win, SDL_Renderer *ren) {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
     const float W = (float)ow, H = (float)oh, k = std::clamp(std::min(W / 720, H / 420), 0.45f, 4.0f);
-    SDL_SetRenderDrawColorFloat(ren, 0.05f, 0.03f, 0.14f, 0.72f * alpha);
-    const SDL_FRect all{0, 0, W, H};
-    SDL_RenderFillRect(ren, &all);
+    // The game has faded to black by now: a night sky of our own, in the launcher's colours.
+    const SDL_FColor sky = rgb(0x3A2478, 0.96f * alpha), ground = rgb(0x120A2E, 0.96f * alpha);
+    const SDL_Vertex corners[4] = {{{0, 0}, sky, {}}, {{W, 0}, sky, {}}, {{W, H}, ground, {}}, {{0, H}, ground, {}}};
+    const int halves[6] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(ren, nullptr, corners, 4, halves, 6);
+    for (unsigned i = 0, seed = 7; i < 70; i++) {
+        auto next = [&seed] { return (float)((seed = seed * 1103515245u + 12345u) >> 16 & 0x7fff) / 0x7fff; };
+        const float x = next() * W, y = next() * H, size = (1 + 1.6f * next()) * k, phase = next() * 6.28f;
+        const float glow = 0.3f + 0.25f * std::sin(SDL_GetTicks() / 900.0f + phase);
+        SDL_SetRenderDrawColorFloat(ren, 1, 0.95f, 1, glow * alpha);
+        const SDL_FRect star{x, y, size, size};
+        SDL_RenderFillRect(ren, &star);
+    }
 
     const SDL_Color white{255, 255, 255, 255}, soft{221, 214, 240, 255};
-    const float w = 310 * k, h = 200 * k, gap = 24 * k, top = (H - h) / 2 + 8 * k;
+    const float w = 310 * k, h = 156 * k, gap = 24 * k, top = (H - h) / 2 + 8 * k;
     centred(ren, T("Quale storia vuoi giocare?", "Which story do you want to play?"), 28 * k, white, true, W / 2, top - 64 * k, alpha);
     const char *const names[MODES] = {T("Storia originale", "Original story"), T("Storia difficile", "Hard story")};
     const char *const notes[MODES] = {
