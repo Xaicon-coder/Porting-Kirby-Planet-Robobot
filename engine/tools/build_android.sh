@@ -67,6 +67,8 @@ for ABI in "$@"; do
   cmake --build "build-android/$N-$ABI"
   mkdir -p "build-android/libs/$ABI"
   cp "build-android/$N-$ABI/libmain.so" "$P/lib/libSDL3.so" "build-android/libs/$ABI/"
+  # (gradle strips them only with the exact NDK version it expects)
+  "$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip | head -1)" --strip-unneeded "build-android/libs/$ABI/"*.so
 done
 # (the licences of what the app holds, in its assets)
 L=$ROOT/build-android/risorse/licenze

@@ -32,7 +32,7 @@ constexpr int kW = 1080, kH = 1800;  // il fotogramma convertito, ruotato come n
 constexpr int kTolleranza = 4;       // differenza media di luminosità per riquadro, su 255
 constexpr size_t kPronti = 8;        // fotogrammi letti in anticipo
 constexpr int kPiuChiaro = 1;        // la texture del gioco è più chiara della copia di circa un livello su 255
-constexpr int kVantaggio = kCelle / 6;  // quanto può essere meno simile il fotogramma atteso e vincere lo stesso
+constexpr int kVantaggio = kCelle / 4;  // quanto può essere meno simile il fotogramma atteso e vincere lo stesso
 constexpr int kTenuta = 6;           // fotogrammi non ancora letti per cui resta l'ultimo mostrato
 constexpr auto kInattivo = std::chrono::seconds(5);  // senza richieste per tanto, il filmato è stato saltato
 

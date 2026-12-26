@@ -116,8 +116,11 @@ jobs:
         run: |
           python3 engine/tools/extract.py prova3ds.3dsx dati --no-unpack
           cp -r pacchetto/PlanetPort copia
-          copia/preparazione/python/python.exe copia/preparazione/telefono.py android dati prova.planetport
-          copia/preparazione/clang/bin/ld64.lld.exe --version
+          mkdir -p copia/resources/game && cp -r dati/. copia/resources/game/
+          cd copia
+          './Prepare for phone.bat' </dev/null
+          test -s gioco.planetport
+          preparazione/clang/bin/ld64.lld.exe --version
       - name: Gioco a distanza
         run: |
           cmake -S planetport/rete -B build-rete -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -130,6 +133,9 @@ jobs:
             pacchetto/PlanetPort-windows-x64.zip
             pacchetto/PlanetPort-windows-x64.tar.gz
           compression-level: 0
+      # (i pacchetti non hanno i simboli: qui restano, per leggere i file crash-<data>.txt)
+      - uses: actions/upload-artifact@v4
+        with: { name: simboli-windows, path: engine/build-senza/PlanetPort.exe, retention-days: 90 }
 
   apple:
     name: Mac (software) e compilazione iPhone
@@ -155,12 +161,12 @@ jobs:
             ninja -C engine/build-$sdk PlanetPort
           done
           mkdir pacchetto
-          planetport/telefono/ipa.sh engine/build-iphoneos/PlanetPort pacchetto/PlanetPort-iphone-senza-gioco.ipa
+          planetport/telefono/ipa.sh engine/build-iphoneos/PlanetPort pacchetto/PlanetPort-iphone.ipa
           planetport/telefono/ipa.sh engine/build-iphonesimulator/PlanetPort simulatore.ipa
       - name: Gioco aggiunto all'app, come sul computer di chi gioca
         run: |
           python3 planetport/telefono/telefono.py iphone engine/data/prova3ds prova-telefono.ipa \
-            --ipa pacchetto/PlanetPort-iphone-senza-gioco.ipa
+            --ipa pacchetto/PlanetPort-iphone.ipa
           python3 planetport/telefono/telefono.py iphone engine/data/prova3ds prova-simulatore.ipa --ipa simulatore.ipa --emulatore
           unzip -q prova-telefono.ipa -d prova-telefono
           for f in PlanetPort Frameworks/gioco.dylib; do
@@ -172,7 +178,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PlanetPort-iphone
-          path: pacchetto/PlanetPort-iphone-senza-gioco.ipa
+          path: pacchetto/PlanetPort-iphone.ipa
           compression-level: 0
 
   android:
@@ -200,7 +206,7 @@ jobs:
             export PLANETPORT_KEYSTORE="$RUNNER_TEMP/chiave.jks"
           fi
           tools/build_android.sh --senza-gioco arm64-v8a x86_64
-          mkdir ../pacchetto && cp build-android/PlanetPort.apk ../pacchetto/PlanetPort-android-senza-gioco.apk
+          mkdir ../pacchetto && cp build-android/PlanetPort.apk ../pacchetto/PlanetPort-android.apk
       - name: Gioco per l'app, come sul computer di chi gioca
         run: |
           python3 engine/tools/extract.py prova3ds.3dsx dati --no-unpack
@@ -219,9 +225,9 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: planetport/prova_android.sh pacchetto/PlanetPort-android-senza-gioco.apk emulatore.planetport prova-android
+          script: planetport/prova_android.sh pacchetto/PlanetPort-android.apk emulatore.planetport prova-android
       - uses: actions/upload-artifact@v4
         with:
           name: PlanetPort-android
-          path: pacchetto/PlanetPort-android-senza-gioco.apk
+          path: pacchetto/PlanetPort-android.apk
           compression-level: 0

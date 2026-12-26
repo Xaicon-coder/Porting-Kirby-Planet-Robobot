@@ -68,6 +68,7 @@ std::string app_data_dir() {
 
 const char *module_suffix() { return ".so"; }
 
+void report_crashes(const std::string &, const char *) {}
 void open_folder(const std::string &path) { SDL_OpenURL(("file://" + path).c_str()); }
 
 std::string device_name() {

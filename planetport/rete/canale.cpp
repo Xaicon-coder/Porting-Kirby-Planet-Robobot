@@ -1,4 +1,5 @@
 #include "canale.h"
+#include "lang.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -143,7 +144,7 @@ bool Canale::apri(const Chiave &chiave, bool ospitante, uint16_t porta, std::str
     chiave_saluti_ = impasta(chiave, "saluti");
     const auto s = socket(AF_INET, SOCK_DGRAM, 0);
     if ((intptr_t)s == -1) {
-        if (errore) *errore = "The network is not available.";
+        if (errore) *errore = lang::T("La rete non è disponibile.", "The network is not available.");
         return false;
     }
     int grande = 1 << 20;  // un'immagine intera arriva tutta insieme

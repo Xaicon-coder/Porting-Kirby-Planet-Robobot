@@ -9,7 +9,7 @@ namespace lang {
 
 bool italian() {
     static const bool it = [] {
-        if (const char *l = getenv("PLANETPORT_LINGUA")) return !strncmp(l, "it", 2);
+        if (const char *l = getenv("PLANETPORT_LINGUA"); l && *l) return !strncmp(l, "it", 2);
         int n = 0;
         SDL_Locale **loc = SDL_GetPreferredLocales(&n);
         const bool r = loc && n > 0 && !strncmp(loc[0]->language, "it", 2);

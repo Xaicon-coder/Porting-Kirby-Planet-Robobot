@@ -51,6 +51,9 @@ const char *module_suffix();
 void open_folder(const std::string &path);
 // this device's name, as the user knows it (cloud saves name devices with it)
 std::string device_name();
+// from now on a crash leaves crash-<date>.txt in `folder` (UTF-8): `version`, the exception and the stack as module +
+// offset, without paths or names of the player's computer (Windows; elsewhere the system's own reports do)
+void report_crashes(const std::string &folder, const char *version);
 // the calling thread serves the player directly (GPU commands, input, audio): scheduled ahead of others
 void set_thread_interactive();
 // names the calling thread for debuggers, profilers and top (at most 15 characters are kept)

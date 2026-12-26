@@ -195,6 +195,15 @@ int main(int argc, char **argv) {
     load_game(dir);
     std::filesystem::create_directories(kernel::config_root());
     rt_log_open(kernel::config_root() + "/log.txt");
+#ifdef PLANETPORT_LAUNCHER
+    platform::report_crashes(kernel::config_root(), aggiorna::versione_attuale());
+#else
+    platform::report_crashes(kernel::config_root(), "");
+#endif
+    if (getenv("PLANETPORT_PROVA_CHIUSURA")) {  // (planetport/prova_launcher.py)
+        static int *volatile nowhere;
+        *nowhere = 1;
+    }
     if (bundle) g_fatal_hook = fatal_dialog;
     settings_load();
 #if defined(PLANETPORT_LAUNCHER) && !defined(RECOMP_MODULES)

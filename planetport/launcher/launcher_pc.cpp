@@ -522,12 +522,16 @@ void righe_aggiornamenti(std::vector<Riga> &r) {
     Settings &s = g_settings;
     r.push_back(titolo(T("Versione installata", "Installed version"), aggiorna::versione_attuale()));
     if (!aggiorna::disponibile()) {
+#ifdef __APPLE__
         r.push_back(titolo(T("Su Mac si aggiorna dai sorgenti", "On a Mac, update from the source")));
+#else
+        r.push_back(titolo(T("Lo aggiorna Recomp Launcher", "Updated by Recomp Launcher")));
+#endif
         return;
     }
     const char *const modi[] = {T("Mai", "Never"), T("Avvisami", "Tell me"), T("Installa da solo", "Install by itself")};
     Riga a;
-    a.nome = T("All'avvio del launcher", "When the launcher starts");
+    a.nome = T("Cerca aggiornamenti all'avvio", "Look for updates at start");
     a.valore = modi[s.updates];
     a.nota = T("Il controllo chiede a GitHub l'elenco delle versioni. Senza il tuo consenso non parte nessuna richiesta.",
                "The check asks GitHub for the list of versions. Nothing is sent unless you turn it on.");
@@ -960,7 +964,7 @@ struct Guarda {
     explicit Guarda(int storia) { story::look_at(storia); }
     ~Guarda() { story::look_at(story::ORIGINAL); }
 };
-std::string quando(const tm &t) {
+std::string quando(tm t) {  // (una copia: localtime, qui sotto, riscrive la sua)
     const time_t ora = time(nullptr), ieri = ora - 86400;
     auto stesso = [&](time_t g) {
         const tm *q = localtime(&g);
@@ -1245,6 +1249,7 @@ struct Launcher {
     bool ciclo() {
         Uint64 prima = SDL_GetTicksNS();
         int esito = -1, uguali = 0;
+        Uint64 ultimo_evento = prima;
         while (esito < 0) {
             bool mosso = false;
             for (SDL_Event ev; SDL_PollEvent(&ev);) {
@@ -1277,7 +1282,16 @@ struct Launcher {
             if (!suonato) suonato = true, suoni::apri(), suoni::suona(suoni::APERTURA);  // (dopo la prima immagine: aprire l'audio non la ritarda)
             // con lo sfondo fermo non serve ridisegnare di continuo: si aspetta il prossimo evento
             uguali = mosso ? 0 : uguali + 1;
-            if (!g_settings.launcher_motion && !ferma_la_prova() && uguali > 40) SDL_WaitEventTimeout(nullptr, 250);
+            if (mosso) ultimo_evento = ora;
+            if (ferma_la_prova()) continue;
+            if (!g_settings.launcher_motion) {
+                if (uguali > 40) SDL_WaitEventTimeout(nullptr, 250);
+            } else if (ora - ultimo_evento > 1500000000) {
+                // si muove solo lo sfondo, piano: 30 immagini al secondo bastano e un computer vecchio resta libero. Un tasto
+                // interrompe l'attesa
+                const int passati = (int)((SDL_GetTicksNS() - ora) / 1000000);
+                if (passati < 33) SDL_WaitEventTimeout(nullptr, 33 - passati);
+            }
         }
         if (esito == 1) {
             suoni::suona(suoni::PARTENZA);
@@ -1513,6 +1527,7 @@ std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
 }
 
 bool forzato(int argc, char **argv) {
+    if (getenv("PLANETPORT_TORNA_AL_LAUNCHER")) return !getenv("PLANETPORT_NO_LAUNCHER");  // (la voce del menu durante la partita)
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--launcher")) return !getenv("PLANETPORT_NO_LAUNCHER");
     return false;
