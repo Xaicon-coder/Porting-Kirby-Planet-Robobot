@@ -18,6 +18,7 @@
 
 #include "canale.h"
 #include "router.h"
+#include "lang.h"
 
 namespace rete {
 
@@ -237,7 +238,7 @@ struct Ospitante::Dentro {
         cfg.kf_mode = VPX_KF_DISABLED;  // complete solo su richiesta: pesano molto di più
         if (vpx_codec_enc_init(&cod, vpx_codec_vp8_cx(), &cfg, 0)) {
             std::lock_guard lk(m);
-            errore = "The video encoder does not start.";
+            errore = lang::T("La codifica del video non parte.", "The video encoder does not start.");
             return;
         }
         vpx_codec_control(&cod, VP8E_SET_CPUUSED, -8);
@@ -364,7 +365,7 @@ bool Ospitante::apri(uint16_t porta, bool internet) {
         d->opus = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &err);
         if (!d->conversione || !d->opus) {
             std::lock_guard lk2(d->m);
-            d->errore = "The audio encoder does not start.";
+            d->errore = lang::T("La codifica del suono non parte.", "The audio encoder does not start.");
             return false;
         }
         opus_encoder_ctl(d->opus, OPUS_SET_BITRATE(112000));
@@ -666,9 +667,9 @@ struct Invitato::Dentro {
                 di(Fase::COLLEGATI, "");
                 chiedi_da_capo(ora);
             } else if (e == Esito::OCCUPATO) {
-                di(Fase::IN_ATTESA, "Someone is already playing: trying again.");
+                di(Fase::IN_ATTESA, lang::T("Qualcuno sta già giocando: riprovo.", "Someone is already playing: trying again."));
             } else if (e == Esito::VERSIONE) {
-                di(Fase::ERRORE, "The two PlanetPort versions are different: update both.");
+                di(Fase::ERRORE, lang::T("Le due versioni di PlanetPort sono diverse: aggiornatele tutte e due.", "The two PlanetPort versions are different: update both."));
                 return;
             } else if (e == Esito::DATI) {
                 sentito = ora;
@@ -679,7 +680,7 @@ struct Invitato::Dentro {
                 case PING: manda(canale, Scrivi().u8(PONG).u32(l.u32())); break;
                 case PONG: ritardo.misura(l.u32()); break;
                 case CIAO:
-                    di(Fase::CHIUSA, "The other player closed the game.");
+                    di(Fase::CHIUSA, lang::T("L'altro giocatore ha chiuso la partita.", "The other player closed the game."));
                     return;
                 }
             }
@@ -695,13 +696,13 @@ struct Invitato::Dentro {
                 if (mai && ora - inizio > seconds(10)) {
                     std::lock_guard lk(m);
                     if (messaggio.empty())
-                        messaggio = "No answer yet: check that the other player's game is open, and its firewall and router.";
+                        messaggio = lang::T("Ancora nessuna risposta: controlla che la partita dell'altro sia aperta, e il suo firewall e router.", "No answer yet: check that the other player's game is open, and its firewall and router.");
                 }
                 continue;
             }
             if (ora - sentito > kSilenzio) {
                 canale.scollega();
-                di(Fase::IN_ATTESA, "Connection lost: trying again.");
+                di(Fase::IN_ATTESA, lang::T("Collegamento perso: riprovo.", "Connection lost: trying again."));
                 continue;
             }
             recupera(ora);
@@ -720,7 +721,7 @@ Invitato::~Invitato() { esci(); }
 bool Invitato::entra(const std::string &codice) {
     esci();
     if (!Invito::leggi(codice, d->inv)) {
-        d->di(Fase::ERRORE, "The invite is not complete: copy it again.");
+        d->di(Fase::ERRORE, lang::T("L'invito non è completo: copialo di nuovo.", "The invite is not complete: copy it again."));
         return false;
     }
     std::string e;
@@ -733,7 +734,7 @@ bool Invitato::entra(const std::string &codice) {
     d->dec_ok = !vpx_codec_dec_init(&d->dec, vpx_codec_vp8_dx(), &cfg, 0);
     d->opus = opus_decoder_create(48000, 2, &err);
     if (!d->dec_ok || !d->opus) {
-        d->di(Fase::ERRORE, "The video or audio decoder does not start.");
+        d->di(Fase::ERRORE, lang::T("La lettura del video o del suono non parte.", "The video or audio decoder does not start."));
         return false;
     }
     d->su_audio = su_audio;

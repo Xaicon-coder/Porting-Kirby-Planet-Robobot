@@ -1,4 +1,5 @@
 #include "router.h"
+#include "lang.h"
 
 #ifdef RETE_UPNP
 #include <miniupnpc/miniupnpc.h>
@@ -60,19 +61,19 @@ Passaggio Router::apri(uint16_t porta) {
         u.cerca();
     }
     if (!u.ok()) {
-        r.messaggio = "The router does not open ports by itself (UPnP is off).";
+        r.messaggio = lang::T("Il router non apre le porte da solo (UPnP è spento).", "The router does not open ports by itself (UPnP is off).");
         return r;
     }
     char ip[64] = {};
     unsigned a, b, c, e;
     if (UPNP_GetExternalIPAddress(u.url.controlURL, u.dati.first.servicetype, ip) != UPNPCOMMAND_SUCCESS ||
         sscanf(ip, "%u.%u.%u.%u", &a, &b, &c, &e) != 4 || (a | b | c | e) > 255) {
-        r.messaggio = "The router does not say its Internet address.";
+        r.messaggio = lang::T("Il router non dice il suo indirizzo Internet.", "The router does not say its Internet address.");
         return r;
     }
     r.pubblico = {a << 24 | b << 16 | c << 8 | e, porta};
     if (!raggiungibile(r.pubblico.ip)) {
-        r.messaggio = "Your Internet provider shares one address among several homes: use a VPN such as Tailscale.";
+        r.messaggio = lang::T("Il tuo operatore usa un solo indirizzo per più case: serve una VPN, per esempio Tailscale.", "Your Internet provider shares one address among several homes: use a VPN such as Tailscale.");
         return r;
     }
     const std::string p = std::to_string(porta);
@@ -87,7 +88,7 @@ Passaggio Router::apri(uint16_t porta) {
             return r;
         }
     }
-    r.messaggio = "The router refused to open port " + p + ".";
+    r.messaggio = lang::T("Il router non ha aperto la porta ", "The router refused to open port ") + p + ".";
     return r;
 }
 #else
@@ -96,7 +97,7 @@ Router::Router() = default;
 Router::~Router() = default;
 Passaggio Router::apri(uint16_t) {
     Passaggio r;
-    r.messaggio = "This build cannot ask the router to open a port.";
+    r.messaggio = lang::T("Questa versione non può chiedere al router di aprire una porta.", "This build cannot ask the router to open a port.");
     return r;
 }
 #endif

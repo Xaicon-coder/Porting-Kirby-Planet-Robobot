@@ -15,6 +15,7 @@
 #include <string>
 
 #include "partita.h"
+#include "lang.h"
 
 namespace {
 SDL_Window *finestra;
@@ -194,9 +195,9 @@ int main(int argc, char **argv) {
         } else {
             SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
             scritta(0.3f, "PlanetPort - Player 2", 4);
-            if (collegati) scritta(0.5f, "Connected: waiting for the picture...", 2);
-            else if (s.fase == rete::Fase::IN_ATTESA) scritta(0.5f, "Connecting...", 2);
-            else scritta(0.5f, "Copy the invite code, then press Enter or Start", 2);
+            if (collegati) scritta(0.5f, lang::T("Collegato: aspetto l'immagine...", "Connected: waiting for the picture..."), 2);
+            else if (s.fase == rete::Fase::IN_ATTESA) scritta(0.5f, lang::T("Mi collego...", "Connecting..."), 2);
+            else scritta(0.5f, lang::T("Copia l'invito, poi premi Invio o Start", "Copy the invite code, then press Enter or Start"), 2);
             scritta(0.6f, s.messaggio, 2);
         }
         if (fine && SDL_GetTicks() >= fine) {
