@@ -9,6 +9,8 @@
 #include <map>
 #include <string>
 
+#include "text.h"
+
 #define NANOSVG_IMPLEMENTATION
 #define NANOSVGRAST_IMPLEMENTATION
 #include "../../engine/third_party/nanosvg/nanosvg.h"
@@ -17,6 +19,12 @@
 namespace scena {
 namespace {
 
+const unsigned char kNormale[] = {
+#include "mplus1p-normale.inc"
+};
+const unsigned char kGrassetto[] = {
+#include "mplus1p-grassetto.inc"
+};
 const unsigned char kTarga[] = {
 #include "targa.inc"
 };
@@ -138,6 +146,11 @@ void righe(Forme &f, float x, float y, float raggio, float da, float a, float la
 void libera() {
     for (auto &[c, t] : tracciati) SDL_DestroyTexture(t);
     tracciati.clear();
+}
+
+void carattere(bool nostro) {
+    if (nostro) text::use_font(kNormale, sizeof kNormale, kGrassetto, sizeof kGrassetto);
+    else text::use_font(nullptr, 0, nullptr, 0);
 }
 
 void disegna(SDL_Renderer *r, Disegno d, const Vista &v, float x, float y, float grande, SDL_FColor tinta, bool specchio) {
