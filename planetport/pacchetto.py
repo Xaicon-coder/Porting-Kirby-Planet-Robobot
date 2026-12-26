@@ -50,6 +50,45 @@ GPL2 = ('https://raw.githubusercontent.com/B3n30/citra_system_archives/5e6b5df2f
 VIETATI = ('code.bin', 'exheader.bin', 'romfs.bin', 'gioco.dll', 'gioco.so', 'guest.h', 'table.c', 'boot9.bin',
            'aes_keys.txt', 'seeddb.bin')
 
+README = """PlanetPort {versione}
+Kirby: Planet Robobot as a PC program, from the copy of your own cartridge. (Italiano: LEGGIMI.txt)
+
+HOW TO USE IT
+1. Extract the whole folder, for example into Documents. There is nothing to install.
+2. Open PlanetPort.exe. If Windows warns that it does not recognise the program, that is because it has no paid signature.
+3. Choose the game file copied from your cartridge. PlanetPort does the rest: the first time takes a few minutes.
+
+The game is not included and is not downloaded. Your file is not changed and stays on your computer. If you play with a
+friend, they only receive the picture, the sound and the state of the game.
+The folder resources\\game holds game data: do not share it.
+Saves are in %APPDATA%\\3dsrecomp.
+
+THIS IS A BETA
+Keep a copy of the saves you care about. The game has not been tested to the end yet: the known issues are on the
+release page, https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases
+If the game closes by itself, it leaves a file named crash-<date>.txt next to the saves, without personal data: attach it
+to your report. Report problems on the same site, under Issues. Never attach game files.
+
+ON YOUR PHONE (experimental: Kirby has not been tested on a phone yet)
+First set up the game here, by opening PlanetPort.exe once. Then:
+- Android 13 or later: double-click "Prepare for phone.bat". It makes gioco.planetport: copy it to the phone, install
+  PlanetPort for Android and choose the file at the first start.
+- iPhone: drag PlanetPort-iphone.ipa onto "Prepare for phone.bat". It makes PlanetPort-gioco.ipa, to sign and install
+  with a tool such as Sideloadly.
+Both files contain the game: do not share them.
+
+ONLINE CO-OP (experimental)
+1. During the game open the menu with Esc, choose "Play with a friend" and open the game to your friend. It restarts.
+2. If Windows asks whether to allow network access, allow it: otherwise your friend cannot join.
+3. Go back to the same page, copy the invite and send it only to your friend.
+4. Your friend copies the invite, downloads PlanetPort, opens PlanetPort Player 2 and presses Enter. They do not need
+   the game.
+Do not give them your folder: it holds game data.
+
+Code and licences: https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot and the licenses folder.
+PlanetPort is not affiliated with Nintendo or HAL Laboratory.
+"""
+
 LEGGIMI = """PlanetPort {versione}
 Kirby: Planet Robobot come programma per PC, dalla copia della tua cartuccia.
 
@@ -63,6 +102,20 @@ in due, all'amico arrivano solo le immagini, il suono e lo stato della partita.
 La cartella resources\\game contiene dati del gioco: non condividerla.
 I salvataggi stanno in %APPDATA%\\3dsrecomp.
 
+QUESTA È UNA BETA
+Tieni una copia dei salvataggi a cui tieni. Il gioco non è ancora stato provato fino alla fine: i problemi noti sono
+nella pagina della versione, https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases
+Se il gioco si chiude da solo, accanto ai salvataggi compare un file crash-<data>.txt, senza dati personali: allegalo alla
+segnalazione. Gli errori si segnalano sullo stesso sito, alla voce Issues. Non allegare mai file del gioco.
+
+SUL TELEFONO (sperimentale: Kirby non è ancora stato provato su un telefono)
+Prima prepara il gioco qui, aprendo PlanetPort.exe una volta. Poi:
+- Android 13 o successivo: fai doppio clic su "Prepare for phone.bat". Crea gioco.planetport: copialo sul
+  telefono, installa l'app PlanetPort per Android e sceglilo al primo avvio.
+- iPhone: trascina PlanetPort-iphone.ipa sopra "Prepare for phone.bat". Crea PlanetPort-gioco.ipa, da
+  firmare e installare con uno strumento come Sideloadly.
+I due file creati contengono il gioco: non condividerli.
+
 GIOCARE IN DUE A DISTANZA (in prova)
 1. Durante la partita apri il menu con Esc, scegli "Gioca con un amico" e apri la partita. Il gioco si riavvia.
 2. Se Windows chiede se consentire l'uso della rete, consenti: altrimenti l'amico non riesce a entrare.
@@ -70,14 +123,30 @@ GIOCARE IN DUE A DISTANZA (in prova)
 4. L'amico copia l'invito, scarica PlanetPort, apre PlanetPort Player 2 e preme Invio. Non gli serve il gioco.
 Non dargli la tua cartella: contiene dati del gioco.
 
-IN ENGLISH
-Extract the whole folder, open PlanetPort.exe and choose the copy of the game made from your own cartridge. The game is
-not included. Do not share resources\\game: it holds game data.
-Two players (experimental): in the menu (Esc) choose "Play with a friend" and send the invite. Your friend opens
-PlanetPort Player 2 from their own download and needs no copy of the game.
-
 Codice e licenze: https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot e la cartella licenses.
 PlanetPort non è legato a Nintendo o HAL Laboratory.
+"""
+
+
+# Il doppio clic prepara Android; con l'app per iPhone trascinata sopra, iPhone.
+TELEFONO = """@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+if not exist "resources\\game\\exheader.bin" (
+  echo First open PlanetPort.exe and set up the game, then try again.
+  echo Prima apri PlanetPort.exe e prepara il gioco, poi riprova.
+  pause
+  exit /b 1
+)
+echo Preparing the game for your phone: this takes a few minutes. / Preparo il gioco: servono alcuni minuti.
+if "%~1"=="" (
+  "preparazione\\python\\python.exe" "preparazione\\telefono.py" android "resources\\game" "gioco.planetport"
+) else (
+  "preparazione\\python\\python.exe" "preparazione\\telefono.py" iphone "resources\\game" "PlanetPort-gioco.ipa" --ipa "%~1"
+)
+set esito=%errorlevel%
+pause
+exit /b %esito%
 """
 
 
@@ -254,8 +323,14 @@ def main():
         metti_compilatore(msys, os.path.join(attrezzi, 'clang'))
         metti_python(os.path.join(attrezzi, 'python'), licenze)
         msys.scrivi_licenze()
-    with open(os.path.join(qui, 'LEGGIMI.txt'), 'w', encoding='utf-8-sig', newline='\r\n') as f:
-        f.write(LEGGIMI.format(versione=versione))
+    for nome, testo in (('README.txt', README), ('LEGGIMI.txt', LEGGIMI)):
+        with open(os.path.join(qui, nome), 'w', encoding='utf-8-sig', newline='\r\n') as f:
+            f.write(testo.format(versione=versione))
+    # per il catalogo di Recomp Launcher (https://github.com/elripalda/RecompLauncher)
+    copia(os.path.join(RADICE, 'recomplauncher.json'), os.path.join(qui, 'recomplauncher.json'))
+    if WINDOWS:
+        with open(os.path.join(qui, 'Prepare for phone.bat'), 'w', encoding='utf-8', newline='\r\n') as f:
+            f.write(TELEFONO)
     with open(os.path.join(qui, 'planetport-pacchetto.txt'), 'w') as f:  # (launcher/aggiorna.cpp)
         f.write(versione + '\n')
 
