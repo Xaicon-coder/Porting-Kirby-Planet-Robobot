@@ -39,12 +39,6 @@ namespace {
 const unsigned char kIcona[] = {
 #include "icona.inc"
 };
-const unsigned char kNormale[] = {
-#include "mplus1p-normale.inc"
-};
-const unsigned char kGrassetto[] = {
-#include "mplus1p-grassetto.inc"
-};
 
 bool italiano() { return lang::italian(); }
 
@@ -110,7 +104,7 @@ void apri_finestra() {
         SDL_SetWindowIcon(fin, s);
         SDL_DestroySurface(s);
     }
-    text::use_font(kNormale, sizeof kNormale, kGrassetto, sizeof kGrassetto);
+    scena::carattere(true);
     aperto_da = SDL_GetTicksNS();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
@@ -123,7 +117,7 @@ void chiudi_finestra() {
     for (SDL_Gamepad *g : pad) SDL_CloseGamepad(g);
     pad.clear();
     scena::libera();
-    text::use_font(nullptr, 0, nullptr, 0);
+    scena::carattere(false);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(fin);
     ren = nullptr;
@@ -796,6 +790,10 @@ std::vector<Riga> righe(int scheda) {
     }
     case LAUNCHER:
         righe_aggiornamenti(r);
+        if (story::available())
+            r.push_back(interruttore(T("Scegli la storia nel gioco", "Choose the story in the game"), s.story_choice,
+                                     T("Dopo la schermata del titolo il gioco ti chiede quale storia giocare, l'originale o la difficile.",
+                                       "After the title screen the game asks which story to play, the original or the hard one.")));
         r.push_back(interruttore(T("Apri il launcher all'avvio", "Open the launcher at start"), s.launcher,
                                  T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (Esc), alla voce Torna al launcher.",
                                    "Off: the game starts right away. The in-game menu (Esc) brings it back.")));

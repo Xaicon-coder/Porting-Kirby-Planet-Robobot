@@ -1,6 +1,7 @@
 // Quello che nel launcher non è testo: lo sfondo con le stelle e l'ingranaggio, il campo blu dentato delle pagine, i
 // disegni di arte/ (SVG, tracciati alla grandezza della finestra: restano nitidi su ogni schermo). Poche forme piatte,
-// perché giri anche su computer vecchi.
+// perché giri anche su computer vecchi. Serve anche alla domanda sulla storia nel gioco (engine/runtime/story_choice.cpp),
+// telefoni compresi.
 #pragma once
 #include <SDL3/SDL.h>
 
@@ -17,6 +18,7 @@ struct Vista {
 };
 
 void libera();  // (prima di chiudere il renderer)
+void carattere(bool nostro);  // le scritte di text.h: il nostro carattere, o di nuovo quello di sistema
 // d con il punto (0, 0) del suo SVG a (x, y); grande: volte la sua misura
 void disegna(SDL_Renderer *r, Disegno d, const Vista &v, float x, float y, float grande = 1, SDL_FColor tinta = {1, 1, 1, 1}, bool specchio = false);
 // immagine: quella scelta da chi gioca, al posto degli ingranaggi (nullptr: nessuna)

@@ -5,12 +5,21 @@
 //
 // RECOMP_STORY_TRACE=1 logs every hit, heal, invulnerability and health set up, with the values before and after
 // (in the original story too, where nothing is changed).
+//
+// The choice of the story in the game (story_choice.h) is here too: asked when the title screen makes way for the
+// file choice, where the game is made to put its save away and read the other story's.
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iterator>
+#include <vector>
 
+#include "kernel.h"
 #include "loader.h"
+#include "menu.h"
+#include "settings.h"
 #include "story.h"
+#include "story_choice.h"
 
 namespace story {
 namespace {
@@ -42,6 +51,13 @@ constexpr u32 kBossRetries = 0x00574fc0;       // (retry counts, kind): the defe
 constexpr u32 kStageRetries = 0x004b0ab4;      // (component): the defeats that give Kirby more health
 constexpr u32 kIsEx = 0x004fd16c;              // (context): whether the bosses are the EX ones
 constexpr u32 kIsStory = 0x001fd2ec;           // (context): the game's own test (called, not hooked)
+constexpr u32 kTitleEnd = 0x0018c84c;          // (scene state, what comes next): once, when the title is left
+constexpr u32 kMountSave = 0x0019ebd8;         // (save files): the first thing done with the save at boot
+constexpr u32 kSaveJob = 0x001bd2dc;           // (save manager, archive, job): queued for the save thread (called)
+constexpr u32 kSaveBusy = 0x001bd4fc;          // (save manager): jobs still to do (called)
+constexpr u32 kSaveManager = 0x00105ec8;       // (application) (called)
+constexpr u32 kSaveStorage = 0x00105ed8;       // (application) (called)
+constexpr u32 kSaveData = 0x004be77c;          // (storage): the save in memory (called)
 
 // Where kHealthReset and the retry counts are called from (the return address says whose health it is)
 constexpr u32 kFromHero = 0x00432a08;
@@ -59,6 +75,13 @@ constexpr u32 kBossHandicap = 0x8c;
 constexpr u32 kHandicapType = 4;
 enum HandicapType { HANDICAP_NONE = 0, HANDICAP_MID_BOSS = 3 };  // (the others are bosses)
 constexpr u32 kHealthNow = 0, kHealthMax = 8;                    // in tenths of a point
+constexpr u32 kApplication = 0x0070a7f0;                         // (a pointer to it)
+constexpr u32 kTitleToMenu = 1;                                  // kTitleEnd's other value is the opening movie
+constexpr u32 kSaveDataSize = 0x73f0;                            // in memory: the file, then the session's own data
+constexpr u32 kSaveRequested = 0x5b98;                           // (byte) the game means to save
+constexpr u32 kJobResults = 0x220, kJobResultSize = 12;          // for each archive, how its last job went (byte: well)
+enum SaveArchive { SAVE_DATA, EXTRA_DATA };
+enum SaveJob { JOB_MOUNT, JOB_UNMOUNT, JOB_UNMOUNT_IF_MOUNTED, JOB_FORMAT, JOB_CREATE, JOB_LOAD, JOB_SAVE, JOB_CREATE_EXTRA };
 
 // The first eight instructions of each function above, hashed: another version of the game has other code there.
 constexpr struct {
@@ -67,6 +90,9 @@ constexpr struct {
     {kHealthReset, 0x09c2a714},  {kHealthDecDecimal, 0x74ac0af8}, {kHealthDecInt, 0xa7a0e4cf},
     {kHealthIncInt, 0x852dc2d3}, {kSetInvincible, 0x0234a73c},    {kBossRetries, 0xf5c63a46},
     {kStageRetries, 0x732ccfaa}, {kIsEx, 0xcf9519b0},             {kIsStory, 0xd0964a13},
+    {kTitleEnd, 0x1d2ab9c4},     {kMountSave, 0x8c63ab9e},        {kSaveJob, 0x6756880a},
+    {kSaveBusy, 0xa7bfe1d2},     {kSaveManager, 0x51f45b42},      {kSaveStorage, 0xa257e77d},
+    {kSaveData, 0x141647c6},
 };
 
 u32 fingerprint(u32 addr) {  // FNV-1a
@@ -209,6 +235,64 @@ void on_is_ex(CPU *c) {
     if (hard_story(c, c->r[0])) return_value(c, 1);
 }
 
+// ---- the choice of the story
+std::vector<u8> new_save;  // the save data in memory as the game sets it up at boot, before it reads the file
+
+u32 save_manager(CPU *c) { return rt_guest_call(c, kSaveManager, r32(kApplication)); }
+u32 save_data(CPU *c) { return rt_guest_call(c, kSaveData, rt_guest_call(c, kSaveStorage, r32(kApplication))); }
+
+bool save_idle(CPU *c) {  // waits for the game's save thread, 20 seconds at most
+    const CPU saved = *c;
+    for (int i = 0; i < 1250; i++) {
+        if (!(rt_guest_call(c, kSaveBusy, save_manager(c)) & 0xff)) return true;
+        c->r[0] = 16'000'000, c->r[1] = 0;
+        rt_svc(c, 0x0A);  // SleepThread
+        *c = saved;
+    }
+    return false;
+}
+bool save_job(CPU *c, SaveArchive archive, SaveJob job) {
+    const u32 manager = save_manager(c);
+    rt_guest_call(c, kSaveJob, manager, archive, job);
+    const bool done = save_idle(c), well = done && r8(manager + kJobResults + archive * kJobResultSize);
+    if (tracing) LOG("[story] save job %d.%d: %s\n", archive, job, well ? "ok" : done ? "refused" : "stuck");
+    return well;
+}
+
+// From this story's save to another's, with the game's own jobs, in the order it does them at boot.
+bool change_save(CPU *c, int story) {
+    if (new_save.empty() || !save_idle(c)) return false;
+    const u32 data = save_data(c);
+    if (r8(data + kSaveRequested) && !save_job(c, SAVE_DATA, JOB_SAVE)) return false;  // (what this story still had to write)
+    save_job(c, SAVE_DATA, JOB_UNMOUNT_IF_MOUNTED);
+    save_job(c, EXTRA_DATA, JOB_UNMOUNT);
+    change(story);
+    // Nothing of the other story stays in memory: a file with no save behind it must be a new one.
+    for (u32 i = 0; i < kSaveDataSize; i++) w8(data + i, new_save[i]);
+    if (!save_job(c, EXTRA_DATA, JOB_MOUNT) && save_job(c, EXTRA_DATA, JOB_CREATE_EXTRA)) save_job(c, EXTRA_DATA, JOB_MOUNT);
+    if (save_job(c, SAVE_DATA, JOB_MOUNT)) return save_job(c, SAVE_DATA, JOB_LOAD);
+    std::error_code ec;
+    if (std::filesystem::exists(kernel::save_root() + "/savedata/savedata.dat", ec) || ec) return false;  // (never formatted over)
+    return save_job(c, SAVE_DATA, JOB_FORMAT) && save_job(c, SAVE_DATA, JOB_MOUNT) && save_job(c, SAVE_DATA, JOB_CREATE);
+}
+
+void on_mount_save(CPU *c) {
+    if (!new_save.empty()) return;
+    const u32 data = save_data(c);
+    new_save.resize(kSaveDataSize);
+    for (u32 i = 0; i < kSaveDataSize; i++) new_save[i] = r8(data + i);
+}
+
+void on_title_end(CPU *c) {
+    if (c->r[1] != kTitleToMenu || !g_settings.story_choice) return;
+    const int story = ask(c, active());
+    if (story == active()) return;
+    if (change_save(c, story)) return;
+    LOG("[story] the other save could not be read here: starting again\n");
+    change(story);
+    frontend_restart();
+}
+
 }  // namespace
 
 void install_rules() {
@@ -230,7 +314,10 @@ void install_rules() {
     rt_add_dispatch_hook(kBossRetries, on_boss_retries);
     rt_add_dispatch_hook(kStageRetries, on_stage_retries);
     if (ex_bosses) rt_add_dispatch_hook(kIsEx, on_is_ex);
-    LOG("[story] rules ready%s%s\n", active() == HARD ? "" : " (trace only)", ex_bosses ? ", EX bosses" : "");
+    rt_add_dispatch_hook(kMountSave, on_mount_save);
+    rt_add_dispatch_hook(kTitleEnd, on_title_end);
+    LOG("[story] rules ready%s%s\n", active() == HARD ? "" : g_settings.story_choice ? " (to be chosen)" : " (trace only)",
+        ex_bosses ? ", EX bosses" : "");
 }
 
 }  // namespace story
