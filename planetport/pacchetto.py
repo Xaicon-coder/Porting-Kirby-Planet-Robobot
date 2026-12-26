@@ -66,7 +66,8 @@ Saves are in %APPDATA%\\3dsrecomp.
 THIS IS A BETA
 Keep a copy of the saves you care about. The game has not been tested to the end yet: the known issues are on the
 release page, https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases
-If you find a problem, open an issue there. Never attach game files.
+If the game closes by itself, it leaves a file named crash-<date>.txt next to the saves, without personal data: attach it
+to your report. Report problems on the same site, under Issues. Never attach game files.
 
 ON YOUR PHONE (experimental: Kirby has not been tested on a phone yet)
 First set up the game here, by opening PlanetPort.exe once. Then:
@@ -77,11 +78,12 @@ First set up the game here, by opening PlanetPort.exe once. Then:
 Both files contain the game: do not share them.
 
 ONLINE CO-OP (experimental)
-1. In the launcher choose the co-op entry, or press Esc during the game and choose "Play with a friend".
+1. During the game open the menu with Esc, choose "Play with a friend" and open the game to your friend. It restarts.
 2. If Windows asks whether to allow network access, allow it: otherwise your friend cannot join.
-3. Copy the invite and send it only to your friend.
+3. Go back to the same page, copy the invite and send it only to your friend.
 4. Your friend copies the invite, downloads PlanetPort, opens PlanetPort Player 2 and presses Enter. They do not need
-   the game. Do not give them your folder: it holds game data.
+   the game.
+Do not give them your folder: it holds game data.
 
 Code and licences: https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot and the licenses folder.
 PlanetPort is not affiliated with Nintendo or HAL Laboratory.
@@ -103,7 +105,8 @@ I salvataggi stanno in %APPDATA%\\3dsrecomp.
 QUESTA È UNA BETA
 Tieni una copia dei salvataggi a cui tieni. Il gioco non è ancora stato provato fino alla fine: i problemi noti sono
 nella pagina della versione, https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases
-Se trovi un errore, apri una issue lì accanto. Non allegare mai file del gioco.
+Se il gioco si chiude da solo, accanto ai salvataggi compare un file crash-<data>.txt, senza dati personali: allegalo alla
+segnalazione. Gli errori si segnalano sullo stesso sito, alla voce Issues. Non allegare mai file del gioco.
 
 SUL TELEFONO (sperimentale: Kirby non è ancora stato provato su un telefono)
 Prima prepara il gioco qui, aprendo PlanetPort.exe una volta. Poi:

@@ -12,15 +12,31 @@
 </p>
 
 <p align="center">
+  <a href="#per-cominciare-su-windows">Per cominciare</a> ·
   <a href="#a-che-punto-siamo">A che punto siamo</a> ·
   <a href="#come-funziona">Come funziona</a> ·
   <a href="#cosa-serve-per-giocare">Cosa serve</a> ·
   <a href="#partecipare">Partecipare</a>
 </p>
 
-> **La prima beta per Windows è nella pagina [Releases](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases).**
-> Serve il dump della tua copia europea. Il gioco non è ancora stato provato fino alla fine, e le app per telefono sono
-> sperimentali: leggi i problemi noti prima di cominciare.
+<p align="center">
+  <a href="https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases/latest"><b>⬇ Scarica la prima beta</b></a>
+</p>
+
+<p align="center">
+  <img src="branding/launcher-it.png" alt="Il launcher di PlanetPort: inizia, storia difficile, salvataggi e impostazioni" width="49%">
+  <img src="branding/settings-it.png" alt="Le impostazioni grafiche: fotogrammi, risoluzione, bordi e ingrandimento" width="49%">
+</p>
+
+> **È una beta.** Serve il dump della tua copia europea. Il gioco non è ancora stato provato fino alla fine e le app per
+> telefono sono sperimentali: leggi prima i [problemi noti](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases).
+
+## Per cominciare su Windows
+
+1. Scarica `PlanetPort-windows-x64.zip` da [Releases](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases/latest) ed estrai tutta la cartella.
+2. Apri `PlanetPort.exe` e scegli il file del tuo gioco. PlanetPort lo traduce sul tuo computer, in circa un minuto e
+   mezzo su un PC recente.
+3. Gioca.
 
 ## Che cos'è
 
