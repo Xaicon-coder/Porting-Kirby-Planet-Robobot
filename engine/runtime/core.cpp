@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
 #include <map>
 #include <mutex>
 
@@ -249,6 +250,9 @@ static const GuestEntry *dispatch_miss(CPU *c) {
     if (f) {
         fprintf(f, "0x%08x\n", addr);
         fclose(f);
+        // (RecompLauncher adds the missing code at the next Play when a file of "done" is gone: recomplauncher.json)
+        std::error_code ec;
+        if (platform::other_launcher()) std::filesystem::remove(g_game.dir + "/gioco.txt", ec);
     }
     LOG("[lazy] no code at %08x (lr=%08x)\n", addr, c->r[14]);
     if (addr < mem::CODE_BASE)  // a null (or near-null) function pointer: nothing to recompile
