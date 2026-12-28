@@ -78,7 +78,7 @@ def prova_schermi(programma, dati, base, errori):
         c = os.path.join(base, 'schermi-%d' % prima)
         comandi, opzioni = os.path.join(c, 'comandi.txt'), os.path.join(c, 'save', TITOLO, 'settings.ini')
         os.makedirs(os.path.dirname(opzioni))
-        with open(comandi, 'w') as f:
+        with open(comandi, 'w', newline='\n') as f:
             f.write('KEY F11\nKEY Tab\n')  # (F11 fa scrivere le impostazioni)
         if prima:  # (0 è quella di chi non ha ancora impostazioni)
             with open(opzioni, 'w') as f:
