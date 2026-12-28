@@ -108,9 +108,9 @@ foreach(f icona.png arte/targa.svg arte/barra.svg arte/angolo.svg arte/stella.sv
   get_filename_component(nome ${f} NAME_WE)
   file(READ ${PLANETPORT_DIR}/launcher/${f} dati HEX)
   string(REGEX REPLACE "(..)" "0x\\1," dati "${dati}")
-  file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/planetport/${nome}.inc CONTENT "@dati@" @ONLY)
+  file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/launcher-art/${nome}.inc CONTENT "@dati@" @ONLY)
 endforeach()
-include_directories(${CMAKE_BINARY_DIR}/planetport)
+include_directories(${CMAKE_BINARY_DIR}/launcher-art)
 list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/scena.cpp)
 # PlanetPort's launcher (planetport/launcher): computers only
 if(NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android" AND EXISTS ${PLANETPORT_DIR}/launcher)
