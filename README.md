@@ -83,6 +83,10 @@ no longer developed or distributed; its code remains in the
 A **dump of your own European copy** of *Kirby: Planet Robobot*, made with your console. You will never find the ROM,
 keys, artwork, music or code of the game here: please do not ask for them or attach them.
 
+PlanetPort reads both **`.3ds` and `.cia`** files, and also `.cci`, `.cxi` and `.app`. Choose the decrypted format when you
+copy the game from your console. An encrypted file works only with your own console's keys (`boot9.bin`, `aes_keys.txt`)
+next to it.
+
 Developers can build the engine: see [engine/README.md](engine/README.md). The technical notes are in
 [docs/PROGETTO.md](docs/PROGETTO.md), in Italian for now.
 
