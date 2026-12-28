@@ -55,7 +55,7 @@ void save_unlock() { g_save_mx.unlock(); }
 namespace kernel {
 // A change to the game's own save (savedata/, extdata/): cloud saves upload it a little later
 static void save_changed(const std::string &path) {
-    static const std::string root = save_root() + "/";
+    const std::string root = save_root() + "/";  // (the story, and its save, may change)
     if (path.compare(0, root.size(), root)) return;
     stacks::save_written(path);  // (before the cloud copy is made: the stacks file goes with the save)
     cloud_save_written();
@@ -176,6 +176,16 @@ std::vector<u8> system_archive_file(u64 tid, const std::string &want) {
 }
 
 static std::map<u64, Archive> archives;
+
+void save_moved(const std::string &before) {
+    Lock lk(kmutex);
+    for (auto &[handle, a] : archives)
+        for (const char *part : {"/savedata", "/extdata/"})
+            if (const std::string was = before + part; !a.romfs && !a.host.compare(0, was.size(), was)) {
+                a.host = save_root() + a.host.substr(before.size());
+                break;
+            }
+}
 static u64 next_archive = 1;
 
 static int romfs_fd = -1;
