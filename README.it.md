@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases/latest"><b>⬇ Scarica la prima beta</b></a> ·
+  <a href="https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases/latest"><b>⬇ Scarica la beta</b></a> ·
   <a href="https://recomplauncher.com/game/porting-kirby-planet-robobot">Prendilo su RecompLauncher</a>
 </p>
 
