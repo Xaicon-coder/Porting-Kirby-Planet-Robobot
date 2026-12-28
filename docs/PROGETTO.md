@@ -104,6 +104,11 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 
 - **Menu durante la partita.** Si apre con Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
   schermi e comandi usano le stesse righe del launcher e cambiano subito, tranne poche voci che chiedono un riavvio.
+- **Obiettivi.** L'elenco è in `engine/runtime/goals_list.cpp`; `goals_robobot.cpp` li ricava dai progressi che il gioco
+  tiene in memoria e nel salvataggio. Quelli raggiunti restano in `achievements.txt`, accanto
+  alle impostazioni, uno per tutte e due le storie. Se il gioco parte da RecompLauncher glieli comunica con la libreria
+  Recomp Achievements, e l'avviso lo mostra lui. `PlanetPort --achievements` scrive l'elenco nel suo formato
+  (`planetport/obiettivi/recomp-achievements.json`).
 - **120 fotogrammi al secondo.** Il gioco resta al suo ritmo: tra due sue immagini il motore ne disegna una con ogni
   triangolo a metà strada. Serve Vulkan e uno schermo da almeno 120 Hz.
 - **Risoluzione.** Fino a 8 volte quella del 3DS. In automatico disegna al doppio della finestra e poi riduce, e scende
