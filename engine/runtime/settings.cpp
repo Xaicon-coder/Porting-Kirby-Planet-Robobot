@@ -86,6 +86,7 @@ void settings_load() {
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
     num("camera_invert_y", s.camera_invert_y);
+    num("goal_notices", s.goal_notices);
     num("story", s.story);
     s.story = std::clamp(s.story, 0, story::MODES - 1);
     num("deadzone", s.deadzone);
@@ -137,7 +138,7 @@ void settings_save() {
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
       << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
-      << "\nstory=" << s.story << "\n";
+      << "\ngoal_notices=" << s.goal_notices << "\nstory=" << s.story << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
 }

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "game": "planetport",
+  "source": "events",
+  "achievements": [
+    {"id": 1, "title": "Plains Set Free", "description": "Clear Area 1 of the story.", "points": 5, "type": "progression", "icon": "leaf:green", "event": "area1_clear"},
+    {"id": 2, "title": "Green Light", "description": "Clear Area 2 of the story.", "points": 5, "type": "progression", "icon": "car:red", "event": "area2_clear"},
+    {"id": 3, "title": "High Tide", "description": "Clear Area 3 of the story.", "points": 10, "type": "progression", "icon": "fish:blue", "event": "area3_clear"},
+    {"id": 4, "title": "Sand in the Gears", "description": "Clear Area 4 of the story.", "points": 10, "type": "progression", "icon": "sun:orange", "event": "area4_clear"},
+    {"id": 5, "title": "Last Dance", "description": "Clear Area 5 of the story.", "points": 10, "type": "progression", "icon": "music:pink", "event": "area5_clear"},
+    {"id": 6, "title": "Planet Saved", "description": "Finish the story.", "points": 50, "type": "win", "icon": "trophy:gold", "event": "story_clear"}
+  ]
+}

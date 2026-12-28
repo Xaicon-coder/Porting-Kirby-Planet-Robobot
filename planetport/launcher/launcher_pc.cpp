@@ -23,6 +23,7 @@
 #include "suoni.h"
 #include "../prepara/prepara.h"
 #include "coop.h"
+#include "goals.h"
 #include "kernel.h"
 #include "lang.h"
 #include "loader.h"
@@ -305,6 +306,7 @@ struct Riga {
     std::function<void()> attiva;
     int acceso = -1;      // interruttore: 0 o 1
     float livello = -1;   // cursore: 0-1
+    bool acceso_prima = false;  // (un obiettivo raggiunto)
     bool titolo = false;
     bool tasto = false;    // un comando da assegnare
     bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
@@ -982,8 +984,8 @@ std::string nome_copia(const SaveBackup &b) {
 }
 
 struct Launcher {
-    enum Pagina { PRINCIPALE, SALVATAGGI, IMPOSTAZIONI } pagina = PRINCIPALE;
-    enum Tipo { STORIA, IN_DUE, V_SALVATAGGI, V_IMPOSTAZIONI, ESCI };
+    enum Pagina { PRINCIPALE, SALVATAGGI, OBIETTIVI, IMPOSTAZIONI } pagina = PRINCIPALE;
+    enum Tipo { STORIA, IN_DUE, V_OBIETTIVI, V_SALVATAGGI, V_IMPOSTAZIONI, ESCI };
     struct Scelta {
         Tipo tipo;
         int storia;
@@ -1050,12 +1052,29 @@ struct Launcher {
     std::string ultimo(const Storia &s, const char *se_no) const {
         return s.c_e && s.scritto ? T("Ultimo salvataggio: ", "Last save: ") + quando(*localtime(&s.scritto)) : se_no;
     }
+    static std::string quanti_obiettivi() { return std::to_string(goals::earned_count()) + T(" raggiunti su ", " earned of ") + std::to_string(goals::kGoals.size()); }
+    static std::vector<Riga> righe_obiettivi() {
+        std::vector<Riga> v;
+        for (const goals::Goal &g : goals::kGoals) {
+            const time_t t = goals::earned(g);
+            Riga q;
+            q.nome = T(g.it, g.en), q.nota = T(g.how_it, g.how_en);
+            q.valore = t ? lang::date("%d %b %Y", *localtime(&t)) : std::to_string(g.points) + T(" punti", " points");
+            q.acceso_prima = t != 0;
+            q.attiva = [] {};
+            v.push_back(std::move(q));
+        }
+        return v;
+    }
+    bool con_righe() const { return pagina == IMPOSTAZIONI || pagina == OBIETTIVI; }
+    std::vector<Riga> le_righe() const { return pagina == OBIETTIVI ? righe_obiettivi() : righe(scheda); }
     void fai_menu() {
         menu.clear();
         menu.push_back({STORIA, story::ORIGINAL, storie[0].c_e ? T("Continua", "Continue") : T("Inizia", "Start"), ultimo(storie[0], T("Una partita nuova", "A new game"))});
         if (due_storie())
             menu.push_back({STORIA, story::HARD, T("Storia difficile", "Hard story"), ultimo(storie[1], T("Colpi doppi, cure dimezzate", "Double damage, half healing"))});
         if (coop::available()) menu.push_back({IN_DUE, 0, T("Gioca in due", "Play together"), T("In gioco, con Esc copi l'invito", "In the game, Esc copies the invite")});
+        if (goals::available()) menu.push_back({V_OBIETTIVI, 0, T("Obiettivi", "Achievements"), quanti_obiettivi()});
         menu.push_back({V_SALVATAGGI, 0, T("Salvataggi", "Saves"), due_storie() ? T("Due storie e le loro copie", "Two stories and their copies") : T("Il tuo salvataggio e le copie", "Your save and its copies")});
         const auto fase = aggiorna::vista().fase;
         const bool nuova = fase == aggiorna::Fase::Disponibile || fase == aggiorna::Fase::Installato;
@@ -1084,6 +1103,7 @@ struct Launcher {
         riga = conferma = -1, disco = 0, prima_copia = 0;
         detto.clear();
         if (p == IMPOSTAZIONI) vai_scheda(scheda);
+        if (p == OBIETTIVI) r = le_righe(), prima_riga = scelta = 0;
         suoni::suona(suoni::CONFERMA);
     }
     int prossima(int da, int d) const {
@@ -1092,7 +1112,7 @@ struct Launcher {
         return -1;
     }
     void usa(int i, int d) {  // d 0: conferma
-        if (i < 0 || i >= (int)r.size() || !r[i].scelta()) return;
+        if (pagina == OBIETTIVI || i < 0 || i >= (int)r.size() || !r[i].scelta()) return;
         const Riga q = r[i];
         if (q.attiva) {
             if (d != 0) return;
@@ -1115,6 +1135,7 @@ struct Launcher {
         switch (s.tipo) {
         case STORIA: return gioca(s.storia, false);
         case IN_DUE: return gioca(g_settings.story, true);
+        case V_OBIETTIVI: apri(OBIETTIVI); return -1;
         case V_SALVATAGGI: apri(SALVATAGGI); return -1;
         case V_IMPOSTAZIONI: apri(IMPOSTAZIONI); return -1;
         case ESCI: return 0;
@@ -1209,7 +1230,7 @@ struct Launcher {
     }
     void rotella(float d) {
         const int n = d > 0 ? -1 : 1;
-        if (pagina == IMPOSTAZIONI) prima_riga = std::clamp(prima_riga + n, 0, std::max(0, (int)r.size() - kRighe));
+        if (con_righe()) prima_riga = std::clamp(prima_riga + n, 0, std::max(0, (int)r.size() - kRighe));
         else if (pagina == SALVATAGGI) prima_copia = std::clamp(prima_copia + n, 0, std::max(0, (int)storie[disco].copie.size() + 1 - kCopie));
     }
     int tasto(Azione a, int verso) {
@@ -1251,7 +1272,7 @@ struct Launcher {
             for (SDL_Event ev; SDL_PollEvent(&ev);) {
                 mosso = true;
                 collega_controller(ev);
-                if (pagina == IMPOSTAZIONI) r = righe(scheda);
+                if (con_righe()) r = le_righe();
                 if (ev.type == SDL_EVENT_QUIT) esito = 0;
                 if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) sfondo_rifiutato = !metti_sfondo(ev.drop.data);
                 if (assegna_evento(ev) || esito >= 0) continue;
@@ -1263,8 +1284,8 @@ struct Launcher {
             }
             sfondo_da_mettere();
             assegna_in_corso();
-            if (pagina == IMPOSTAZIONI) {
-                r = righe(scheda);
+            if (con_righe()) {
+                r = le_righe();
                 scelta = std::clamp(scelta, 0, std::max(0, (int)r.size() - 1));
                 if (!r.empty() && !r[scelta].scelta()) scelta = std::max({0, prossima(scelta, 1), prossima(scelta, -1)});
                 prima_riga = std::clamp(prima_riga, 0, std::max(0, (int)r.size() - kRighe));
@@ -1429,6 +1450,22 @@ struct Launcher {
         barra_scorri(prima_riga, kRighe, (int)r.size(), 126);
         if (scelta < (int)r.size()) disegna_nota(r[scelta].nota, 566);
     }
+    void disegna_obiettivi() {
+        lettere(T("Obiettivi", "Achievements"), 60 * k, Y(49), 36, kTitolo);
+        lettere(quanti_obiettivi(), 690 * k, Y(52), 18, kChiaro, DX);
+        for (int i = prima_riga; i < (int)r.size() && i < prima_riga + kRighe; i++) {
+            const float y = 126 + (i - prima_riga) * 42, cy = Y(y + 21);
+            const Riga &q = r[i];
+            zone.push_back({0, Y(y), 740 * k, 42 * k});
+            if (i == scelta) barra(36, y);
+            const Stile &st = i == scelta ? kRigaScelta : q.acceso_prima ? kRiga : kChiaro;
+            scena::disegna(ren, q.acceso_prima ? scena::STELLA : scena::STELLA_VUOTA, vista(), 76 * k, cy, 0.4f, rgb(i == scelta ? 0xFFFFFF : q.acceso_prima ? 0xFFD933 : 0x8FB4F5));
+            lettere(q.nome, 100 * k, cy, 21, st, SX, 400);
+            lettere(q.valore, 690 * k, cy, 21, st, DX, 170);
+        }
+        barra_scorri(prima_riga, kRighe, (int)r.size(), 126);
+        if (scelta < (int)r.size()) disegna_nota(r[scelta].nota, 566);
+    }
     void disegna() {
         inizia_fotogramma();
         zone.clear();
@@ -1438,9 +1475,12 @@ struct Launcher {
         if (dentro_campo > 0) scena::campo(ren, vista(), giro, dentro_campo);
         if (pagina == PRINCIPALE) disegna_menu();
         else if (dentro_campo > 0.6f && pagina == SALVATAGGI) disegna_salvataggi();
+        else if (dentro_campo > 0.6f && pagina == OBIETTIVI) disegna_obiettivi();
         else if (dentro_campo > 0.6f) disegna_impostazioni();
         zona_no = linguetta(false, tasto_no(), pagina == PRINCIPALE ? T("Esci", "Quit") : conferma >= 0 ? T("Annulla", "Cancel") : T("Indietro", "Back"));
         const Tipo t = menu[scelto].tipo;
+        zona_si = {};
+        if (pagina == OBIETTIVI) return;  // (solo da leggere)
         zona_si = linguetta(true, tasto_si(),
                             pagina == PRINCIPALE ? t == STORIA || t == IN_DUE ? T("Gioca", "Play") : t == ESCI ? T("Esci", "Quit") : T("Apri", "Open")
                             : pagina == IMPOSTAZIONI ? T("Cambia", "Change")
