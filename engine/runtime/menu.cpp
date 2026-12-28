@@ -16,10 +16,12 @@
 #include "cloud.h"
 #include "coop.h"
 #include "freecam.h"
+#include "goals.h"
 #include "gpu_iface.h"
 #include "kirby2.h"
 #include "lang.h"
 #include "loader.h"
+#include "menu_stick.h"
 #include "platform.h"
 #include "profile.h"
 #include "settings.h"
@@ -75,7 +77,7 @@ struct Row {
     std::function<void()> activate;   // action rows
     bool header = false;              // section title, not selectable
 };
-enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
+enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -170,6 +172,7 @@ void cloud_rows(std::vector<Row> &r) {
                      confirm(T("Interrompere la sincronizzazione su questo dispositivo e dimenticare la chiave? I salvataggi nel cloud restano.", "Stop syncing on this device and forget the key? The saves in the bucket stay."), [] { cloud_disconnect(); });
                  }});
 }
+std::string goals_count() { return std::to_string(goals::earned_count()) + " / " + std::to_string(goals::kGoals.size()); }
 bool story_pending() { return story::available() && g_settings.story != story::active(); }
 bool restart_pending() {
     const Settings &s = g_settings;
@@ -241,7 +244,14 @@ std::vector<Row> rows(Page p) {
                                  confirm(T("Riavviare nell'altra storia? Ognuna ha il suo salvataggio. Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart in the other story? Each keeps its own save; progress since the last save is lost."), [] { frontend_restart(); });
                              }});
         }
+#if HOST_MOBILE
+        r.push_back({T("Inclina il telefono", "Tilt the phone"), onoff(s.motion),
+                     T("Dove il gioco chiede di inclinare il 3DS, muovi il telefono o un controller con il giroscopio.", "Where the game asks you to tilt the 3DS, move the phone, or a gamepad with a gyro."),
+                     [&s](int) { s.motion = !s.motion; }});
+#endif
         if (coop::available()) r.push_back({T("Gioca con un amico", "Play with a friend"), "", "", nullptr, [] { push(COOP); }});
+        if (goals::available())
+            r.push_back({T("Obiettivi", "Achievements"), goals_count(), "", nullptr, [] { push(GOALS); }});
         r.push_back({T("Salvataggi", "Saves"), "", "", nullptr, [] { push(SAVES); }});
         r.push_back({T("Orologio", "Clock"), clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
         if (!profile::stacks().kinds.empty())
@@ -276,6 +286,14 @@ std::vector<Row> rows(Page p) {
                          confirm(T("Uscire? Quello che hai fatto dall'ultimo salvataggio si perde.", "Quit? Progress since the game's last save is lost."), [] { frontend_quit(); });
                      }});
 #endif
+        break;
+    case GOALS:
+        r.push_back({T("Raggiunti", "Earned"), goals_count(), "", nullptr, nullptr, true});
+        r.push_back({T("Avviso quando ne raggiungi uno", "Notice when you earn one"), onoff(s.goal_notices), "", [&s](int) { s.goal_notices = !s.goal_notices; }});
+        for (const goals::Goal &g : goals::kGoals) {
+            const time_t t = goals::earned(g);  // (selectable, so that the page scrolls)
+            r.push_back({T(g.it, g.en), t ? lang::date("%d %b %Y", *localtime(&t)) : std::to_string(g.points) + T(" punti", " points"), T(g.how_it, g.how_en), nullptr, [] {}});
+        }
         break;
     case SAVES: {
         r.push_back({T("Salvataggio attuale", "Current save"), save_summary(), T("Il gioco salva da solo: questi sono i suoi dati.", "The game saves by itself; this is the data it keeps."), nullptr, nullptr, true});
@@ -510,6 +528,7 @@ std::vector<Row> rows(Page p) {
 const char *title(Page p) {
     switch (p) {
     case MAIN: return T("Pausa", "Paused");
+    case GOALS: return T("Obiettivi", "Achievements");
     case SAVES: return T("Salvataggi", "Saves");
     case BACKUP: return T("Copia", "Backup");
     case CLOCK: return T("Orologio", "Clock");
@@ -949,6 +968,15 @@ bool keyboard_open() { return kb_open; }
 int pad_yes() { return g_settings.pad[BIND_A] >= 0 && g_settings.pad[BIND_A] <= SDL_GAMEPAD_BUTTON_NORTH ? g_settings.pad[BIND_A] : SDL_GAMEPAD_BUTTON_EAST; }
 int pad_back() { return g_settings.pad[BIND_B] >= 0 && g_settings.pad[BIND_B] <= SDL_GAMEPAD_BUTTON_NORTH ? g_settings.pad[BIND_B] : SDL_GAMEPAD_BUTTON_SOUTH; }
 
+// the left stick moves like the d-pad
+static MenuStick stick;
+static void stick_step(MenuStick::Way w) {
+    if (!w) return;
+    by_pad = true;
+    if (w == MenuStick::UP || w == MenuStick::DOWN) move(w == MenuStick::DOWN ? 1 : -1);
+    else act(w == MenuStick::RIGHT ? 1 : -1);
+}
+
 bool handle_event(const SDL_Event &ev) {
     if (kb_open) return kb_event(ev);
 #ifdef PLANETPORT_LAUNCHER
@@ -961,6 +989,7 @@ bool handle_event(const SDL_Event &ev) {
         return true;
     }
     if (!open_) return false;
+    stick_step(stick.event(ev, SDL_GetTicks()));
     if (key) {
         by_pad = false;
         switch (ev.key.scancode) {
@@ -1038,24 +1067,7 @@ void update() {
         SDL_StartTextInput(win);
     }
     if (!open_) return;
-    // the left stick moves like the d-pad, with a repeat
-    static Uint64 next;
-    SDL_Gamepad *g = nullptr;
-    int n = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&n);
-    if (ids && n) g = SDL_GetGamepadFromID(ids[0]);
-    SDL_free(ids);
-    if (!g) return;
-    const int ay = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY), ax = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
-    const Uint64 now = SDL_GetTicks();
-    if (std::abs(ay) < 20000 && std::abs(ax) < 20000) {
-        next = 0;
-        return;
-    }
-    if (now < next) return;
-    next = now + (next ? 120 : 350);
-    if (std::abs(ay) >= std::abs(ax)) move(ay > 0 ? 1 : -1);
-    else act(ax > 0 ? 1 : -1);
+    stick_step(stick.held(SDL_GetTicks()));
 }
 
 void draw() {

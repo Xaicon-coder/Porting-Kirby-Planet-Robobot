@@ -78,8 +78,10 @@ u32 aniso = 1;                 // max anisotropy (GPU_ANISO)
 #ifdef __ANDROID__
 constexpr int kMaxScale = 4;
 #else
-constexpr int kMaxScale = 8;   // (3200x1920 for the top screen)
+constexpr int kMaxScale = 9;   // (3600x2160 for the top screen: a 4K display's height)
 #endif
+// the largest render target has 1024 pixels a side
+int scale_limit() { return std::clamp((int)(props.limits.maxImageDimension2D / 1024), 1, kMaxScale); }
 bool scale_fixed = false;      // GPU_SCALE given
 constexpr u32 kDefaultMSAA = 4, kDefaultAniso = 16;
 std::atomic<u32> want_scale{0};
@@ -2395,7 +2397,7 @@ bool vk_init() {
     if (!vs_module || !full_module) return false;
     const char *sc = getenv("GPU_SCALE");
     scale_fixed = sc && atoi(sc) > 0;
-    S = scale_fixed ? (u32)std::clamp(atoi(sc), 1, kMaxScale) : 2;
+    S = scale_fixed ? (u32)std::clamp(atoi(sc), 1, scale_limit()) : 2;
     storage_align = std::max<VkDeviceSize>(props.limits.minStorageBufferOffsetAlignment, 4);
     const char *ms = getenv("GPU_MSAA");
     MS = ms ? (u32)std::clamp(atoi(ms), 1, 8) : kDefaultMSAA;
@@ -2492,7 +2494,7 @@ void apply_scale(u32 ns) {
 }
 }  // namespace
 
-void vk_set_scale(int s) { want_scale = (u32)std::clamp(s, 1, kMaxScale); }
+void vk_set_scale(int s) { want_scale = (u32)std::clamp(s, 1, scale_limit()); }
 int vk_scale() { return active ? (int)(want_scale.load() ? want_scale.load() : S) : 0; }
 bool vk_scale_is_auto() { return active && !scale_fixed; }
 float vk_busy() { return active ? busy_frac.load() : 0; }

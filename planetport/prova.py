@@ -121,6 +121,10 @@ def prova_vulkan(programma, dati, base, errori):
                   ('shot_top_hires_000059.ppm', 'shot_top_halfway_000060.ppm', 'shot_top_hires_000060.ppm'))
     if not 0.3 < distanza(a, meta) / max(1, distanza(a, b)) < 0.7:
         errori.append("l'immagine intermedia non sta a metà: %d su %d" % (distanza(a, meta), distanza(a, b)))
+    c = os.path.join(base, '4k')
+    esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='9', GPU_MSAA='1', GPU_TEX_FILTER='0')
+    if leggi_ppm(os.path.join(c, 'shot_top_hires_000060.ppm'))[:2] != (3600, 2160):
+        errori.append('lo schermo sopra non arriva a 4K')
     netti, forma = {}, {}
     for filtro in ('0', '1', '2'):
         c = os.path.join(base, 'texture-' + filtro)
@@ -134,7 +138,7 @@ def prova_vulkan(programma, dati, base, errori):
     if max(netti['1'], netti['2']) * 2 > netti['0']:
         errori.append("l'upscaling non rende netti i contorni")
     print('Errore sulla forma del segno: ' + ', '.join('filtro %s %.1f' % v for v in forma.items()))
-    if forma["2"] > 20:
+    if forma['2'] > 20:
         errori.append("l'upscaling cambia la forma del segno: errore %.1f" % forma['2'])
 
 

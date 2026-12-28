@@ -23,9 +23,11 @@
 #include "suoni.h"
 #include "../prepara/prepara.h"
 #include "coop.h"
+#include "goals.h"
 #include "kernel.h"
 #include "lang.h"
 #include "loader.h"
+#include "menu_stick.h"
 #include "platform.h"
 #include "settings.h"
 #include "story.h"
@@ -134,11 +136,19 @@ void inizia_fotogramma() {
 
 // ---- comandi: gli eventi di mouse, tastiera e controller come poche azioni
 enum Azione { NIENTE, SU, GIU, SINISTRA, DESTRA, CONFERMA, INDIETRO, SCHEDA_PRIMA, SCHEDA_DOPO, GIOCA_ORA };
-// Conferma è il tasto che il controller chiama A (o Croce)
+// Conferma è il tasto che il controller chiama A. Su PlayStation è Cerchio, come nel gioco e dove sta la A di Nintendo,
+// oppure Croce per chi ha messo lì la A di Kirby
 bool e_conferma(SDL_Gamepad *g, SDL_GamepadButton b) {
     const SDL_GamepadButtonLabel l = SDL_GetGamepadButtonLabel(g, b);
     if (l == SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN) return b == SDL_GAMEPAD_BUTTON_SOUTH;
-    return l == SDL_GAMEPAD_BUTTON_LABEL_A || l == SDL_GAMEPAD_BUTTON_LABEL_CROSS;
+    if (l == SDL_GAMEPAD_BUTTON_LABEL_CROSS || l == SDL_GAMEPAD_BUTTON_LABEL_CIRCLE)
+        return (l == SDL_GAMEPAD_BUTTON_LABEL_CROSS) == (g_settings.pad[BIND_A] == SDL_GAMEPAD_BUTTON_SOUTH);
+    return l == SDL_GAMEPAD_BUTTON_LABEL_A;
+}
+MenuStick levetta;
+Azione della_levetta(MenuStick::Way v) {
+    static constexpr Azione a[] = {NIENTE, SU, GIU, SINISTRA, DESTRA};
+    return a[v];
 }
 Azione azione(const SDL_Event &ev) {
     if (ev.type == SDL_EVENT_KEY_DOWN) switch (ev.key.scancode) {
@@ -169,16 +179,7 @@ Azione azione(const SDL_Event &ev) {
             return e_conferma(SDL_GetGamepadFromID(ev.gbutton.which), (SDL_GamepadButton)ev.gbutton.button) ? CONFERMA : INDIETRO;
         default: return NIENTE;
         }
-    if (ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)) {
-        static bool spinta;  // la levetta: un passo per spinta
-        const int v = ev.gaxis.value;
-        if (std::abs(v) < 8000) spinta = false;
-        if (std::abs(v) > 20000 && !spinta) {
-            spinta = true;
-            return ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? (v > 0 ? DESTRA : SINISTRA) : v > 0 ? GIU : SU;
-        }
-    }
-    return NIENTE;
+    return della_levetta(levetta.event(ev, SDL_GetTicks()));
 }
 void collega_controller(const SDL_Event &ev) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(ev.gdevice.which))
@@ -195,7 +196,7 @@ void collega_controller(const SDL_Event &ev) {
 // Per le prove automatiche, PLANETPORT_PROVA_LAUNCHER="passo,passo,...", uno per fotogramma: tasto:<nome SDL>,
 // clic:<x>/<y> (unità della finestra 1280x720), finestra:<l>/<a> (la sua misura), foto:<file.png>, aspetta:<fotogrammi>, esiste:<file> (lo aspetta), esci; un controller finto con
 // trascina:<file> (sulla finestra), pad:<vendor>:<product> (esadecimali), che resta collegato anche nel gioco,
-// e premi:<tasto SDL> o lascia:<tasto SDL>
+// premi:<tasto SDL> o lascia:<tasto SDL>, e asse:<asse SDL>/<valore>
 struct Prova {
     std::vector<std::string> passi;
     size_t i = 0;
@@ -253,6 +254,10 @@ struct Prova {
                 SDL_SetJoystickVirtualAxis(finto, g, SDL_JOYSTICK_AXIS_MIN);
         } else if (p.rfind("premi:", 0) == 0 || p.rfind("lascia:", 0) == 0) {
             SDL_SetJoystickVirtualButton(finto, atoi(a.c_str()), p[0] == 'p');
+        } else if (p.rfind("asse:", 0) == 0) {
+            int g = 0, v = 0;
+            sscanf(a.c_str(), "%d/%d", &g, &v);
+            SDL_SetJoystickVirtualAxis(finto, g, (Sint16)v);
         } else if (p.rfind("finestra:", 0) == 0) {
             int w = 0, h = 0;
             sscanf(a.c_str(), "%d/%d", &w, &h);
@@ -299,6 +304,7 @@ struct Riga {
     std::function<void()> attiva;
     int acceso = -1;      // interruttore: 0 o 1
     float livello = -1;   // cursore: 0-1
+    bool acceso_prima = false;  // (un obiettivo raggiunto)
     bool titolo = false;
     bool tasto = false;    // un comando da assegnare
     bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
@@ -363,7 +369,7 @@ struct Qualita {
 constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4, 0},
                                 {"Equilibrata", "Balanced", 0, 4, 16, 1},
                                 {"Alta", "High", 6, 4, 16, 1},
-                                {"Massima", "Maximum", 8, 8, 16, 1}};
+                                {"Massima", "Maximum", 9, 4, 16, 1}};
 constexpr int kNQualita = sizeof kQualita / sizeof kQualita[0];
 int qualita() {
     const Settings &s = g_settings;
@@ -590,9 +596,24 @@ void carica_sfondo() {
 bool metti_sfondo(const std::string &da) {
     SDL_Surface *s = SDL_LoadPNG(da.c_str());
     if (!s) return false;
-    // (non più grande di quanto serva: le schede video vecchie hanno poca memoria)
-    if (const float q = std::min(1.0f, std::min(2560.0f / s->w, 1440.0f / s->h)); q < 1)
-        if (SDL_Surface *p = SDL_ScaleSurface(s, std::max(1, (int)(s->w * q)), std::max(1, (int)(s->h * q)), SDL_SCALEMODE_LINEAR)) SDL_DestroySurface(s), s = p;
+    // (non più grande di quanto serva: le schede video vecchie hanno poca memoria. Serve lo schermo più grande, più il 6%
+    // di quando lo sfondo si avvicina. Si dimezza finché si può: in un colpo solo i contorni verrebbero seghettati)
+    float larga = 1920, alta = 1080;
+    int quanti = 0;
+    if (SDL_DisplayID *schermi = SDL_GetDisplays(&quanti)) {
+        for (int i = 0; i < quanti; i++)
+            if (const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(schermi[i]))
+                larga = std::max(larga, m->w * m->pixel_density), alta = std::max(alta, m->h * m->pixel_density);
+        SDL_free(schermi);
+    }
+    // l'immagine riempie la finestra, quindi conta il lato che avanza di meno
+    const float q = std::min({1.0f, std::max(larga * 1.06f / s->w, alta * 1.06f / s->h), 4096.0f / std::max(s->w, s->h)});
+    const int w = std::max(1, (int)std::lround(s->w * q)), h = std::max(1, (int)std::lround(s->h * q));
+    while (s->w != w || s->h != h) {
+        SDL_Surface *p = SDL_ScaleSurface(s, std::max(w, (s->w + 1) / 2), std::max(h, (s->h + 1) / 2), SDL_SCALEMODE_LINEAR);
+        if (!p) break;
+        SDL_DestroySurface(s), s = p;
+    }
     const std::string nuovo = file_sfondo() + ".tmp";
     std::error_code e;
     const bool ok = SDL_SavePNG(s, nuovo.c_str());
@@ -647,13 +668,21 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(riga_fotogrammi());
         Riga ris;
         ris.nome = T("Risoluzione interna", "Internal resolution");
-        const int alto = 240 * s.scale;
-        ris.valore = s.scale ? std::to_string(s.scale) + "×  (" + std::to_string(400 * s.scale) + " × " + std::to_string(alto) + ")"
-                             : T("Automatica", "Automatic");
-        ris.nota = s.scale ? T("Quella del 3DS, 400 × 240, moltiplicata.", "The 3DS's 400 × 240, multiplied.")
+        // (i nomi dei monitor con la stessa altezza: 720, 1440 e 2160 righe; per il Full HD il multiplo intero subito sopra.
+        // Le altre misure restano a chi le aveva scelte)
+        const char *nome = s.scale == 1 ? "3DS" : s.scale == 3 ? "HD" : s.scale == 5 ? "Full HD" : s.scale == 6 ? "2K" : s.scale == 9 ? "4K" : "";
+        const std::string misura = std::to_string(400 * s.scale) + " × " + std::to_string(240 * s.scale);
+        ris.valore = !s.scale ? T("Automatica", "Automatic") : *nome ? nome + ("  (" + misura + ")") : misura;
+        ris.nota = s.scale ? T("La misura dello schermo sopra, adattata alla finestra. È più stretto di un monitor: 5:3, non 16:9.",
+                               "The top screen's size, fitted to the window. It is narrower than a monitor: 5:3, not 16:9.")
                            : T("Disegna al doppio della finestra e poi riduce. Scende da sola se la scheda video non ce la fa.",
                                "Draws at twice the window's size, then shrinks. Goes down by itself when the graphics card can't keep up.");
-        ris.cambia = [](int d) { ruota(s.scale, {0, 1, 2, 3, 4, 5, 6, 8}, d); };
+        ris.cambia = [](int d) {
+            std::vector<int> scelte{0, 1, 2, 3, 5, 6, 9};
+            if (std::find(scelte.begin(), scelte.end(), s.scale) == scelte.end())
+                scelte.insert(std::upper_bound(scelte.begin(), scelte.end(), s.scale), s.scale);
+            ruota(s.scale, scelte, d);
+        };
         r.push_back(ris);
         Riga aa;
         aa.nome = T("Bordi levigati (MSAA)", "Anti-aliasing (MSAA)");
@@ -764,6 +793,9 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(d);
         r.push_back(percento(T("Zona morta della levetta", "Stick dead zone"), s.deadzone, 0, 60, 2,
                              T("Alzala se Kirby si muove da solo.", "Raise it if Kirby moves on his own.")));
+        r.push_back(interruttore(T("Giroscopio del controller", "Controller gyro"), s.motion,
+                                 T("Dove si inclina il 3DS, muovi un controller PS4, PS5 o Switch. O usa la levetta destra, T F G H, o il mouse con il tasto destro.",
+                                   "Where you tilt the 3DS, move a PS4, PS5 or Switch controller. Or use the right stick, T F G H, or drag with the right mouse button.")));
         for (int b = 0; b < BIND_COUNT; b++) {
             Riga c;
             c.nome = nome_comando(b);
@@ -783,7 +815,7 @@ std::vector<Riga> righe(int scheda) {
             const Settings nuove;
             std::copy(std::begin(nuove.key), std::end(nuove.key), s.key);
             std::copy(std::begin(nuove.pad), std::end(nuove.pad), s.pad);
-            s.deadzone = nuove.deadzone;
+            s.deadzone = nuove.deadzone, s.motion = nuove.motion;
         };
         r.push_back(z);
         break;
@@ -980,8 +1012,8 @@ std::string nome_copia(const SaveBackup &b) {
 }
 
 struct Launcher {
-    enum Pagina { PRINCIPALE, SALVATAGGI, IMPOSTAZIONI } pagina = PRINCIPALE;
-    enum Tipo { STORIA, IN_DUE, V_SALVATAGGI, V_IMPOSTAZIONI, ESCI };
+    enum Pagina { PRINCIPALE, SALVATAGGI, OBIETTIVI, IMPOSTAZIONI } pagina = PRINCIPALE;
+    enum Tipo { STORIA, IN_DUE, V_OBIETTIVI, V_SALVATAGGI, V_IMPOSTAZIONI, ESCI };
     struct Scelta {
         Tipo tipo;
         int storia;
@@ -1048,12 +1080,29 @@ struct Launcher {
     std::string ultimo(const Storia &s, const char *se_no) const {
         return s.c_e && s.scritto ? T("Ultimo salvataggio: ", "Last save: ") + quando(*localtime(&s.scritto)) : se_no;
     }
+    static std::string quanti_obiettivi() { return std::to_string(goals::earned_count()) + T(" raggiunti su ", " earned of ") + std::to_string(goals::kGoals.size()); }
+    static std::vector<Riga> righe_obiettivi() {
+        std::vector<Riga> v;
+        for (const goals::Goal &g : goals::kGoals) {
+            const time_t t = goals::earned(g);
+            Riga q;
+            q.nome = T(g.it, g.en), q.nota = T(g.how_it, g.how_en);
+            q.valore = t ? lang::date("%d %b %Y", *localtime(&t)) : std::to_string(g.points) + T(" punti", " points");
+            q.acceso_prima = t != 0;
+            q.attiva = [] {};
+            v.push_back(std::move(q));
+        }
+        return v;
+    }
+    bool con_righe() const { return pagina == IMPOSTAZIONI || pagina == OBIETTIVI; }
+    std::vector<Riga> le_righe() const { return pagina == OBIETTIVI ? righe_obiettivi() : righe(scheda); }
     void fai_menu() {
         menu.clear();
         menu.push_back({STORIA, story::ORIGINAL, storie[0].c_e ? T("Continua", "Continue") : T("Inizia", "Start"), ultimo(storie[0], T("Una partita nuova", "A new game"))});
         if (due_storie())
             menu.push_back({STORIA, story::HARD, T("Storia difficile", "Hard story"), ultimo(storie[1], T("Colpi doppi, cure dimezzate", "Double damage, half healing"))});
         if (coop::available()) menu.push_back({IN_DUE, 0, T("Gioca in due", "Play together"), T("In gioco, con Esc copi l'invito", "In the game, Esc copies the invite")});
+        if (goals::available()) menu.push_back({V_OBIETTIVI, 0, T("Obiettivi", "Achievements"), quanti_obiettivi()});
         menu.push_back({V_SALVATAGGI, 0, T("Salvataggi", "Saves"), due_storie() ? T("Due storie e le loro copie", "Two stories and their copies") : T("Il tuo salvataggio e le copie", "Your save and its copies")});
         const auto fase = aggiorna::vista().fase;
         const bool nuova = fase == aggiorna::Fase::Disponibile || fase == aggiorna::Fase::Installato;
@@ -1082,6 +1131,7 @@ struct Launcher {
         riga = conferma = -1, disco = 0, prima_copia = 0;
         detto.clear();
         if (p == IMPOSTAZIONI) vai_scheda(scheda);
+        if (p == OBIETTIVI) r = le_righe(), prima_riga = scelta = 0;
         suoni::suona(suoni::CONFERMA);
     }
     int prossima(int da, int d) const {
@@ -1090,7 +1140,7 @@ struct Launcher {
         return -1;
     }
     void usa(int i, int d) {  // d 0: conferma
-        if (i < 0 || i >= (int)r.size() || !r[i].scelta()) return;
+        if (pagina == OBIETTIVI || i < 0 || i >= (int)r.size() || !r[i].scelta()) return;
         const Riga q = r[i];
         if (q.attiva) {
             if (d != 0) return;
@@ -1113,6 +1163,7 @@ struct Launcher {
         switch (s.tipo) {
         case STORIA: return gioca(s.storia, false);
         case IN_DUE: return gioca(g_settings.story, true);
+        case V_OBIETTIVI: apri(OBIETTIVI); return -1;
         case V_SALVATAGGI: apri(SALVATAGGI); return -1;
         case V_IMPOSTAZIONI: apri(IMPOSTAZIONI); return -1;
         case ESCI: return 0;
@@ -1207,7 +1258,7 @@ struct Launcher {
     }
     void rotella(float d) {
         const int n = d > 0 ? -1 : 1;
-        if (pagina == IMPOSTAZIONI) prima_riga = std::clamp(prima_riga + n, 0, std::max(0, (int)r.size() - kRighe));
+        if (con_righe()) prima_riga = std::clamp(prima_riga + n, 0, std::max(0, (int)r.size() - kRighe));
         else if (pagina == SALVATAGGI) prima_copia = std::clamp(prima_copia + n, 0, std::max(0, (int)storie[disco].copie.size() + 1 - kCopie));
     }
     int tasto(Azione a, int verso) {
@@ -1249,7 +1300,7 @@ struct Launcher {
             for (SDL_Event ev; SDL_PollEvent(&ev);) {
                 mosso = true;
                 collega_controller(ev);
-                if (pagina == IMPOSTAZIONI) r = righe(scheda);
+                if (con_righe()) r = le_righe();
                 if (ev.type == SDL_EVENT_QUIT) esito = 0;
                 if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) sfondo_rifiutato = !metti_sfondo(ev.drop.data);
                 if (assegna_evento(ev) || esito >= 0) continue;
@@ -1257,12 +1308,15 @@ struct Launcher {
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) esito = clic(ev.button.x * d, ev.button.y * d);
                 if (ev.type == SDL_EVENT_MOUSE_MOTION) passa(ev.motion.x * d, ev.motion.y * d);
                 if (ev.type == SDL_EVENT_MOUSE_WHEEL && ev.wheel.y) rotella(ev.wheel.y);
-                if (const Azione a = azione(ev); a != NIENTE && esito < 0) esito = tasto(a, a == SINISTRA || a == DESTRA ? azione_verso(ev) : 0);
+                if (const Azione a = azione(ev); a != NIENTE && esito < 0) esito = tasto(a, a == SINISTRA ? -1 : a == DESTRA);
             }
             sfondo_da_mettere();
-            assegna_in_corso();
-            if (pagina == IMPOSTAZIONI) {
-                r = righe(scheda);
+            if (!assegna_in_corso() && esito < 0) {
+                if (const Azione a = della_levetta(levetta.held(SDL_GetTicks())); a != NIENTE) esito = tasto(a, a == SINISTRA ? -1 : a == DESTRA);
+            }
+            if (levetta.pushed()) mosso = true;
+            if (con_righe()) {
+                r = le_righe();
                 scelta = std::clamp(scelta, 0, std::max(0, (int)r.size() - 1));
                 if (!r.empty() && !r[scelta].scelta()) scelta = std::max({0, prossima(scelta, 1), prossima(scelta, -1)});
                 prima_riga = std::clamp(prima_riga, 0, std::max(0, (int)r.size() - kRighe));
@@ -1312,12 +1366,6 @@ struct Launcher {
         const float manca = giro_a - giro, q = 90 * passo;
         giro = std::abs(manca) <= q ? giro_a : giro + (manca > 0 ? q : -q);
     }
-    static int azione_verso(const SDL_Event &ev) {
-        if (ev.type == SDL_EVENT_KEY_DOWN) return ev.key.scancode == SDL_SCANCODE_RIGHT ? 1 : -1;
-        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) return ev.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? 1 : -1;
-        return ev.gaxis.value > 0 ? 1 : -1;
-    }
-
     // ---- disegno
     void figura(float x, float y, float raggio, bool gioco, float stella, unsigned colore) {
         if (gioco && icona) scena::tonda(ren, icona, x, y, raggio * k);
@@ -1427,6 +1475,22 @@ struct Launcher {
         barra_scorri(prima_riga, kRighe, (int)r.size(), 126);
         if (scelta < (int)r.size()) disegna_nota(r[scelta].nota, 566);
     }
+    void disegna_obiettivi() {
+        lettere(T("Obiettivi", "Achievements"), 60 * k, Y(49), 36, kTitolo);
+        lettere(quanti_obiettivi(), 690 * k, Y(52), 18, kChiaro, DX);
+        for (int i = prima_riga; i < (int)r.size() && i < prima_riga + kRighe; i++) {
+            const float y = 126 + (i - prima_riga) * 42, cy = Y(y + 21);
+            const Riga &q = r[i];
+            zone.push_back({0, Y(y), 740 * k, 42 * k});
+            if (i == scelta) barra(36, y);
+            const Stile &st = i == scelta ? kRigaScelta : q.acceso_prima ? kRiga : kChiaro;
+            scena::disegna(ren, q.acceso_prima ? scena::STELLA : scena::STELLA_VUOTA, vista(), 76 * k, cy, 0.4f, rgb(i == scelta ? 0xFFFFFF : q.acceso_prima ? 0xFFD933 : 0x8FB4F5));
+            lettere(q.nome, 100 * k, cy, 21, st, SX, 400);
+            lettere(q.valore, 690 * k, cy, 21, st, DX, 170);
+        }
+        barra_scorri(prima_riga, kRighe, (int)r.size(), 126);
+        if (scelta < (int)r.size()) disegna_nota(r[scelta].nota, 566);
+    }
     void disegna() {
         inizia_fotogramma();
         zone.clear();
@@ -1436,9 +1500,12 @@ struct Launcher {
         if (dentro_campo > 0) scena::campo(ren, vista(), giro, dentro_campo);
         if (pagina == PRINCIPALE) disegna_menu();
         else if (dentro_campo > 0.6f && pagina == SALVATAGGI) disegna_salvataggi();
+        else if (dentro_campo > 0.6f && pagina == OBIETTIVI) disegna_obiettivi();
         else if (dentro_campo > 0.6f) disegna_impostazioni();
         zona_no = linguetta(false, tasto_no(), pagina == PRINCIPALE ? T("Esci", "Quit") : conferma >= 0 ? T("Annulla", "Cancel") : T("Indietro", "Back"));
         const Tipo t = menu[scelto].tipo;
+        zona_si = {};
+        if (pagina == OBIETTIVI) return;  // (solo da leggere)
         zona_si = linguetta(true, tasto_si(),
                             pagina == PRINCIPALE ? t == STORIA || t == IN_DUE ? T("Gioca", "Play") : t == ESCI ? T("Esci", "Quit") : T("Apri", "Open")
                             : pagina == IMPOSTAZIONI ? T("Cambia", "Change")

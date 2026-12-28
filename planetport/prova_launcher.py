@@ -70,13 +70,23 @@ def prova_controller(base):
         codice = launcher(c, ['pad:' + ids, 'aspetta:6', 'premi:1', 'aspetta:3', 'tasto:F5'], RECOMP_FRAMES='120', RECOMP_SHOT='120')
         foto = os.path.join(c, 'shot_top_000120.ppm')
         controlla(codice == 0 and os.path.exists(foto) and vicino(leggi_ppm(foto)[2][:3], VERDE), nome + ' comanda il gioco')
+        # nei menu: A di Nintendo e di Xbox, Cerchio su PlayStation (1 è il tasto a destra, 0 quello in basso)
+        for tasto, atteso in ((1, '120'), (0, None)) if 'Xbox' not in nome else ((0, '120'), (1, None)):
+            m = os.path.join(base, 'menu-%s-%d' % (nome.replace(' ', '-'), tasto))
+            launcher(m, ['pad:' + ids, 'aspetta:6', 'tasto:Tab', 'tasto:Down', 'premi:%d' % tasto, 'aspetta:3', 'lascia:%d' % tasto, 'aspetta:3', 'esci'])
+            controlla((impostazioni(m).get('fps') == '120') == bool(atteso), nome + (': conferma con il tasto giusto' if atteso else ": l'altro tasto torna indietro"))
+    # la levetta tenuta in giù, con l'altro asse che trema come in un controller vero: una voce sola
+    c = os.path.join(base, 'levetta')
+    tremolio = [p for i in range(4) for p in ('asse:0/%d' % (900 + i * 300), 'asse:1/%d' % (30000 - i * 200))]
+    launcher(c, ['pad:' + ids, 'aspetta:6', 'tasto:Tab'] + tremolio + ['asse:1/0', 'aspetta:2', 'tasto:Right', 'aspetta:2', 'esci'])
+    controlla(impostazioni(c).get('fps') == '120', 'una spinta della levetta sposta di una voce sola')
 
 
 def prova_impostazioni(base):
     print('Impostazioni:')
     c = os.path.join(base, 'impostazioni')
     codice = launcher(c, ['aspetta:2', 'foto:gioca.png', 'tasto:Tab', 'tasto:Down', 'tasto:Right', 'aspetta:2', 'foto:grafica.png',
-                          'tasto:Tab', 'tasto:Tab', 'tasto:Tab', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'tasto:Z',
+                          'tasto:Tab', 'tasto:Tab', 'tasto:Tab', 'tasto:Down', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'tasto:Z',
                           'aspetta:2', 'foto:comandi.png', 'esci'])
     s = impostazioni(c)
     controlla(codice == 0, 'il launcher si apre e si chiude')
@@ -140,7 +150,7 @@ def prova_menu(base):
     def tasti(*nomi):  # un tasto ogni 3 fotogrammi, dal 40
         return ','.join('%d:KEY_%s:1' % (40 + 3 * i, n) for i, n in enumerate(nomi))
     # Grafica: 120 fotogrammi; indietro; Comandi: X sul tasto K; indietro, e il gioco riprende e finisce la prova
-    passi = tasti('Escape', 'Down', 'Return', 'Down', 'Right', 'Escape', 'Down', 'Down', 'Return', 'Down', 'Down', 'Down', 'Down', 'Return',
+    passi = tasti('Escape', 'Down', 'Return', 'Down', 'Right', 'Escape', 'Down', 'Down', 'Return', 'Down', 'Down', 'Down', 'Down', 'Down', 'Return',
                   'K', 'Escape', 'Escape')
     codice, testo = lancia(c, [DATI, '--save-dir=' + os.path.join(c, 'dati')], RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='120', RECOMP_SHOT='120', RECOMP_WINSHOT='83,120', RECOMP_INPUT=passi)
     s = impostazioni(c)
