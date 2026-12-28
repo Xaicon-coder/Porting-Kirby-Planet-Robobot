@@ -18,6 +18,12 @@
     {"id": 13, "title": "Album Started", "description": "Find 50 different stickers.", "points": 10, "icon": "star:pink", "event": "stickers_50"},
     {"id": 14, "title": "Album Half Full", "description": "Find 100 different stickers.", "points": 25, "icon": "star:orange", "event": "stickers_100"},
     {"id": 15, "title": "Album Complete", "description": "Find all 200 stickers.", "points": 50, "icon": "book:gold", "event": "stickers_all"},
+    {"id": 18, "title": "All Tidied Up", "description": "Clear Kirby 3D Rumble on its hardest course.", "points": 10, "icon": "target:cyan", "event": "rumble_hard"},
+    {"id": 19, "title": "Four Against All", "description": "Clear every quest of Team Kirby Clash.", "points": 25, "icon": "swords:red", "event": "clash_all"},
+    {"id": 20, "title": "Behind the Mask", "description": "Finish Meta Knightmare Returns.", "points": 25, "icon": "sword:blue", "event": "meta_knight_clear"},
+    {"id": 21, "title": "Last One Standing", "description": "Win The Arena.", "points": 25, "icon": "medal:orange", "event": "arena_clear"},
+    {"id": 22, "title": "True Champion", "description": "Win The True Arena.", "points": 50, "icon": "crown:gold", "event": "true_arena_clear"},
+    {"id": 23, "title": "One Hundred Percent", "description": "Bring a save file to 100%.", "points": 50, "icon": "gem:cyan", "event": "complete"},
     {"id": 16, "title": "Thick Skin", "description": "Beat the boss of Area 1 in the hard story.", "points": 10, "bonus": true, "icon": "flame:orange", "event": "hard_area1_clear"},
     {"id": 17, "title": "No Mercy", "description": "Finish the hard story.", "points": 50, "bonus": true, "icon": "flame:red", "event": "hard_story_clear"}
   ]

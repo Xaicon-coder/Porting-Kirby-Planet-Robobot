@@ -81,7 +81,7 @@ def prova_partita(base, eventi):
     controlla(codice == 0 and foto[0] != foto[1] and foto[1] != foto[2] and foto[0] == foto[3], 'la pagina del launcher si apre, si scorre e si chiude')
 
 
-def salvataggio(aree=(), finita=False, cubi=0, ex=(), adesivi=0, partita=1):
+def salvataggio(aree=(), finita=False, cubi=0, ex=(), adesivi=0, modi=False, partita=1):
     """Un savedata.dat finto, con i progressi dove li tiene il gioco (engine/runtime/goals_robobot.cpp)."""
     d = bytearray(0x5b98)
     s = 0x2738 + partita * 0x1174
@@ -94,6 +94,8 @@ def salvataggio(aree=(), finita=False, cubi=0, ex=(), adesivi=0, partita=1):
         d[s + 5 + 8 * i + 2] = 1
     for k in range(1, adesivi + 1):
         d[s + 0xad4 + 2 * k] = 3
+    for p in (0xa1a, 0xa2e, 0xa42, 0xa64, 0xa70, 0xa7c, 0xa88, 0xa94, 0xaa0, *range(0xd58, 0xd5e), 0xd10, 0xd30) if modi else ():
+        d[s + p] = 1
     return bytes(d)
 
 
@@ -125,9 +127,12 @@ def prova_progressi(base):
     controlla(gira('vuota', None, salvataggio(cubi=9, adesivi=49)) == (set(), set()), 'sotto la soglia non succede niente')
     controlla(gira('soglie', salvataggio(cubi=49, adesivi=99, ex=[5]), salvataggio(cubi=50, adesivi=100, ex=[5, 11]))
               == ({'cubes_10', 'stickers_50', 'ex_first'}, {'cubes_50', 'stickers_100'}), 'cubi, adesivi e livelli EX si contano')
-    tutto = dict(aree=range(1, 7), finita=True, cubi=100, ex=[5, 11, 18, 25, 32, 39, 40], adesivi=200, partita=2)
+    tutto = dict(aree=range(1, 7), finita=True, cubi=100, ex=[5, 11, 18, 25, 32, 39, 40], adesivi=200, modi=True, partita=2)
     base_, difficili = {e for e in ELENCO_EVENTI if not e.startswith('hard_')}, {e for e in ELENCO_EVENTI if e.startswith('hard_')}
     controlla(gira('finita', None, salvataggio(**tutto)) == (set(), base_), 'una partita completa li raggiunge tutti')
+    controlla(gira('quasi', None, salvataggio(**{**tutto, 'adesivi': 199})) == (set(), base_ - {'stickers_all', 'complete'}), 'il 100% vuole tutto')
+    controlla(gira('ex', None, salvataggio(**{**tutto, 'ex': [5, 11, 18, 25, 32, 39]})) == (set(), base_ - {'ex_all'}), "il 100% del gioco non conta l'ultimo livello EX")
+    controlla('complete' not in gira('ex2', None, salvataggio(**{**tutto, 'ex': [11, 18, 25, 32, 39, 40]}))[1], 'ma vuole gli altri sei')
     controlla(gira('difficile', None, salvataggio(**tutto), 'hard') == (set(), base_ | difficili), 'nella storia difficile anche i suoi')
 
 

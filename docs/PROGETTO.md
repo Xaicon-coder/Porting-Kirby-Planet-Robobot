@@ -104,7 +104,8 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 
 - **Menu durante la partita.** Si apre con Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
   schermi e comandi usano le stesse righe del launcher e cambiano subito, tranne poche voci che chiedono un riavvio.
-- **Obiettivi.** L'elenco è in `engine/runtime/goals_list.cpp`; quelli raggiunti restano in `achievements.txt`, accanto
+- **Obiettivi.** L'elenco è in `engine/runtime/goals_list.cpp`; `goals_robobot.cpp` li ricava dai progressi che il gioco
+  tiene in memoria e nel salvataggio. Quelli raggiunti restano in `achievements.txt`, accanto
   alle impostazioni, uno per tutte e due le storie. Se il gioco parte da RecompLauncher glieli comunica con la libreria
   Recomp Achievements, e l'avviso lo mostra lui. `PlanetPort --achievements` scrive l'elenco nel suo formato
   (`planetport/obiettivi/recomp-achievements.json`).

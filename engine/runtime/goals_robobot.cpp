@@ -28,11 +28,17 @@ constexpr u32 kCleared = 2, kCubes = 3, kCubesPerStage = 5;
 constexpr u32 kBossBeaten = 0x15d;                         // two bytes for each of the six areas
 constexpr u32 kStickers = 0xad4, kStickerCount = 200;      // two bytes each, from number 1: how many, whether new
 constexpr u32 kExStages[] = {5, 11, 18, 25, 32, 39, 40};
+// the other modes: 1 once cleared
+constexpr u32 kRumble[] = {0xa1a, 0xa2e, 0xa42};                       // easy, normal, hard
+constexpr u32 kClash[] = {0xa64, 0xa70, 0xa7c, 0xa88, 0xa94, 0xaa0};  // its six quests
+constexpr u32 kMetaKnight[] = {0xd58, 0xd59, 0xd5a, 0xd5b, 0xd5c, 0xd5d};  // its six areas
+constexpr u32 kArena = 0xd10, kTrueArena = 0xd30;
 
 using Image = std::vector<u8>;
 using Events = std::set<std::string>;
 
-void look_at_slot(const u8 *s, bool hard, Events &found) {
+Events look_at_slot(const u8 *s, bool hard) {
+    Events found;
     static const char *const kAreas[] = {"area1_clear", "area2_clear", "area3_clear", "area4_clear", "area5_clear", "area6_clear"};
     for (u32 a = 0; a < std::size(kAreas); a++)
         if (s[kBossBeaten + 2 * a] == 1) found.insert(kAreas[a]);
@@ -47,7 +53,8 @@ void look_at_slot(const u8 *s, bool hard, Events &found) {
     if (cubes >= 50) found.insert("cubes_50");
     if (cubes >= 100) found.insert("cubes_100");
 
-    const auto ex = std::count_if(std::begin(kExStages), std::end(kExStages), [s](u32 i) { return s[kStages + i * kStageSize + kCleared] == 1; });
+    const auto ex_cleared = [s](u32 i) { return s[kStages + i * kStageSize + kCleared] == 1; };
+    const auto ex = std::count_if(std::begin(kExStages), std::end(kExStages), ex_cleared);
     if (ex >= 1) found.insert("ex_first");
     if (ex == std::size(kExStages)) found.insert("ex_all");
 
@@ -55,12 +62,26 @@ void look_at_slot(const u8 *s, bool hard, Events &found) {
     if (stickers >= 50) found.insert("stickers_50");
     if (stickers >= 100) found.insert("stickers_100");
     if (stickers >= kStickerCount) found.insert("stickers_all");
+
+    auto all = [s](const auto &places) { return std::all_of(std::begin(places), std::end(places), [s](u32 at) { return s[at] == 1; }); };
+    if (s[kRumble[2]] == 1) found.insert("rumble_hard");
+    if (all(kClash)) found.insert("clash_all");
+    if (all(kMetaKnight)) found.insert("meta_knight_clear");
+    if (s[kArena] == 1) found.insert("arena_clear");
+    if (s[kTrueArena] == 1) found.insert("true_arena_clear");
+    // the game's own 100%: all of the above but the last area's second EX stage, which it does not count
+    bool everything = all(kRumble) && std::all_of(std::begin(kExStages), std::end(kExStages) - 1, ex_cleared);
+    for (const char *e : {"area1_clear", "area2_clear", "area3_clear", "area4_clear", "area5_clear", "area6_clear", "story_clear", "cubes_100",
+                          "stickers_all", "clash_all", "meta_knight_clear", "arena_clear", "true_arena_clear"})
+        everything = everything && found.count(e);
+    if (everything) found.insert("complete");
+    return found;
 }
 
 Events look_at_image(const Image &m) {
     Events e;
     if (m.size() >= kImage)
-        for (u32 n = 0; n < kSlotCount; n++) look_at_slot(m.data() + kSlots + n * kSlotSize, story::active() == story::HARD, e);
+        for (u32 n = 0; n < kSlotCount; n++) e.merge(look_at_slot(m.data() + kSlots + n * kSlotSize, story::active() == story::HARD));
     return e;
 }
 
