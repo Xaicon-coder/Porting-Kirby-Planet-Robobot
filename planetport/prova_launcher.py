@@ -76,7 +76,7 @@ def prova_impostazioni(base):
     print('Impostazioni:')
     c = os.path.join(base, 'impostazioni')
     codice = launcher(c, ['aspetta:2', 'foto:gioca.png', 'tasto:Tab', 'tasto:Down', 'tasto:Right', 'aspetta:2', 'foto:grafica.png',
-                          'tasto:Tab', 'tasto:Tab', 'tasto:Tab', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'tasto:Z',
+                          'tasto:Tab', 'tasto:Tab', 'tasto:Tab', 'tasto:Down', 'tasto:Down', 'tasto:Down', 'tasto:Return', 'tasto:Z',
                           'aspetta:2', 'foto:comandi.png', 'esci'])
     s = impostazioni(c)
     controlla(codice == 0, 'il launcher si apre e si chiude')
@@ -140,7 +140,7 @@ def prova_menu(base):
     def tasti(*nomi):  # un tasto ogni 3 fotogrammi, dal 40
         return ','.join('%d:KEY_%s:1' % (40 + 3 * i, n) for i, n in enumerate(nomi))
     # Grafica: 120 fotogrammi; indietro; Comandi: X sul tasto K; indietro, e il gioco riprende e finisce la prova
-    passi = tasti('Escape', 'Down', 'Return', 'Down', 'Right', 'Escape', 'Down', 'Down', 'Return', 'Down', 'Down', 'Down', 'Down', 'Return',
+    passi = tasti('Escape', 'Down', 'Return', 'Down', 'Right', 'Escape', 'Down', 'Down', 'Return', 'Down', 'Down', 'Down', 'Down', 'Down', 'Return',
                   'K', 'Escape', 'Escape')
     codice, testo = lancia(c, [DATI, '--save-dir=' + os.path.join(c, 'dati')], RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='120', RECOMP_SHOT='120', RECOMP_WINSHOT='83,120', RECOMP_INPUT=passi)
     s = impostazioni(c)

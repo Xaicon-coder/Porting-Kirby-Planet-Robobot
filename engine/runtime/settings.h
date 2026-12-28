@@ -53,6 +53,7 @@ struct Settings {
     int key[BIND_COUNT];       // SDL_Scancode (0: none)
     int pad[BIND_BUTTONS];     // SDL_GamepadButton or kBind...Trigger (-1: none)
     int deadzone = 12;         // percent of the left stick's travel that does nothing
+    bool motion = true;        // the gyroscope of the gamepad or of the phone moves the 3DS's (runtime/motion.h)
     bool launcher = true;      // the launcher opens before the game (planetport/launcher)
     bool launcher_sounds = true;
     bool launcher_motion = true;  // its background moves

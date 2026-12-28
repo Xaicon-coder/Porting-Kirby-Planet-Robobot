@@ -89,6 +89,7 @@ void settings_load() {
     num("story", s.story);
     s.story = std::clamp(s.story, 0, story::MODES - 1);
     num("deadzone", s.deadzone);
+    num("motion", s.motion);
     num("launcher", s.launcher);
     num("launcher_sounds", s.launcher_sounds);
     num("launcher_motion", s.launcher_motion);
@@ -135,7 +136,7 @@ void settings_save() {
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
       << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
-      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
+      << "\ndeadzone=" << s.deadzone << "\nmotion=" << s.motion << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
       << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
       << "\nstory=" << s.story << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";

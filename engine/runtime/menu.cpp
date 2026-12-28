@@ -237,6 +237,11 @@ std::vector<Row> rows(Page p) {
                                  confirm(T("Riavviare nell'altra storia? Ognuna ha il suo salvataggio. Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart in the other story? Each keeps its own save; progress since the last save is lost."), [] { frontend_restart(); });
                              }});
         }
+#if HOST_MOBILE
+        r.push_back({T("Inclina il telefono", "Tilt the phone"), onoff(s.motion),
+                     T("Dove il gioco chiede di inclinare il 3DS, muovi il telefono o un controller con il giroscopio.", "Where the game asks you to tilt the 3DS, move the phone, or a gamepad with a gyro."),
+                     [&s](int) { s.motion = !s.motion; }});
+#endif
         if (coop::available()) r.push_back({T("Gioca con un amico", "Play with a friend"), "", "", nullptr, [] { push(COOP); }});
         r.push_back({T("Salvataggi", "Saves"), "", "", nullptr, [] { push(SAVES); }});
         r.push_back({T("Orologio", "Clock"), clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});

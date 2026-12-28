@@ -770,6 +770,9 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(d);
         r.push_back(percento(T("Zona morta della levetta", "Stick dead zone"), s.deadzone, 0, 60, 2,
                              T("Alzala se Kirby si muove da solo.", "Raise it if Kirby moves on his own.")));
+        r.push_back(interruttore(T("Giroscopio del controller", "Controller gyro"), s.motion,
+                                 T("Dove si inclina il 3DS, muovi un controller PS4, PS5 o Switch. O usa la levetta destra, T F G H, o il mouse con il tasto destro.",
+                                   "Where you tilt the 3DS, move a PS4, PS5 or Switch controller. Or use the right stick, T F G H, or drag with the right mouse button.")));
         for (int b = 0; b < BIND_COUNT; b++) {
             Riga c;
             c.nome = nome_comando(b);
@@ -789,7 +792,7 @@ std::vector<Riga> righe(int scheda) {
             const Settings nuove;
             std::copy(std::begin(nuove.key), std::end(nuove.key), s.key);
             std::copy(std::begin(nuove.pad), std::end(nuove.pad), s.pad);
-            s.deadzone = nuove.deadzone;
+            s.deadzone = nuove.deadzone, s.motion = nuove.motion;
         };
         r.push_back(z);
         break;

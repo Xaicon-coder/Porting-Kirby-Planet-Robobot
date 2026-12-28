@@ -33,6 +33,7 @@
 #include "profile.h"
 #include "lang.h"
 #include "menu.h"
+#include "motion.h"
 #include "services/services.h"
 #include "settings.h"
 #include "stacks.h"
@@ -1615,6 +1616,19 @@ static void poll_input(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16
     const u32 host = host_input(rsx, rsy);
     update_aim(rsx, rsy);
     if (freecam::update(rsx, rsy)) rsx = rsy = 0;  // (the right stick turns the camera: no pointer, no binds)
+    {
+        // the tilt: the right stick, or T F G H unless the player gave those keys to a button
+        float x = rsx, y = rsy;
+        const bool *k = SDL_GetKeyboardState(nullptr);
+        const auto key = [&](SDL_Scancode sc) {
+            const int *end = g_settings.key + BIND_COUNT;
+            return !typing && k[sc] && std::find((const int *)g_settings.key, end, (int)sc) == end ? 1.0f : 0.0f;
+        };
+        if (!onescreen::active() && !paused) {
+            x += key(SDL_SCANCODE_H) - key(SDL_SCANCODE_F), y += key(SDL_SCANCODE_T) - key(SDL_SCANCODE_G);
+            motion::poll(kernel::hid_motion_on(), pad, window, x, y, !aiming && !touch::enabled());
+        }
+    }
     constexpr float CSTICK_RADIUS = 0x7FF;
     const bool own = onescreen::active();
     sx = own ? 0 : (s16)(rsx * CSTICK_RADIUS);
@@ -2019,6 +2033,7 @@ void frontend_run() {
                 if ((sc < SDL_SCANCODE_F1 && sc != SDL_SCANCODE_TAB) || (sc >= SDL_SCANCODE_KP_DIVIDE && sc <= SDL_SCANCODE_KP_PERIOD))
                     continue;  // a character (its text comes as SDL_EVENT_TEXT_INPUT), not a shortcut
             }
+            if (motion::handle_event(ev)) continue;
             if (ev.type == SDL_EVENT_GAMEPAD_ADDED && !pad) pad = SDL_OpenGamepad(ev.gdevice.which);
             if (ev.type == SDL_EVENT_GAMEPAD_REMOVED && pad && SDL_GetGamepadID(pad) == ev.gdevice.which) {
                 SDL_CloseGamepad(pad);  // another one still connected takes over; else back to the touch controls

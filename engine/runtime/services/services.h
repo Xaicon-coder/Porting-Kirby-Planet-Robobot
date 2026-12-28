@@ -42,6 +42,7 @@ extern GxStats gx_stats;
 // hid
 // (host thread, lock not held) sx, sy: the second circle pad (the host's right stick), -0x7FF..0x7FF, up positive
 void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx, s16 sy);
+bool hid_motion_on();  // the game reads the accelerometer or the gyroscope
 // ir (lock held): the Circle Pad Pro's state, sent to the game at the polling period it asked for
 void ir_poll(u32 buttons, s16 sx, s16 sy);
 // dsp

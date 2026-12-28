@@ -69,6 +69,8 @@ jobs:
         run: python3 planetport/prova_launcher.py --immagini prova-launcher
       - name: Filmati in Full HD
         run: python3 planetport/filmati/prova_filmati.py
+      - name: Comandi di movimento
+        run: python3 planetport/prova_movimento.py
       - name: Preparazione guidata, dal dump al gioco
         run: |
           cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
