@@ -382,8 +382,7 @@ void lavora(bool installa_anche) {
 
 // (avviato da Recomp Launcher, che aggiorna lui i programmi e lo chiede: niente ricerca né installazione)
 bool disponibile() {
-    const char *r = getenv("RECOMPLAUNCHER");
-    return !r || !*r || !strcmp(r, "0");
+    return !platform::other_launcher();
 }
 
 bool installabile() {

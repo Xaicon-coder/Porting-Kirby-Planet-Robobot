@@ -158,7 +158,7 @@ int main(int argc, char **argv) {
         // --save-dir=<folder>: the saves and settings somewhere else (a launcher keeps each game's in its own
         // folder; the packaged default is the app data folder)
         else if (a.rfind("--save-dir=", 0) == 0) g_save_base = a.substr(11);
-        else if (a == "--launcher" || a == "--play") continue;  // (planetport/launcher)
+        else if (a == "--launcher" || a == "--play" || a == "--prepare" || a.rfind("--game=", 0) == 0) continue;  // (planetport/launcher)
         else dir = a;
     }
     if (const char *v = getenv("RECOMP_VERBOSE")) g_verbose = atoi(v);
@@ -171,11 +171,33 @@ int main(int argc, char **argv) {
         namespace fs = std::filesystem;
         const std::string game = (fs::path(platform::exe_path()).parent_path() / "resources" / "game").string();
         const std::string missing = g_save_base + "/missing_functions.txt";
+        // --prepare [--game=<dump>]: the same setup without a window, for another launcher (recomplauncher.json)
+        std::string dump;
+        bool prepare = false;
+        for (int i = 1; i < argc; i++) {
+            const std::string a = argv[i];
+            if (a == "--prepare") prepare = true;
+            else if (a.rfind("--game=", 0) == 0) dump = a.substr(7);
+        }
+        if (prepare) return preparazione::senza_finestra(dump, game, missing);
 #ifdef PLANETPORT_SENZA_GIOCO
         const auto needed = preparazione::serve(bundle ? dir : game, missing);
 #else
         const auto needed = fs::exists(fs::path(dir) / "exheader.bin") ? preparazione::Serve::Niente : preparazione::Serve::Dump;
 #endif
+        if (needed != preparazione::Serve::Niente && platform::other_launcher()) {
+            // our own window never shows there: without a file of "done" that launcher runs --prepare again by itself
+            std::error_code ec;
+            fs::remove(fs::path(game) / "gioco.txt", ec);
+            const char *title = "PlanetPort", *text = launcher_pc::T(
+                "Il gioco va completato. Premi di nuovo Gioca in RecompLauncher: ci pensa lui, senza chiederti altro.",
+                "The game needs a last step. Press Play again in RecompLauncher: it does the rest by itself.");
+            fprintf(stderr, "%s\n", text);
+            const char *video = getenv("SDL_VIDEO_DRIVER");  // (a test without a screen has nobody to press OK)
+            if (!video || (strcmp(video, "dummy") && strcmp(video, "offscreen")))
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, nullptr);
+            return 1;
+        }
         if (needed != preparazione::Serve::Niente && launcher) {
             if (!launcher_pc::prepara(game, missing)) return 0;
             execv(platform::exe_path().c_str(), argv);

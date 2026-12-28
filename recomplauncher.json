@@ -2,11 +2,113 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "repo": "Xaicon-coder/Porting-Kirby-Planet-Robobot",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your European copy of Kirby: Planet Robobot",
+      "help": "The decrypted copy made from your own console: a .3ds, .cci, .cxi or .cia file. It is only read, never changed.",
+      "formats": [{ "type": "file", "extensions": ["3ds", "cci", "cxi", "cia"] }],
+      "check": { "ids": ["0004000000183600"] }
+    }
+  ],
+  "prepare": {
+    "program": ["PlanetPort.exe"],
+    "args": ["--prepare", "--game={input:game}", "--save-dir={data}"],
+    "label": "Translating and building the game on your PC. It takes a few minutes, once.",
+    "done": ["{install}/resources/game/info.json", "{install}/resources/game/gioco.txt", "{install}/resources/game/gioco.dll"],
+    "keeps_copy": true
+  },
   "start": {
     "program": ["PlanetPort.exe"],
-    "args": ["--launcher"],
+    "args": ["--play", "--save-dir={data}"],
     "env": { "RECOMP_SAVE_DIR": "{data}" },
-    "opens": "launcher"
+    "opens": "game"
   },
+  "folders": { "game": [{ "path": "{install}/resources/game" }] },
+  "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{data}/0004000000183600/settings.ini" }] }],
+  "settings": [
+    {
+      "id": "fps", "label": "Frames per second", "group": "Graphics",
+      "help": "120 draws an extra picture between two of the game's own, for screens of 120 Hz or more.",
+      "choices": [{ "label": "60", "set": { "fps": "60" } }, { "label": "120", "set": { "fps": "120" } }],
+      "defaults": { "fps": "60" }
+    },
+    {
+      "id": "scale", "label": "Internal resolution", "group": "Graphics",
+      "help": "The 3DS's 400 x 240, multiplied. Automatic follows the window and the graphics card.",
+      "choices": [
+        { "label": "Automatic", "set": { "scale": "0" } },
+        { "label": "1x", "set": { "scale": "1" } },
+        { "label": "2x", "set": { "scale": "2" } },
+        { "label": "3x", "set": { "scale": "3" } },
+        { "label": "4x", "set": { "scale": "4" } },
+        { "label": "5x", "set": { "scale": "5" } },
+        { "label": "6x", "set": { "scale": "6" } },
+        { "label": "8x", "set": { "scale": "8" } }
+      ],
+      "defaults": { "scale": "0" }
+    },
+    {
+      "id": "msaa", "label": "Anti-aliasing (MSAA)", "group": "Graphics",
+      "help": "Smooths jagged edges.",
+      "choices": [
+        { "label": "Off", "set": { "msaa": "1" } },
+        { "label": "2x", "set": { "msaa": "2" } },
+        { "label": "4x", "set": { "msaa": "4" } },
+        { "label": "8x", "set": { "msaa": "8" } }
+      ],
+      "defaults": { "msaa": "4" }
+    },
+    {
+      "id": "texture-upscaling", "label": "Texture upscaling", "group": "Graphics",
+      "help": "Redraws the game's small pictures larger.",
+      "choices": [
+        { "label": "Original", "set": { "texture_upscaling": "0" } },
+        { "label": "Sharp pixels", "set": { "texture_upscaling": "1" } },
+        { "label": "Smooth contours", "set": { "texture_upscaling": "2" } }
+      ],
+      "defaults": { "texture_upscaling": "2" }
+    },
+    {
+      "id": "vsync", "label": "Vertical sync", "group": "Graphics",
+      "help": "On avoids tearing. Off takes a little delay off the controls.",
+      "choices": [{ "label": "Off", "set": { "vsync": "0" } }, { "label": "On", "set": { "vsync": "1" } }],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "fullscreen", "label": "Fullscreen", "group": "Screen",
+      "help": "In the game too, with F11.",
+      "choices": [{ "label": "Off", "set": { "fullscreen": "0" } }, { "label": "On", "set": { "fullscreen": "1" } }],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "layout", "label": "Screen layout", "group": "Screen",
+      "help": "The 3DS's two screens in the window. F2 changes it in the game.",
+      "choices": [
+        { "label": "Stacked", "set": { "layout": "0" } },
+        { "label": "Top screen only", "set": { "layout": "1" } },
+        { "label": "Side by side", "set": { "layout": "2" } },
+        { "label": "Large top, small bottom", "set": { "layout": "3" } },
+        { "label": "Bottom screen only", "set": { "layout": "4" } },
+        { "label": "Stacked, bottom first", "set": { "layout": "5" } }
+      ],
+      "defaults": { "layout": "0" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Sound",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%d" },
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "story", "label": "Story", "group": "Game",
+      "help": "Hard is the same story, much harder, with its own save.",
+      "choices": [
+        { "label": "Original", "set": { "story": "0", "story_choice": "0" } },
+        { "label": "Hard", "set": { "story": "1", "story_choice": "0" } },
+        { "label": "Ask in the game", "set": { "story_choice": "1" } }
+      ],
+      "defaults": { "story": "0", "story_choice": "0" }
+    }
+  ],
   "saves": ["{data}/0004000000183600"]
 }
