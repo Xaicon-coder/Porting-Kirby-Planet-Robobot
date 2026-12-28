@@ -35,16 +35,17 @@
     },
     {
       "id": "scale", "label": "Internal resolution", "group": "Graphics",
-      "help": "The 3DS's 400 x 240, multiplied. Automatic follows the window and the graphics card.",
+      "help": "The top screen's size, fitted to the window. It is narrower than a monitor: 5:3, not 16:9. Automatic follows the window and the graphics card.",
       "choices": [
         { "label": "Automatic", "set": { "scale": "0" } },
-        { "label": "1x", "set": { "scale": "1" } },
-        { "label": "2x", "set": { "scale": "2" } },
-        { "label": "3x", "set": { "scale": "3" } },
-        { "label": "4x", "set": { "scale": "4" } },
-        { "label": "5x", "set": { "scale": "5" } },
-        { "label": "6x", "set": { "scale": "6" } },
-        { "label": "8x", "set": { "scale": "8" } }
+        { "label": "3DS (400 x 240)", "set": { "scale": "1" } },
+        { "label": "800 x 480", "set": { "scale": "2" } },
+        { "label": "HD (1200 x 720)", "set": { "scale": "3" } },
+        { "label": "1600 x 960", "set": { "scale": "4" } },
+        { "label": "Full HD (2000 x 1200)", "set": { "scale": "5" } },
+        { "label": "2K (2400 x 1440)", "set": { "scale": "6" } },
+        { "label": "3200 x 1920", "set": { "scale": "8" } },
+        { "label": "4K (3600 x 2160)", "set": { "scale": "9" } }
       ],
       "defaults": { "scale": "0" }
     },
