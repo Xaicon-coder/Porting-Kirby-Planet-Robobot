@@ -41,6 +41,9 @@ bool assegna_evento(const SDL_Event &ev);
 bool assegna_in_corso();  // (dopo 8 secondi smette di aspettare)
 void annulla_assegna();
 
+// Il nome di un tasto del primo controller collegato, com'è scritto sul controller (SDL_GamepadButton)
+std::string nome_del_bottone(int b);
+
 // Il testo nella lingua del sistema
 using lang::T;
 

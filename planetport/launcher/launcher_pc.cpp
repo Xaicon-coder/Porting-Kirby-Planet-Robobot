@@ -20,6 +20,7 @@
 
 #include "aggiorna.h"
 #include "scena.h"
+#include "scritte.h"
 #include "suoni.h"
 #include "../prepara/prepara.h"
 #include "coop.h"
@@ -46,46 +47,9 @@ bool italiano() { return lang::italian(); }
 
 // ---- finestra e disegno
 SDL_Window *fin;
-SDL_Renderer *ren;
 std::vector<SDL_Gamepad *> pad;
-float k = 1, W = 0, H = 0;  // k: pixel per unità; W x H: finestra in pixel
+using namespace scritte;  // (ren, k, W, H e tutte le lettere)
 
-using Colore = SDL_FColor;
-constexpr Colore rgb(unsigned c, float a = 1) { return {(c >> 16 & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, a}; }
-constexpr Colore kBianco = rgb(0xFFFFFF);
-
-std::map<std::string, text::Texture> testi;
-void svuota_testi() {
-    for (auto &[c, t] : testi) SDL_DestroyTexture(t.tex);
-    testi.clear();
-}
-enum Allinea { SX, CENTRO, DX };
-
-// un rettangolo arrotondato con i bordi sfumati di un pixel
-void riquadro(const SDL_FRect &r, float raggio, Colore c) {
-    if (r.w <= 0 || r.h <= 0) return;
-    raggio = std::min({raggio, r.w / 2, r.h / 2});
-    constexpr int kArco = 8;
-    std::vector<SDL_Vertex> v;
-    std::vector<int> ix;
-    v.push_back({{r.x + r.w / 2, r.y + r.h / 2}, c, {}});
-    const SDL_FPoint centri[4] = {{r.x + r.w - raggio, r.y + r.h - raggio}, {r.x + raggio, r.y + r.h - raggio},
-                                  {r.x + raggio, r.y + raggio}, {r.x + r.w - raggio, r.y + raggio}};
-    for (int q = 0; q < 4; q++)
-        for (int i = 0; i <= kArco; i++) {
-            const float g = (q + (float)i / kArco) * (float)M_PI / 2, cx = std::cos(g), cy = std::sin(g);
-            const float dentro = std::max(0.0f, raggio - 0.5f), fuori = raggio + 0.5f;
-            const SDL_FPoint pd{centri[q].x + cx * dentro, centri[q].y + cy * dentro}, pf{centri[q].x + cx * fuori, centri[q].y + cy * fuori};
-            v.push_back({pd, c, {}});
-            v.push_back({pf, {c.r, c.g, c.b, 0}, {}});
-        }
-    const int n = 4 * (kArco + 1);
-    for (int i = 0; i < n; i++) {
-        const int d0 = 1 + 2 * i, d1 = 1 + 2 * ((i + 1) % n);
-        ix.insert(ix.end(), {0, d0, d1, d0, d0 + 1, d1, d1, d0 + 1, d1 + 1});
-    }
-    SDL_RenderGeometry(ren, nullptr, v.data(), (int)v.size(), ix.data(), (int)ix.size());
-}
 Uint64 aperto_da;  // (il tempo dello sfondo)
 
 void apri_finestra() {
@@ -827,8 +791,8 @@ std::vector<Riga> righe(int scheda) {
                                      T("Dopo la schermata del titolo il gioco ti chiede quale storia giocare, l'originale o la difficile.",
                                        "After the title screen the game asks which story to play, the original or the hard one.")));
         r.push_back(interruttore(T("Apri il launcher all'avvio", "Open the launcher at start"), s.launcher,
-                                 T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (Esc), alla voce Torna al launcher.",
-                                   "Off: the game starts right away. The in-game menu (Esc) brings it back.")));
+                                 T("Se lo spegni il gioco parte subito. Lo ritrovi dal menu in gioco (F1), alla voce Torna al launcher.",
+                                   "Off: the game starts right away. The in-game menu (F1) brings it back.")));
         r.push_back(interruttore(T("Suoni del launcher", "Launcher sounds"), s.launcher_sounds, T("Le note quando scegli e confermi.", "The notes when you choose and confirm.")));
         r.push_back(interruttore(T("Sfondo animato", "Moving background"), s.launcher_motion,
                                  T("Spento, il launcher lavora solo quando premi qualcosa: utile sui computer vecchi e a batteria.",
@@ -865,62 +829,6 @@ std::vector<Riga> righe(int scheda) {
 
 bool dentro(const SDL_FRect &r, float x, float y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
 
-// ---- le scritte: bianche o di un colore, con il bordo blu notte dei menu
-struct Stile {
-    unsigned sopra, sotto, bordo;
-    float spesso;  // del bordo, in unità
-    float largo;   // spazio tra le lettere, rispetto alla dimensione
-    bool nero;     // il carattere più pesante
-};
-constexpr Stile kTitolo{0xFFFFFF, 0xFFFFFF, 0x08204A, 3.5f, 0.03f, true}, kScelto{0xFFFFFF, 0xC4F53C, 0x08204A, 4, 0.03f, true},
-    kRiga{0xFFFFFF, 0xFFFFFF, 0x08275E, 2, 0.03f, false}, kRigaScelta{0xFFFFFF, 0xFFFFFF, 0xA85200, 2.5f, 0.03f, false},
-    kNota{0xFFFFFF, 0xFFFFFF, 0x08275E, 2, 0.02f, false}, kChiaro{0xA9DCFF, 0xA9DCFF, 0, 0, 0.03f, false}, kTasto{0xFFFFFF, 0xFFFFFF, 0, 0, 0.03f, false},
-    kAvviso{0xFFFFFF, 0xFFE27A, 0x7A2A00, 2, 0.02f, false}, kBuio{0x08204A, 0x08204A, 0, 0, 0.03f, false};
-
-int lettere_in(const std::string &s) {
-    return (int)std::count_if(s.begin(), s.end(), [](char c) { return ((unsigned char)c >> 6) != 2; });
-}
-float larghezza(const std::string &s, float dim, const Stile &st) { return text::width(s, dim * k, st.nero) + lettere_in(s) * dim * k * st.largo; }
-// con il centro della riga a y; massimo: la larghezza oltre cui si rimpicciolisce (in unità, 0: nessuna)
-float lettere(const std::string &s, float x, float y, float dim, const Stile &st, Allinea a = SX, float massimo = 0, float opaco = 1) {
-    if (s.empty()) return 0;
-    if (massimo > 0)
-        if (const float w = larghezza(s, dim, st); w > massimo * k) dim *= massimo * k / w;
-    char chiave[80];
-    snprintf(chiave, sizeof chiave, "|%.1f|%x|%x|%x|%.1f", dim, st.sopra, st.sotto, st.bordo, st.spesso);
-    auto it = testi.find(s + chiave);
-    text::Style t;
-    t.stroke = st.spesso * k, t.spacing = dim * k * st.largo;
-    if (it == testi.end()) {
-        if (testi.size() > 500) svuota_testi();
-        auto c8 = [](unsigned c) { return SDL_Color{(Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255}; };
-        t.top = c8(st.sopra), t.bottom = c8(st.sotto), t.outline = c8(st.bordo);
-        it = testi.emplace(s + chiave, text::render_styled(ren, s, dim * k, st.nero, t)).first;
-    }
-    const text::Texture &q = it->second;
-    if (!q.tex) return 0;
-    const float m = (float)text::styled_margin(t), w = q.w - 2 * m;
-    const SDL_FRect d{std::round(x - m - (a == CENTRO ? w / 2 : a == DX ? w : 0)), std::round(y - q.h / 2.0f), (float)q.w, (float)q.h};
-    SDL_SetTextureColorModFloat(q.tex, opaco, opaco, opaco);
-    SDL_SetTextureAlphaModFloat(q.tex, opaco);
-    SDL_RenderTexture(ren, q.tex, nullptr, &d);
-    return w;
-}
-std::vector<std::string> a_capo(const std::string &s, float dim, const Stile &st, float largo) {  // (in pixel)
-    std::vector<std::string> righe;
-    std::string riga;
-    for (size_t i = 0; i < s.size();) {
-        size_t j = s.find(' ', i);
-        if (j == std::string::npos) j = s.size();
-        const std::string parola = s.substr(i, j - i), nuova = riga.empty() ? parola : riga + " " + parola;
-        if (!riga.empty() && larghezza(nuova, dim, st) > largo) righe.push_back(riga), riga = parola;
-        else riga = nuova;
-        i = j + 1;
-    }
-    if (!riga.empty()) righe.push_back(riga);
-    return righe;
-}
-
 // ---- pezzi comuni alle schermate. Il disegno è di 1280x720 unità, centrato in altezza; a destra segue la finestra
 float Y(float y) { return H / 2 + (y - 360) * k; }
 float destra(float x) { return W - (1280 - x) * k; }
@@ -939,36 +847,6 @@ void barra(float x, float y, float fino_a = 1) {
     }
     scena::disegna(ren, scena::BARRA, vista(), x * k, Y(y - 2));
     if (fino_a < 1) SDL_SetRenderClipRect(ren, nullptr);
-}
-void freccia(float x, float y, int verso) {  // rossa, con la punta a x
-    const Colore c = rgb(0xEF3355);
-    const SDL_Vertex t[3] = {{{x, y}, c, {}}, {{x - verso * 14 * k, y - 9 * k}, c, {}}, {{x - verso * 14 * k, y + 9 * k}, c, {}}};
-    SDL_RenderGeometry(ren, nullptr, t, 3, nullptr, 0);
-}
-// una linguetta in basso, attaccata all'angolo: il tasto e che cosa fa
-SDL_FRect linguetta(bool a_destra, const std::string &tasto, const char *cosa) {
-    const bool lungo = lettere_in(tasto) > 1;  // (una lettera sta nel tondo; il nome di un tasto, da solo)
-    const float wt = lungo ? larghezza(tasto, 17, kChiaro) + 12 * k : 38 * k, wc = larghezza(cosa, 21, kTasto);
-    const float larga = std::max(200 * k, 40 * k + wt + wc + 62 * k), cy = H - 27 * k;
-    const float x0 = a_destra ? W - larga : 0;
-    const float dritto = larga - 70 * k;
-    const SDL_FRect piena{a_destra ? W - dritto : 0, H - 54 * k, dritto, 54 * k}, filo{piena.x, H - 54 * k, dritto, 3 * k};
-    const float bordo = std::round(piena.x + (a_destra ? 0 : piena.w));
-    scena::disegna(ren, scena::ANGOLO, vista(), bordo, H - 54 * k, 1, {1, 1, 1, 1}, a_destra);
-    SDL_SetRenderDrawColorFloat(ren, 0x07 / 255.0f, 0x74 / 255.0f, 0x80 / 255.0f, 1);
-    SDL_RenderFillRect(ren, &piena);
-    SDL_SetRenderDrawColorFloat(ren, 0x8F / 255.0f, 0xE9 / 255.0f, 0xE0 / 255.0f, 1);
-    SDL_RenderFillRect(ren, &filo);
-    float x = a_destra ? W - 40 * k - wc - wt : 40 * k;
-    if (lungo) {
-        lettere(tasto, x, cy, 17, kChiaro);
-    } else {
-        riquadro({x, cy - 15 * k, 30 * k, 30 * k}, 15 * k, kBianco);
-        riquadro({x + 3 * k, cy - 12 * k, 24 * k, 24 * k}, 12 * k, rgb(0x077480));
-        lettere(tasto, x + 15 * k, cy, 18, {0xFFFFFF, 0xFFFFFF, 0, 0, 0, true}, CENTRO);
-    }
-    lettere(cosa, x + wt, cy, 21, kTasto);
-    return {x0, H - 54 * k, larga, 54 * k};
 }
 std::string tasto_si() {
     if (pad.empty()) return T("Invio", "Enter");
@@ -1564,15 +1442,25 @@ void annulla_assegna() { assegno = -1; }
 
 static std::string in_attesa() { return assegno >= 0 ? nome_comando(assegno) : ""; }
 
-std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
-    // (qui il launcher è chiuso: la finestra e i controller sono quelli del gioco)
-    fin = finestra;
+// (qui il launcher è chiuso: la finestra e i controller sono quelli del gioco)
+static void controller_del_gioco() {
     pad.clear();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
     for (int i = 0; ids && i < n; i++)
         if (SDL_Gamepad *g = SDL_GetGamepadFromID(ids[i])) pad.push_back(g);
     SDL_free(ids);
+}
+std::string nome_del_bottone(int b) {
+    controller_del_gioco();
+    const std::string nome = nome_bottone(b);
+    pad.clear();
+    return nome;
+}
+
+std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
+    fin = finestra;
+    controller_del_gioco();
     assegna_in_corso();
     std::vector<Voce> v;
     for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : CONTROLLER)) {

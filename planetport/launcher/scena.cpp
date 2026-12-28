@@ -149,6 +149,9 @@ void libera() {
 }
 
 void carattere(bool nostro) {
+    static bool ora;  // (si può chiamare a ogni fotogramma)
+    if (nostro == ora) return;
+    ora = nostro;
     if (nostro) text::use_font(kNormale, sizeof kNormale, kGrassetto, sizeof kGrassetto);
     else text::use_font(nullptr, 0, nullptr, 0);
 }

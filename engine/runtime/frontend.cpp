@@ -794,7 +794,12 @@ static void write_window_shot(SDL_Renderer *r, const char *prefix) {
     const bool asked = r == renderer && g_winshot_request.exchange(0);
     if (!asked && (!winshot || (std::string(",") + winshot + ",").find("," + std::to_string(frame_count + 1) + ",") == std::string::npos))
         return;
+    int lw, lh;  // (the whole window, not only the rectangle that the screens are laid out in)
+    SDL_RendererLogicalPresentation mode;
+    SDL_GetRenderLogicalPresentation(r, &lw, &lh, &mode);
+    SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     SDL_Surface *s = SDL_RenderReadPixels(r, nullptr);
+    SDL_SetRenderLogicalPresentation(r, lw, lh, mode);
     if (!s) return;
     SDL_Surface *c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ABGR8888);
     char name[64];

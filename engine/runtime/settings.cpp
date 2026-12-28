@@ -127,7 +127,7 @@ void settings_export() {
 void settings_save() {
     const Settings &s = g_settings;
     std::ofstream f(settings_path());
-    f << "# written by the in-game menu (Esc)\n"
+    f << "# written by the in-game menu (F1)\n"
       << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout
       << "\nfullscreen=" << s.fullscreen << "\nsplit=" << s.split << "\nfullscreen2=" << s.fullscreen2
       << "\nwindow=" << s.geom[0] << ',' << s.geom[1] << ',' << s.geom[2] << ',' << s.geom[3]
