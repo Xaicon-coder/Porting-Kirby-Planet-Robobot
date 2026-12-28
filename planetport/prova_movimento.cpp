@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "menu_stick.h"
 #include "motion.h"
 #include "settings.h"
 
@@ -124,6 +125,33 @@ int main() {
         g_settings.motion = false;
         passa(true, 50);
         controlla(vicini(s.gyro, {0, 0, 0}, 1e-6f), "spento dalle impostazioni non fa niente");
+        {  // la levetta nei menu: un passo per spinta, poi piano se resta premuta
+            MenuStick m;
+            Uint64 ora = 1000;
+            const auto asse = [&](SDL_GamepadAxis quale, int v) {
+                SDL_SetJoystickVirtualAxis(j, quale, (Sint16)v);
+                SDL_UpdateGamepads();
+                SDL_Event e{};
+                e.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+                e.gaxis.which = id, e.gaxis.axis = quale, e.gaxis.value = (Sint16)v;
+                return m.event(e, ora);
+            };
+            const auto Y = SDL_GAMEPAD_AXIS_LEFTY, X = SDL_GAMEPAD_AXIS_LEFTX;
+            int passi = 0;
+            for (int i = 0; i < 100; i++) passi += asse(X, i % 7 * 900) != MenuStick::NONE, passi += asse(Y, 19000 + i % 9 * 1500) != MenuStick::NONE;
+            controlla(passi == 1, "una spinta che trema è un passo solo");
+            passi = 0;
+            for (int ms = 0; ms < 1000; ms += 10, ora += 10) passi += m.held(ora) == MenuStick::DOWN;
+            controlla(passi == 3, "tenuta premuta per un secondo, altri tre passi");
+            asse(Y, 0);
+            controlla(!m.pushed() && !m.held(ora + 9999), "lasciata, si ferma");
+            controlla(asse(Y, -30000) == MenuStick::UP && asse(Y, 30000) == MenuStick::DOWN, "girata dall'altra parte, un passo dall'altra parte");
+            asse(Y, 0);
+            controlla(asse(X, 15000) == MenuStick::NONE && asse(X, 25000) == MenuStick::RIGHT, "una spinta leggera non conta");
+            SDL_SetJoystickVirtualAxis(j, X, 0);
+            SDL_UpdateGamepads();
+            controlla(!m.held(ora + 9999), "si ferma anche se il rilascio non è arrivato al menu");
+        }
         SDL_CloseGamepad(pad);
         SDL_Quit();
     }

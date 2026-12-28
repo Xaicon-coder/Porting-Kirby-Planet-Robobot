@@ -26,6 +26,7 @@
 #include "kernel.h"
 #include "lang.h"
 #include "loader.h"
+#include "menu_stick.h"
 #include "platform.h"
 #include "settings.h"
 #include "story.h"
@@ -134,11 +135,19 @@ void inizia_fotogramma() {
 
 // ---- comandi: gli eventi di mouse, tastiera e controller come poche azioni
 enum Azione { NIENTE, SU, GIU, SINISTRA, DESTRA, CONFERMA, INDIETRO, SCHEDA_PRIMA, SCHEDA_DOPO, GIOCA_ORA };
-// Conferma è il tasto che il controller chiama A (o Croce)
+// Conferma è il tasto che il controller chiama A. Su PlayStation è Cerchio, come nel gioco e dove sta la A di Nintendo,
+// oppure Croce per chi ha messo lì la A di Kirby
 bool e_conferma(SDL_Gamepad *g, SDL_GamepadButton b) {
     const SDL_GamepadButtonLabel l = SDL_GetGamepadButtonLabel(g, b);
     if (l == SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN) return b == SDL_GAMEPAD_BUTTON_SOUTH;
-    return l == SDL_GAMEPAD_BUTTON_LABEL_A || l == SDL_GAMEPAD_BUTTON_LABEL_CROSS;
+    if (l == SDL_GAMEPAD_BUTTON_LABEL_CROSS || l == SDL_GAMEPAD_BUTTON_LABEL_CIRCLE)
+        return (l == SDL_GAMEPAD_BUTTON_LABEL_CROSS) == (g_settings.pad[BIND_A] == SDL_GAMEPAD_BUTTON_SOUTH);
+    return l == SDL_GAMEPAD_BUTTON_LABEL_A;
+}
+MenuStick levetta;
+Azione della_levetta(MenuStick::Way v) {
+    static constexpr Azione a[] = {NIENTE, SU, GIU, SINISTRA, DESTRA};
+    return a[v];
 }
 Azione azione(const SDL_Event &ev) {
     if (ev.type == SDL_EVENT_KEY_DOWN) switch (ev.key.scancode) {
@@ -169,16 +178,7 @@ Azione azione(const SDL_Event &ev) {
             return e_conferma(SDL_GetGamepadFromID(ev.gbutton.which), (SDL_GamepadButton)ev.gbutton.button) ? CONFERMA : INDIETRO;
         default: return NIENTE;
         }
-    if (ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)) {
-        static bool spinta;  // la levetta: un passo per spinta
-        const int v = ev.gaxis.value;
-        if (std::abs(v) < 8000) spinta = false;
-        if (std::abs(v) > 20000 && !spinta) {
-            spinta = true;
-            return ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? (v > 0 ? DESTRA : SINISTRA) : v > 0 ? GIU : SU;
-        }
-    }
-    return NIENTE;
+    return della_levetta(levetta.event(ev, SDL_GetTicks()));
 }
 void collega_controller(const SDL_Event &ev) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(ev.gdevice.which))
@@ -195,7 +195,7 @@ void collega_controller(const SDL_Event &ev) {
 // Per le prove automatiche, PLANETPORT_PROVA_LAUNCHER="passo,passo,...", uno per fotogramma: tasto:<nome SDL>,
 // clic:<x>/<y> (unità della finestra 1280x720), finestra:<l>/<a> (la sua misura), foto:<file.png>, aspetta:<fotogrammi>, esiste:<file> (lo aspetta), esci; un controller finto con
 // trascina:<file> (sulla finestra), pad:<vendor>:<product> (esadecimali), che resta collegato anche nel gioco,
-// e premi:<tasto SDL> o lascia:<tasto SDL>
+// premi:<tasto SDL> o lascia:<tasto SDL>, e asse:<asse SDL>/<valore>
 struct Prova {
     std::vector<std::string> passi;
     size_t i = 0;
@@ -253,6 +253,10 @@ struct Prova {
                 SDL_SetJoystickVirtualAxis(finto, g, SDL_JOYSTICK_AXIS_MIN);
         } else if (p.rfind("premi:", 0) == 0 || p.rfind("lascia:", 0) == 0) {
             SDL_SetJoystickVirtualButton(finto, atoi(a.c_str()), p[0] == 'p');
+        } else if (p.rfind("asse:", 0) == 0) {
+            int g = 0, v = 0;
+            sscanf(a.c_str(), "%d/%d", &g, &v);
+            SDL_SetJoystickVirtualAxis(finto, g, (Sint16)v);
         } else if (p.rfind("finestra:", 0) == 0) {
             int w = 0, h = 0;
             sscanf(a.c_str(), "%d/%d", &w, &h);
@@ -1275,10 +1279,13 @@ struct Launcher {
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) esito = clic(ev.button.x * d, ev.button.y * d);
                 if (ev.type == SDL_EVENT_MOUSE_MOTION) passa(ev.motion.x * d, ev.motion.y * d);
                 if (ev.type == SDL_EVENT_MOUSE_WHEEL && ev.wheel.y) rotella(ev.wheel.y);
-                if (const Azione a = azione(ev); a != NIENTE && esito < 0) esito = tasto(a, a == SINISTRA || a == DESTRA ? azione_verso(ev) : 0);
+                if (const Azione a = azione(ev); a != NIENTE && esito < 0) esito = tasto(a, a == SINISTRA ? -1 : a == DESTRA);
             }
             sfondo_da_mettere();
-            assegna_in_corso();
+            if (!assegna_in_corso() && esito < 0) {
+                if (const Azione a = della_levetta(levetta.held(SDL_GetTicks())); a != NIENTE) esito = tasto(a, a == SINISTRA ? -1 : a == DESTRA);
+            }
+            if (levetta.pushed()) mosso = true;
             if (pagina == IMPOSTAZIONI) {
                 r = righe(scheda);
                 scelta = std::clamp(scelta, 0, std::max(0, (int)r.size() - 1));
@@ -1330,12 +1337,6 @@ struct Launcher {
         const float manca = giro_a - giro, q = 90 * passo;
         giro = std::abs(manca) <= q ? giro_a : giro + (manca > 0 ? q : -q);
     }
-    static int azione_verso(const SDL_Event &ev) {
-        if (ev.type == SDL_EVENT_KEY_DOWN) return ev.key.scancode == SDL_SCANCODE_RIGHT ? 1 : -1;
-        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) return ev.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? 1 : -1;
-        return ev.gaxis.value > 0 ? 1 : -1;
-    }
-
     // ---- disegno
     void figura(float x, float y, float raggio, bool gioco, float stella, unsigned colore) {
         if (gioco && icona) scena::tonda(ren, icona, x, y, raggio * k);
