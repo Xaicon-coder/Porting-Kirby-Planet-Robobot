@@ -91,6 +91,7 @@ void settings_load() {
     num("story_choice", s.story_choice);
     s.story = std::clamp(s.story, 0, story::MODES - 1);
     num("deadzone", s.deadzone);
+    num("motion", s.motion);
     num("launcher", s.launcher);
     num("launcher_sounds", s.launcher_sounds);
     num("launcher_motion", s.launcher_motion);
@@ -102,7 +103,7 @@ void settings_load() {
         if (b != kBindLeftTrigger && b != kBindRightTrigger && (b < 0 || b >= SDL_GAMEPAD_BUTTON_COUNT)) b = -1;
     s.deadzone = std::clamp(s.deadzone, 0, 60);
     s.updates = std::clamp(s.updates, 0, 2);
-    s.scale = std::clamp(s.scale, 0, 8);
+    s.scale = std::clamp(s.scale, 0, 9);
     s.fps = s.fps > 60 ? 120 : 60;
     s.layout = std::max(s.layout, 0);  // (the frontend clamps it to its layouts)
     s.speed = std::clamp(s.speed, 25, 400);
@@ -137,7 +138,7 @@ void settings_save() {
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
       << "\ntexture_upscaling=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
-      << "\ndeadzone=" << s.deadzone << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
+      << "\ndeadzone=" << s.deadzone << "\nmotion=" << s.motion << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
       << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
       << "\ngoal_notices=" << s.goal_notices << "\nstory=" << s.story << "\nstory_choice=" << s.story_choice << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";

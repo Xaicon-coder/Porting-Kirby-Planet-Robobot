@@ -1,6 +1,8 @@
 // hid:USER / hid:SPVR: pad, circle pad, touch screen, accelerometer and gyroscope through shared memory.
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include "../motion.h"
 #include "../service.h"
 #include "services.h"
 
@@ -26,11 +28,14 @@ struct HidState {
     std::shared_ptr<Event> ev_gyro = make_event(ONESHOT, "HID gyro");
     std::shared_ptr<Event> ev_debug = make_event(ONESHOT, "HID debugpad");
     u32 last_buttons = 0;
-    int accel_on = 0, gyro_on = 0;
-    u32 tick = 0;
+    std::atomic<int> accel_on = 0, gyro_on = 0;
+    u32 accel_due = 0, gyro_due = 0;  // (in readings per second: see hid_update)
 };
 HidState hid;
 }  // namespace
+
+constexpr float kGyroRawPerDps = 14.375f;
+bool hid_motion_on() { return hid.accel_on || hid.gyro_on; }
 
 static void ensure_shm() {
     if (hid.shm) return;
@@ -270,9 +275,17 @@ void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx,
     w32(b + 0xC4, touch ? 1 : 0);
     hid.ev_pad0->signal();
     hid.ev_pad1->signal();
-    // accelerometer: at rest, face up (y = -1g in the 3DS's frame)
+    // the motion sensors (runtime/motion.h) are read less often than the buttons (234 times a second here): games add up
+    // the gyroscope's readings, each standing for its own hundredth of a second
+    constexpr u32 kPadRate = 234, kAccelRate = 104, kGyroRate = 101;
     static const bool no_accel = getenv("RECOMP_NO_ACCEL") != nullptr;
-    if (hid.accel_on && !no_accel) {
+    static motion::Sample moved;
+    const auto s16_of = [](float v) { return (u16)(s16)std::lround(std::clamp(v, -32767.0f, 32767.0f)); };
+    hid.gyro_due += kGyroRate, hid.accel_due += kAccelRate;
+    const bool gyro_due = hid.gyro_due >= kPadRate, accel_due = hid.accel_due >= kPadRate;
+    if (gyro_due) hid.gyro_due -= kPadRate, moved = motion::next(1.0f / kGyroRate);
+    if (accel_due) hid.accel_due -= kPadRate;
+    if (hid.accel_on && accel_due && !no_accel) {
         u32 aidx = (r32(b + 0x118) + 1) % 8;
         if (aidx == 0) {
             w64(b + 0x110, r64(b + 0x108));
@@ -280,12 +293,12 @@ void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx,
         }
         w32(b + 0x118, aidx);
         u32 ae = b + 0x128 + aidx * 6;
-        w16(ae, 0);
-        w16(ae + 2, (u16)(s16)-512);
-        w16(ae + 4, 0);
+        w16(ae, s16_of(moved.accel.x * 512));
+        w16(ae + 2, s16_of(moved.accel.y * 512));
+        w16(ae + 4, s16_of(moved.accel.z * 512));
         hid.ev_accel->signal();
     }
-    if (hid.gyro_on) {
+    if (hid.gyro_on && gyro_due) {
         u32 gidx = (r32(b + 0x168) + 1) % 32;
         if (gidx == 0) {
             w64(b + 0x160, r64(b + 0x158));
@@ -293,9 +306,9 @@ void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx,
         }
         w32(b + 0x168, gidx);
         u32 ge = b + 0x178 + gidx * 6;
-        w16(ge, 0);
-        w16(ge + 2, 0);
-        w16(ge + 4, 0);
+        w16(ge, s16_of(moved.gyro.x * kGyroRawPerDps));
+        w16(ge + 2, s16_of(moved.gyro.y * kGyroRawPerDps));
+        w16(ge + 4, s16_of(moved.gyro.z * kGyroRawPerDps));
         hid.ev_gyro->signal();
     }
     schedule_async();
@@ -333,7 +346,7 @@ struct Hid : Service {
             ipc.ok();
             break;
         case 0x0015: {  // GetGyroscopeLowRawToDpsCoefficient
-            float f = 14.375f;
+            float f = kGyroRawPerDps;
             ipc.ok(2);
             u32 u;
             memcpy(&u, &f, 4);

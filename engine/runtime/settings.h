@@ -16,7 +16,7 @@ enum Bind { BIND_A, BIND_B, BIND_X, BIND_Y, BIND_L, BIND_R, BIND_ZL, BIND_ZR, BI
 constexpr int kBindLeftTrigger = 100, kBindRightTrigger = 101;  // (in Settings::pad, beside SDL_GamepadButton's values)
 
 struct Settings {
-    int scale = 0;          // internal resolution: 0 auto (from the window), 1-8 (up to gpu::max_scale)
+    int scale = 0;          // internal resolution: 0 auto (from the window), 1-9 (up to gpu::max_scale)
     int fps = 60;           // 120: a picture in between the game's own ones, on displays fast enough for it
     bool vsync = true;      // presents wait for the display's refresh
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
@@ -53,6 +53,7 @@ struct Settings {
     int key[BIND_COUNT];       // SDL_Scancode (0: none)
     int pad[BIND_BUTTONS];     // SDL_GamepadButton or kBind...Trigger (-1: none)
     int deadzone = 12;         // percent of the left stick's travel that does nothing
+    bool motion = true;        // the gyroscope of the gamepad or of the phone moves the 3DS's (runtime/motion.h)
     bool launcher = true;      // the launcher opens before the game (planetport/launcher)
     bool launcher_sounds = true;
     bool launcher_motion = true;  // its background moves

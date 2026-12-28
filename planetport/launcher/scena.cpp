@@ -228,7 +228,9 @@ void campo(SDL_Renderer *r, const Vista &v, float gradi, float dentro) {
         for (int i = 0; i <= N; i++) {
             const float a = 2 * (float)M_PI * i / N, d = raggio * j / G, px = x + std::cos(a) * d, py = y + std::sin(a) * d;
             f.punto(px, py, tinta(px, py));
-            if (i && j) f.quadro(primo + (j - 1) * (N + 1) + i - 1, primo + j * (N + 1) + i - 1, primo + j * (N + 1) + i, primo + (j - 1) * (N + 1) + i);
+            // (nel centro, triangoli: con due punti nello stesso posto il disegno senza scheda video lasciava dei buchi)
+            if (i && j == 1) f.i.insert(f.i.end(), {primo, primo + N + 1 + i - 1, primo + N + 1 + i});
+            else if (i && j) f.quadro(primo + (j - 1) * (N + 1) + i - 1, primo + j * (N + 1) + i - 1, primo + j * (N + 1) + i, primo + (j - 1) * (N + 1) + i);
         }
     righe(f, x, y, raggio, 0, v.H, v.W, k, colore(0x08204A, 0.16f));
     f.anello(x, y, 648.5f * R, 651.5f * R, colore(0x5FD0CB));

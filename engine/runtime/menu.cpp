@@ -21,6 +21,7 @@
 #include "kirby2.h"
 #include "lang.h"
 #include "loader.h"
+#include "menu_stick.h"
 #include "platform.h"
 #include "profile.h"
 #include "settings.h"
@@ -243,6 +244,11 @@ std::vector<Row> rows(Page p) {
                                  confirm(T("Riavviare nell'altra storia? Ognuna ha il suo salvataggio. Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart in the other story? Each keeps its own save; progress since the last save is lost."), [] { frontend_restart(); });
                              }});
         }
+#if HOST_MOBILE
+        r.push_back({T("Inclina il telefono", "Tilt the phone"), onoff(s.motion),
+                     T("Dove il gioco chiede di inclinare il 3DS, muovi il telefono o un controller con il giroscopio.", "Where the game asks you to tilt the 3DS, move the phone, or a gamepad with a gyro."),
+                     [&s](int) { s.motion = !s.motion; }});
+#endif
         if (coop::available()) r.push_back({T("Gioca con un amico", "Play with a friend"), "", "", nullptr, [] { push(COOP); }});
         if (goals::available())
             r.push_back({T("Obiettivi", "Achievements"), goals_count(), "", nullptr, [] { push(GOALS); }});
@@ -962,6 +968,15 @@ bool keyboard_open() { return kb_open; }
 int pad_yes() { return g_settings.pad[BIND_A] >= 0 && g_settings.pad[BIND_A] <= SDL_GAMEPAD_BUTTON_NORTH ? g_settings.pad[BIND_A] : SDL_GAMEPAD_BUTTON_EAST; }
 int pad_back() { return g_settings.pad[BIND_B] >= 0 && g_settings.pad[BIND_B] <= SDL_GAMEPAD_BUTTON_NORTH ? g_settings.pad[BIND_B] : SDL_GAMEPAD_BUTTON_SOUTH; }
 
+// the left stick moves like the d-pad
+static MenuStick stick;
+static void stick_step(MenuStick::Way w) {
+    if (!w) return;
+    by_pad = true;
+    if (w == MenuStick::UP || w == MenuStick::DOWN) move(w == MenuStick::DOWN ? 1 : -1);
+    else act(w == MenuStick::RIGHT ? 1 : -1);
+}
+
 bool handle_event(const SDL_Event &ev) {
     if (kb_open) return kb_event(ev);
 #ifdef PLANETPORT_LAUNCHER
@@ -974,6 +989,7 @@ bool handle_event(const SDL_Event &ev) {
         return true;
     }
     if (!open_) return false;
+    stick_step(stick.event(ev, SDL_GetTicks()));
     if (key) {
         by_pad = false;
         switch (ev.key.scancode) {
@@ -1051,24 +1067,7 @@ void update() {
         SDL_StartTextInput(win);
     }
     if (!open_) return;
-    // the left stick moves like the d-pad, with a repeat
-    static Uint64 next;
-    SDL_Gamepad *g = nullptr;
-    int n = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&n);
-    if (ids && n) g = SDL_GetGamepadFromID(ids[0]);
-    SDL_free(ids);
-    if (!g) return;
-    const int ay = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY), ax = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
-    const Uint64 now = SDL_GetTicks();
-    if (std::abs(ay) < 20000 && std::abs(ax) < 20000) {
-        next = 0;
-        return;
-    }
-    if (now < next) return;
-    next = now + (next ? 120 : 350);
-    if (std::abs(ay) >= std::abs(ax)) move(ay > 0 ? 1 : -1);
-    else act(ax > 0 ? 1 : -1);
+    stick_step(stick.held(SDL_GetTicks()));
 }
 
 void draw() {
