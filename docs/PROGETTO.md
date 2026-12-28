@@ -168,3 +168,15 @@ salvataggio. `RECOMP_STORY_CHOICE=original` o `hard` risponde da sola, per le pr
 Il nome indica [RecompLauncher](https://github.com/elripalda/RecompLauncher). Per l'installazione guidata chiede un
 `recomplauncher.json` in ogni pacchetto della release, accanto all'eseguibile
 ([istruzioni](https://github.com/elripalda/RecompLauncher/blob/main/docs/ADD-SUPPORT.md)).
+PlanetPort è nel loro catalogo dal 28 dicembre 2026: [la pagina](https://recomplauncher.com/game/porting-kirby-planet-robobot).
+
+Il profilo copre le quattro voci del "Supporto del launcher". Conta solo quello dentro una release:
+
+- **Configurazione facile:** chi gioca sceglie la sua copia e il launcher avvia `PlanetPort.exe --prepare --game=<copia>`,
+  la preparazione di sempre senza finestra (`preparazione::senza_finestra`). Dopo un aggiornamento la copia non serve più.
+- **Dritto al gioco:** `--play`, senza il nostro launcher. Se manca del codice, compare la nostra finestra e lo aggiunge.
+- **Impostazioni del gioco:** scritte in `settings.ini`. Una chiave nuova o cambiata va aggiornata anche nel profilo.
+- **Salvataggi cloud:** la cartella del gioco in `{data}`.
+
+`planetport/prova_preparazione.py` usa i comandi del profilo. Le immagini della pagina sono disegni nostri:
+`branding/recomplauncher-sfondo.svg` (3840 × 1240) e `branding/recomplauncher-griglia.svg` (920 × 430).

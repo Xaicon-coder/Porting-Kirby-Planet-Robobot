@@ -6,11 +6,13 @@
 Copia il pacchetto in una cartella con spazi e lettere accentate, mette il nostro programma di prova in un file .3ds con
 il titolo di Robobot e lo trascina sulla finestra del launcher. Controlla che il programma parta, che gli errori siano
 spiegati, che una preparazione interrotta riprenda, che un aggiornamento rifaccia solo la libreria e che il codice
-mancante venga aggiunto.
+mancante venga aggiunto. Poi fa lo stesso senza finestra, con i comandi scritti in recomplauncher.json.
 """
 import argparse
 import hashlib
+import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -110,21 +112,26 @@ class Banco:
         self.gioco = os.path.join(self.qui, 'resources', 'game')
         self.dati = os.path.join(base, 'dati è')
 
-    def apri(self, passi, foto=None, **altro):
-        """Apre il launcher con questi passi. Con `foto`, il gioco deve partire e lasciare quell'immagine."""
+    def ambiente(self, **altro):
         tolte = ('RECOMP_', 'GPU_', 'PLANETPORT_', 'MSYS', 'PYTHON')
         ambiente = {k: v for k, v in os.environ.items() if not k.upper().startswith(tolte)}
         if os.name == 'nt':  # come su un PC senza MSYS2
             w = os.environ['SYSTEMROOT']
             ambiente['PATH'] = os.pathsep.join((os.path.join(w, 'System32'), w))
-        ambiente.update(SDL_VIDEO_DRIVER='offscreen', SDL_AUDIO_DRIVER='dummy', PLANETPORT_LINGUA='it',
-                        GPU_BACKEND=self.gpu, PLANETPORT_PROVA_LAUNCHER=','.join(passi), **altro)
+        ambiente.update(SDL_VIDEO_DRIVER='offscreen', SDL_AUDIO_DRIVER='dummy', PLANETPORT_LINGUA='it', GPU_BACKEND=self.gpu,
+                        **altro)
+        return ambiente
+
+    def apri(self, passi, foto=None, argomenti=None, **altro):
+        """Apre il launcher con questi passi. Con `foto`, il gioco deve partire e lasciare quell'immagine."""
+        ambiente = self.ambiente(PLANETPORT_PROVA_LAUNCHER=','.join(passi), **altro)
+        argomenti = argomenti or ['--launcher', '--save-dir=' + self.dati]
         if foto:
             ambiente.update(RECOMP_FRAMES='60', RECOMP_SHOT='60')
         inizio = time.time()
         with open(self.foto('uscita.txt'), 'wb') as uscita:
             try:
-                codice = subprocess.run([os.path.join(self.qui, EXE), '--launcher', '--save-dir=' + self.dati], cwd=self.base,
+                codice = subprocess.run([os.path.join(self.qui, EXE)] + argomenti, cwd=self.base,
                                         env=ambiente, timeout=90, stdout=uscita, stderr=subprocess.STDOUT).returncode
             except subprocess.TimeoutExpired:
                 codice = None
@@ -143,6 +150,24 @@ class Banco:
                 return buona
             time.sleep(0.2)
         return False
+
+    def da_recomplauncher(self, voce, copia=None):
+        """Argomenti e ambiente di una voce di recomplauncher.json, riempiti come fa RecompLauncher."""
+        with open(os.path.join(self.qui, 'recomplauncher.json'), encoding='utf-8') as f:
+            voce = json.load(f)[voce]
+        riempi = lambda t: t.replace('{data}', self.dati).replace('{input:game}', copia or '')
+        return ([riempi(a) for a in voce['args'] if copia or '{input:game}' not in a],
+                dict({k: riempi(v) for k, v in voce.get('env', {}).items()}, RECOMPLAUNCHER='1', RECOMPLAUNCHER_DATA=self.dati))
+
+    def prepara(self, copia=None):
+        """La preparazione senza finestra: l'esito e le righe che ha scritto."""
+        argomenti, altro = self.da_recomplauncher('prepare', copia)
+        with open(self.foto('uscita.txt'), 'wb') as uscita:
+            esito = subprocess.run([os.path.join(self.qui, EXE)] + argomenti, cwd=self.qui, env=self.ambiente(**altro), timeout=300,
+                                   stdout=uscita, stderr=subprocess.STDOUT).returncode
+        self.ultima = 'codice %s' % esito
+        with open(self.foto('uscita.txt'), encoding='utf-8') as f:
+            return esito, f.read().splitlines()
 
     def foto(self, nome):
         return os.path.join(self.base, nome)
@@ -255,6 +280,40 @@ def main():
         f.write('0x00100010\n')
     controlla(b.apri(['aspetta:20', 'tasto:F5'], 'mancante.ppm') and not os.path.exists(mancanti) and
               open(os.path.join(b.gioco, 'funzioni.txt')).read() == '100010\n', 'il codice mancante viene aggiunto')
+
+    print('Senza finestra, da RecompLauncher:')
+    b.togli_gioco()
+    shutil.rmtree(b.dati)
+    for file, atteso in ((altro, 'di un altro gioco'), (rotto, 'non è una copia di un gioco'), (corto, 'è incompleto')):
+        esito, righe = b.prepara(file)
+        controlla(esito and righe[-1].startswith('wrong-input game ') and atteso in righe[-1] and not os.path.exists(b.gioco),
+                  '%s: %s' % (os.path.basename(file)[:-4], righe[-1]))
+    esito, righe = b.prepara()
+    controlla(esito and 'Serve la tua copia' in righe[-1], 'senza copia lo dice: ' + righe[-1])
+    esito, righe = b.prepara(dump)
+    passi = [re.fullmatch(r'progress (\d(?:\.\d+)?) (.+)', r) for r in righe]
+    controlla(esito == 0 and all(passi) and len({p[2] for p in passi}) >= 3 and passi[-1][1] == '1', 'dal dump al gioco, %d righe di avanzamento' % len(righe))
+    controlla([float(p[1]) for p in passi if p] == sorted(float(p[1]) for p in passi if p), "l'avanzamento non torna mai indietro")
+    with open(os.path.join(b.qui, 'recomplauncher.json'), encoding='utf-8') as f:
+        profilo = json.load(f)
+    fatti = [f.replace('{install}', b.qui).replace('gioco.dll', LIBRERIA) for f in profilo['prepare']['done']]
+    controlla(all(map(os.path.exists, fatti)), 'ci sono tutti i file di "done"')
+    libreria_di = lambda: os.path.getmtime(libreria)
+    prima = libreria_di()
+    controlla(b.prepara(dump) == (0, ['progress 1 Already built']) and libreria_di() == prima, 'la seconda volta non rifà niente')
+    with open(os.path.join(b.gioco, 'gioco.txt'), 'w') as f:
+        f.write('versione vecchia\n')
+    esito, righe = b.prepara()
+    controlla(esito == 0 and libreria_di() != prima, 'dopo un aggiornamento rifà il codice senza la copia')
+    argomenti, ambiente = b.da_recomplauncher('start')
+    controlla(b.apri([], 'diretto.ppm', argomenti, **ambiente), 'il gioco parte subito, senza launcher')
+    # le impostazioni che RecompLauncher scrive: nel file che il programma legge, con i nomi che conosce
+    cartella = os.path.dirname(profilo['config'][0]['file'][0]['path'].replace('{data}', b.dati))
+    controlla(os.path.isdir(cartella), 'la cartella delle impostazioni è quella giusta')
+    with open(os.path.join(MOTORE, 'runtime', 'settings.cpp'), encoding='utf-8') as f:
+        lette = set(re.findall(r'num\("(\w+)"', f.read()))
+    scritte = {k for i in profilo['settings'] for v in [i['defaults']] + [c['set'] for c in i.get('choices', [])] for k in v}
+    controlla(scritte and scritte <= lette, 'le impostazioni esistono tutte %s' % (sorted(scritte - lette) or ''))
 
     print('Immagini: %s' % base)
     if errori:
