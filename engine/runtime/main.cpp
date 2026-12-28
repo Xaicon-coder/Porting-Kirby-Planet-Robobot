@@ -183,8 +183,20 @@ int main(int argc, char **argv) {
 #else
         const auto needed = fs::exists(fs::path(dir) / "exheader.bin") ? preparazione::Serve::Niente : preparazione::Serve::Dump;
 #endif
-        // (that launcher starts the game with --play: what a game that stopped left to do still gets its window)
-        if (needed != preparazione::Serve::Niente && (launcher || getenv("RECOMPLAUNCHER"))) {
+        if (needed != preparazione::Serve::Niente && platform::other_launcher()) {
+            // our own window never shows there: without a file of "done" that launcher runs --prepare again by itself
+            std::error_code ec;
+            fs::remove(fs::path(game) / "gioco.txt", ec);
+            const char *title = "PlanetPort", *text = launcher_pc::T(
+                "Il gioco va completato. Premi di nuovo Gioca in RecompLauncher: ci pensa lui, senza chiederti altro.",
+                "The game needs a last step. Press Play again in RecompLauncher: it does the rest by itself.");
+            fprintf(stderr, "%s\n", text);
+            const char *video = getenv("SDL_VIDEO_DRIVER");  // (a test without a screen has nobody to press OK)
+            if (!video || (strcmp(video, "dummy") && strcmp(video, "offscreen")))
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, nullptr);
+            return 1;
+        }
+        if (needed != preparazione::Serve::Niente && launcher) {
             if (!launcher_pc::prepara(game, missing)) return 0;
             execv(platform::exe_path().c_str(), argv);
             FATAL("cannot restart: %s\n", strerror(errno));

@@ -174,7 +174,9 @@ Il profilo copre le quattro voci del "Supporto del launcher". Conta solo quello 
 
 - **Configurazione facile:** chi gioca sceglie la sua copia e il launcher avvia `PlanetPort.exe --prepare --game=<copia>`,
   la preparazione di sempre senza finestra (`preparazione::senza_finestra`). Dopo un aggiornamento la copia non serve più.
-- **Dritto al gioco:** `--play`, senza il nostro launcher. Se manca del codice, compare la nostra finestra e lo aggiunge.
+- **Dritto al gioco:** con `RECOMPLAUNCHER=1` il nostro launcher non compare mai, nemmeno dal menu della partita. Se manca
+  del codice, il programma toglie `gioco.txt`: è un file di `done`, quindi alla partita dopo RecompLauncher rifà la
+  preparazione da solo. Chi scarica da GitHub ha il launcher di sempre.
 - **Impostazioni del gioco:** scritte in `settings.ini`. Una chiave nuova o cambiata va aggiornata anche nel profilo.
 - **Salvataggi cloud:** la cartella del gioco in `{data}`.
 

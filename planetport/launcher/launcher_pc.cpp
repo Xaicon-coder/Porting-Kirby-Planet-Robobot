@@ -1527,6 +1527,7 @@ bool forzato(int argc, char **argv) {
     return false;
 }
 bool richiesto(int argc, char **argv) {
+    if (platform::other_launcher()) return false;  // (chi arriva da RecompLauncher ne ha già uno)
     if (getenv("PLANETPORT_NO_LAUNCHER")) return false;
     if (forzato(argc, argv)) return true;
     for (int i = 1; i < argc; i++)

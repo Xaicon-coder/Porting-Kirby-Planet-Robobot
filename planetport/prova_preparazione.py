@@ -307,6 +307,12 @@ def main():
     controlla(esito == 0 and libreria_di() != prima, 'dopo un aggiornamento rifà il codice senza la copia')
     argomenti, ambiente = b.da_recomplauncher('start')
     controlla(b.apri([], 'diretto.ppm', argomenti, **ambiente), 'il gioco parte subito, senza launcher')
+    controlla(b.apri([], 'sempre.ppm', ['--launcher'] + argomenti[1:], **ambiente), 'il nostro launcher non compare nemmeno se richiesto')
+    with open(os.path.join(b.gioco, 'gioco.txt'), 'w') as f:
+        f.write('versione vecchia\n')
+    controlla(b.apri([], None, argomenti, **ambiente) == 1 and not os.path.exists(os.path.join(b.gioco, 'gioco.txt')),
+              'se manca qualcosa non apre finestre nostre e lo lascia fare a RecompLauncher')
+    controlla(b.prepara()[0] == 0 and b.apri([], 'completato.ppm', argomenti, **ambiente), 'che lo completa, e il gioco riparte')
     # le impostazioni che RecompLauncher scrive: nel file che il programma legge, con i nomi che conosce
     cartella = os.path.dirname(profilo['config'][0]['file'][0]['path'].replace('{data}', b.dati))
     controlla(os.path.isdir(cartella), 'la cartella delle impostazioni è quella giusta')
