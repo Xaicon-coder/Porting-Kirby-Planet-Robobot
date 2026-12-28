@@ -75,10 +75,13 @@ bool guest_block(u32 a, u32 size) {
 }
 
 Image read_memory() {
-    // PLANETPORT_PROVA_SALVATAGGIO="60:file": from that frame, a file in place of the game's memory (tests)
+    // PLANETPORT_PROVA_SALVATAGGIO="50:file,170:file": from those frames, a file in place of the game's memory (tests)
     if (const char *v = getenv("PLANETPORT_PROVA_SALVATAGGIO")) {
-        const char *c = strchr(v, ':');
-        return c && g_frame >= strtoull(v, nullptr, 10) ? read_file(c + 1) : Image();
+        std::string file;
+        for (std::string all = std::string(v) + ","; !all.empty(); all.erase(0, all.find(',') + 1))
+            if (const size_t c = all.find(':'); c != std::string::npos && g_frame >= strtoull(all.c_str(), nullptr, 10))
+                file = all.substr(c + 1, all.find(',') - c - 1);
+        return file.empty() ? Image() : read_file(file);
     }
     u32 a = r32(kApp);
     for (const u32 off : {4u, kProgress + 4}) {
@@ -94,11 +97,13 @@ Image read_memory() {
 void look() {
     static std::string save;  // whose progress `had` is: each story has its own
     static Events had, last;
-    if (const std::string now = kernel::save_root(); save != now) {
-        save = now;
+    static bool loaded;  // the game has read that save: until then its memory is empty, or the other story's
+    if (const std::string root = kernel::save_root(); save != root) {
+        save = root;
         const Image file = read_file(save + "/savedata/savedata.dat");
         had = look_at_image(file);
         last.clear();
+        loaded = false;
         if (!file.empty()) save_loaded();
         for (const std::string &e : had)
             for (const Goal &g : kGoals)
@@ -106,7 +111,13 @@ void look() {
         return;
     }
     if (g_frame % 60) return;
-    const Events seen = look_at_image(read_memory());
+    const Image now = read_memory();
+    if (now.empty()) return;
+    const Events seen = look_at_image(now);
+    if (!loaded) {
+        loaded = seen == had;
+        return;
+    }
     for (const std::string &e : seen)  // (twice in a row: never something half written)
         if (last.count(e) && had.insert(e).second) reach(e.c_str());
     last = seen;

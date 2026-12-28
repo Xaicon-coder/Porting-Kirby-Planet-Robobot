@@ -60,6 +60,7 @@ struct Settings {
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
     bool goal_notices = true;      // achievements show a notice (goals.h)
+    bool story_choice = false;     // the game asks which story after its title (story_choice.h; applies at launch)
     int story = 0;                 // story::Mode, for games with a hard story (applies at launch)
 };
 

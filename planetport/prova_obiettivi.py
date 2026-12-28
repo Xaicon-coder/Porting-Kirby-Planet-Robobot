@@ -101,21 +101,27 @@ def prova_progressi(base):
     print('Progressi del gioco:')
     c = os.path.join(base, 'progressi')
 
-    def gira(nome, prima, dopo, storia='original'):
+    def gira(nome, prima, dopo, storia='original', altra=None):
         qui = os.path.join(c, nome)
         radice = os.path.join(qui, 'dati', '000400000fa15000', *(['story-hard'] if storia == 'hard' else []), 'savedata')
         os.makedirs(radice)
         if prima:
             with open(os.path.join(radice, 'savedata.dat'), 'wb') as f:
                 f.write(prima)
-        with open(os.path.join(qui, 'memoria'), 'wb') as f:
-            f.write(dopo)
-        _, testo = gioca(qui, '', fotogrammi=200, PLANETPORT_PROVA_SALVATAGGIO='50:memoria', RECOMP_STORY=storia)
+        # la memoria: prima quella di un'altra storia, se c'è, poi il salvataggio caricato, poi i progressi nuovi
+        passi = [(50, altra), (110, prima or salvataggio()), (170, dopo)]
+        for n, dati in passi:
+            if dati:
+                with open(os.path.join(qui, 'memoria%d' % n), 'wb') as f:
+                    f.write(dati)
+        _, testo = gioca(qui, '', fotogrammi=310, RECOMP_STORY=storia,
+                         PLANETPORT_PROVA_SALVATAGGIO=','.join('%d:memoria%d' % (n, n) for n, dati in passi if dati))
         vecchi = {r.split()[-5] for r in testo.splitlines() if '[goals]' in r and '(already in the save)' in r}
         return vecchi, set(salvati(qui)) - vecchi
     area1 = salvataggio(aree=[1])
     controlla(gira('nuova', None, area1) == (set(), {'area1_clear'}), 'un boss battuto adesso è un obiettivo nuovo')
     controlla(gira('vecchia', area1, area1) == ({'area1_clear'}, set()), 'quello che il salvataggio aveva già non è nuovo')
+    controlla(gira('altra', None, salvataggio(cubi=10), 'hard', altra=area1) == (set(), {'cubes_10'}), "i progressi dell'altra storia, ancora in memoria, non contano")
     controlla(gira('vuota', None, salvataggio(cubi=9, adesivi=49)) == (set(), set()), 'sotto la soglia non succede niente')
     controlla(gira('soglie', salvataggio(cubi=49, adesivi=99, ex=[5]), salvataggio(cubi=50, adesivi=100, ex=[5, 11]))
               == ({'cubes_10', 'stickers_50', 'ex_first'}, {'cubes_50', 'stickers_100'}), 'cubi, adesivi e livelli EX si contano')
