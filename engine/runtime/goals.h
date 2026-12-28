@@ -11,7 +11,8 @@
 
 namespace goals {
 
-enum Kind { EXTRA, PROGRESS, WIN };  // (PROGRESS and WIN make the game "Beaten" on RecompLauncher)
+// On RecompLauncher PROGRESS and WIN make the game "Beaten", and all but BONUS make it "Mastered"
+enum Kind { EXTRA, PROGRESS, WIN, BONUS };
 
 struct Goal {
     int id;             // never reused or changed: RecompLauncher knows it by this and by the event

@@ -81,6 +81,53 @@ def prova_partita(base, eventi):
     controlla(codice == 0 and foto[0] != foto[1] and foto[1] != foto[2] and foto[0] == foto[3], 'la pagina del launcher si apre, si scorre e si chiude')
 
 
+def salvataggio(aree=(), finita=False, cubi=0, ex=(), adesivi=0, partita=1):
+    """Un savedata.dat finto, con i progressi dove li tiene il gioco (engine/runtime/goals_robobot.cpp)."""
+    d = bytearray(0x5b98)
+    s = 0x2738 + partita * 0x1174
+    d[s], d[s + 1] = 1, int(finita)
+    for a in aree:
+        d[s + 0x15d + 2 * (a - 1)] = 1
+    for n in range(cubi):
+        d[s + 5 + 8 * (n // 5) + 3 + n % 5] = 1
+    for i in ex:
+        d[s + 5 + 8 * i + 2] = 1
+    for k in range(1, adesivi + 1):
+        d[s + 0xad4 + 2 * k] = 3
+    return bytes(d)
+
+
+def prova_progressi(base):
+    print('Progressi del gioco:')
+    c = os.path.join(base, 'progressi')
+
+    def gira(nome, prima, dopo, storia='original'):
+        qui = os.path.join(c, nome)
+        radice = os.path.join(qui, 'dati', '000400000fa15000', *(['story-hard'] if storia == 'hard' else []), 'savedata')
+        os.makedirs(radice)
+        if prima:
+            with open(os.path.join(radice, 'savedata.dat'), 'wb') as f:
+                f.write(prima)
+        with open(os.path.join(qui, 'memoria'), 'wb') as f:
+            f.write(dopo)
+        _, testo = gioca(qui, '', fotogrammi=200, PLANETPORT_PROVA_SALVATAGGIO='50:memoria', RECOMP_STORY=storia)
+        vecchi = {r.split()[-5] for r in testo.splitlines() if '[goals]' in r and '(already in the save)' in r}
+        return vecchi, set(salvati(qui)) - vecchi
+    area1 = salvataggio(aree=[1])
+    controlla(gira('nuova', None, area1) == (set(), {'area1_clear'}), 'un boss battuto adesso è un obiettivo nuovo')
+    controlla(gira('vecchia', area1, area1) == ({'area1_clear'}, set()), 'quello che il salvataggio aveva già non è nuovo')
+    controlla(gira('vuota', None, salvataggio(cubi=9, adesivi=49)) == (set(), set()), 'sotto la soglia non succede niente')
+    controlla(gira('soglie', salvataggio(cubi=49, adesivi=99, ex=[5]), salvataggio(cubi=50, adesivi=100, ex=[5, 11]))
+              == ({'cubes_10', 'stickers_50', 'ex_first'}, {'cubes_50', 'stickers_100'}), 'cubi, adesivi e livelli EX si contano')
+    tutto = dict(aree=range(1, 7), finita=True, cubi=100, ex=[5, 11, 18, 25, 32, 39, 40], adesivi=200, partita=2)
+    base_, difficili = {e for e in ELENCO_EVENTI if not e.startswith('hard_')}, {e for e in ELENCO_EVENTI if e.startswith('hard_')}
+    controlla(gira('finita', None, salvataggio(**tutto)) == (set(), base_), 'una partita completa li raggiunge tutti')
+    controlla(gira('difficile', None, salvataggio(**tutto), 'hard') == (set(), base_ | difficili), 'nella storia difficile anche i suoi')
+
+
+ELENCO_EVENTI = []
+
+
 class Finto:
     """La parte di RecompLauncher: un oggetto JSON per riga, su un socket o, su Windows, su una pipe."""
 
@@ -156,6 +203,8 @@ def main():
     arg = a.parse_args()
     base = os.path.abspath(arg.immagini) if arg.immagini else tempfile.mkdtemp(prefix='planetport-')
     eventi = prova_elenco(arg.scrivi)
+    ELENCO_EVENTI.extend(eventi)
+    prova_progressi(base)
     prova_partita(base, eventi)
     prova_recomplauncher(base, eventi)
     print('Immagini: %s' % base)

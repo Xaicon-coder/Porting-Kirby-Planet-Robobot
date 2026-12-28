@@ -188,7 +188,7 @@ void frame() {
             if (earlier) save_loaded();
             reach(s.event.c_str() + earlier, earlier);
         }
-    if (g_game.program_id == story::kPlanetRobobot) look();
+    if (g_game.program_id == story::kPlanetRobobot || getenv("PLANETPORT_PROVA_SALVATAGGIO")) look();
 #ifdef PLANETPORT_RECOMP_ACHIEVEMENTS
     static bool slow_told;
     if (g_settings.speed < 100 && !slow_told) rl_ach_casual("slow_motion"), slow_told = true;
@@ -246,7 +246,7 @@ int print_list() {
     printf("{\n  \"format\": 1,\n  \"game\": \"planetport\",\n  \"source\": \"events\",\n  \"achievements\": [\n");
     for (const Goal &g : kGoals)  // (no title or description holds a quote or a backslash: planetport/prova_obiettivi.py)
         printf("    {\"id\": %d, \"title\": \"%s\", \"description\": \"%s\", \"points\": %d, %s\"icon\": \"%s\", \"event\": \"%s\"}%s\n", g.id, g.en,
-               g.how_en, g.points, g.kind == PROGRESS ? "\"type\": \"progression\", " : g.kind == WIN ? "\"type\": \"win\", " : "", g.icon,
+               g.how_en, g.points, g.kind == PROGRESS ? "\"type\": \"progression\", " : g.kind == WIN ? "\"type\": \"win\", " : g.kind == BONUS ? "\"bonus\": true, " : "", g.icon,
                g.event, &g == &kGoals.back() ? "" : ",");
     printf("  ]\n}\n");
     return 0;

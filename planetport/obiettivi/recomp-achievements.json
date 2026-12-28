@@ -3,11 +3,22 @@
   "game": "planetport",
   "source": "events",
   "achievements": [
-    {"id": 1, "title": "Plains Set Free", "description": "Clear Area 1 of the story.", "points": 5, "type": "progression", "icon": "leaf:green", "event": "area1_clear"},
-    {"id": 2, "title": "Green Light", "description": "Clear Area 2 of the story.", "points": 5, "type": "progression", "icon": "car:red", "event": "area2_clear"},
-    {"id": 3, "title": "High Tide", "description": "Clear Area 3 of the story.", "points": 10, "type": "progression", "icon": "fish:blue", "event": "area3_clear"},
-    {"id": 4, "title": "Sand in the Gears", "description": "Clear Area 4 of the story.", "points": 10, "type": "progression", "icon": "sun:orange", "event": "area4_clear"},
-    {"id": 5, "title": "Last Dance", "description": "Clear Area 5 of the story.", "points": 10, "type": "progression", "icon": "music:pink", "event": "area5_clear"},
-    {"id": 6, "title": "Planet Saved", "description": "Finish the story.", "points": 50, "type": "win", "icon": "trophy:gold", "event": "story_clear"}
+    {"id": 1, "title": "Plains Set Free", "description": "Beat the boss of Area 1.", "points": 5, "type": "progression", "icon": "leaf:green", "event": "area1_clear"},
+    {"id": 2, "title": "Green Light", "description": "Beat the boss of Area 2.", "points": 5, "type": "progression", "icon": "car:red", "event": "area2_clear"},
+    {"id": 3, "title": "High Tide", "description": "Beat the boss of Area 3.", "points": 10, "type": "progression", "icon": "fish:blue", "event": "area3_clear"},
+    {"id": 4, "title": "Sand in the Gears", "description": "Beat the boss of Area 4.", "points": 10, "type": "progression", "icon": "sun:orange", "event": "area4_clear"},
+    {"id": 5, "title": "Off the Beat", "description": "Beat the boss of Area 5.", "points": 10, "type": "progression", "icon": "music:pink", "event": "area5_clear"},
+    {"id": 6, "title": "All Aboard", "description": "Beat the boss of Area 6.", "points": 25, "type": "progression", "icon": "key:purple", "event": "area6_clear"},
+    {"id": 7, "title": "Planet Saved", "description": "Finish the story.", "points": 50, "type": "win", "icon": "trophy:gold", "event": "story_clear"},
+    {"id": 8, "title": "First Ten", "description": "Collect 10 Code Cubes.", "points": 5, "icon": "puzzle:cyan", "event": "cubes_10"},
+    {"id": 9, "title": "Half the Code", "description": "Collect 50 Code Cubes.", "points": 10, "icon": "puzzle:blue", "event": "cubes_50"},
+    {"id": 10, "title": "Full Code", "description": "Collect all 100 Code Cubes.", "points": 50, "icon": "puzzle:gold", "event": "cubes_100"},
+    {"id": 11, "title": "Hidden Road", "description": "Clear an EX stage.", "points": 10, "icon": "secret:purple", "event": "ex_first"},
+    {"id": 12, "title": "No Door Left Locked", "description": "Clear every EX stage.", "points": 25, "icon": "unlock:gold", "event": "ex_all"},
+    {"id": 13, "title": "Album Started", "description": "Find 50 different stickers.", "points": 10, "icon": "star:pink", "event": "stickers_50"},
+    {"id": 14, "title": "Album Half Full", "description": "Find 100 different stickers.", "points": 25, "icon": "star:orange", "event": "stickers_100"},
+    {"id": 15, "title": "Album Complete", "description": "Find all 200 stickers.", "points": 50, "icon": "book:gold", "event": "stickers_all"},
+    {"id": 16, "title": "Thick Skin", "description": "Beat the boss of Area 1 in the hard story.", "points": 10, "bonus": true, "icon": "flame:orange", "event": "hard_area1_clear"},
+    {"id": 17, "title": "No Mercy", "description": "Finish the hard story.", "points": 50, "bonus": true, "icon": "flame:red", "event": "hard_story_clear"}
   ]
 }
