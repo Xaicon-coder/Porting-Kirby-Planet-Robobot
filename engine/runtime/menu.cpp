@@ -268,7 +268,7 @@ std::vector<Row> rows(Page p) {
                          confirm(T("Riavviare il gioco? Quello che hai fatto dall'ultimo salvataggio si perde.", "Restart the game? Progress since its last save is lost."), [] { frontend_restart(); });
                      }});
 #ifdef PLANETPORT_LAUNCHER
-        r.push_back({T("Torna al launcher", "Back to the launcher"), "", "", nullptr, [] {
+        if (!platform::other_launcher()) r.push_back({T("Torna al launcher", "Back to the launcher"), "", "", nullptr, [] {
                          confirm(T("Uscire dal gioco? Quello che hai fatto dall'ultimo salvataggio si perde.", "Leave the game? Progress since its last save is lost."), [] { frontend_open_launcher(); });
                      }});
 #endif

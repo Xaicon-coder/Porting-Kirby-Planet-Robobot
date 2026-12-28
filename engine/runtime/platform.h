@@ -32,9 +32,15 @@
 #include <pthread.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 
 namespace platform {
+// started from RecompLauncher (recomplauncher.json), which has its own window, settings page and updates
+inline bool other_launcher() {
+    const char *v = getenv("RECOMPLAUNCHER");
+    return v && *v && std::string(v) != "0";
+}
 // the running executable's path ("" if unknown)
 std::string exe_path();
 #if defined(__ANDROID__)

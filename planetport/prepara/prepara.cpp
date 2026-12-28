@@ -72,6 +72,7 @@ void fallisci(const std::string &perche) {
 // Quello che il motore dice in inglese a chi programma, detto a chi gioca
 std::string spiega_lettura(const std::string &riga) {
     auto c = [&](const char *s) { return riga.find(s) != std::string::npos; };
+    g.vista.file_sbagliato = !c("cannot write") && !c("cannot make");
     if (c("needs KeyX") || c("ticket uses common key") || c("uses seed crypto"))
         return T("Questo dump è cifrato. Ripeti la copia dalla tua console scegliendo il formato decifrato, oppure metti accanto al file le chiavi della tua console (boot9.bin, aes_keys.txt o seeddb.bin).",
                  "This dump is encrypted. Copy the game from your console again as a decrypted file, or put your console's own keys (boot9.bin, aes_keys.txt or seeddb.bin) next to it.");
@@ -272,6 +273,35 @@ void annulla() {
     g.vista = Vista{};
     std::error_code ec;
     if (!g.nuova.empty()) fs::remove_all(g.nuova, ec);
+}
+
+int senza_finestra(const std::string &dump, const std::string &cartella, const std::string &mancanti) {
+    // (una riga alla volta: chi legge l'uscita la vuole subito, e non deve spezzarsi)
+    auto riga = [](std::string s) {
+        std::replace(s.begin(), s.end(), '\n', ' ');
+        printf("%s\n", s.c_str());
+        fflush(stdout);
+    };
+    const Serve manca = serve(cartella, mancanti);
+    if (manca == Serve::Niente) return riga("progress 1 Already built"), 0;
+    if (manca == Serve::Dump && dump.empty())
+        return riga(T("Serve la tua copia di Kirby: Planet Robobot.", "Your copy of Kirby: Planet Robobot is needed.")), 1;
+    avvia(manca == Serve::Dump ? dump : "", cartella, mancanti);
+    Vista v = aggiorna();
+    for (int scritto = -1; v.fase != Fase::Fatto && v.fase != Fase::Errore; v = aggiorna()) {
+        if (const int ora = (int)(v.avanzamento * 100); ora > scritto) {
+            char s[32];
+            snprintf(s, sizeof s, "progress 0.%02d ", std::min(ora, 99));
+            riga(std::string(s) + (v.fase == Fase::Lettura      ? T("Leggo il gioco", "Reading the game")
+                                   : v.fase == Fase::Traduzione ? T("Traduco il gioco per il PC", "Translating the game for the PC")
+                                                                : T("Costruisco il programma", "Building the program")));
+            scritto = ora;
+        }
+        SDL_Delay(50);
+    }
+    if (v.fase == Fase::Fatto) return riga(std::string("progress 1 ") + T("Pronto", "Ready")), 0;
+    riga((v.file_sbagliato ? "wrong-input game " : "") + v.errore);
+    return 1;
 }
 
 }  // namespace preparazione
