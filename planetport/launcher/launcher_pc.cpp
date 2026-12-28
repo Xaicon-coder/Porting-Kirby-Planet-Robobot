@@ -733,8 +733,8 @@ std::vector<Riga> righe(int scheda) {
         Riga d;
         d.nome = T("Disposizione", "Layout");
         d.valore = disposizioni[std::clamp(s.layout, 0, 5)];
-        d.nota = T("I due schermi del 3DS nella finestra. In gioco si cambia con F2, e Tab li scambia.",
-                   "The 3DS's two screens in the window. F2 changes it in the game, Tab swaps them.");
+        d.nota = T("I due schermi del 3DS nella finestra. In gioco si cambia con F2. Se se ne vede uno solo, Tab li scambia.",
+                   "The 3DS's two screens in the window. F2 changes it in the game. With one screen in view, Tab swaps them.");
         d.cambia = [](int v) { s.layout = (std::clamp(s.layout, 0, 5) + v + 6) % 6; };
         r.push_back(d);
         r.push_back(interruttore(T("Una finestra per schermo", "One window per screen"), s.split,

@@ -83,13 +83,12 @@ static ScreenLayout layouts[kLayouts] = {kBaseLayouts[0], kBaseLayouts[1], kBase
 constexpr int kTouchLayout = kLayouts - 1;
 static int layout;
 static bool touch_single;  // the touch layout shows one screen at a time (a wide window)
-// Tab / right-stick click: the same layout with the other screen (single-screen and stacked layouts)
+// Tab / right-stick click: the same layout with the other screen (single-screen layouts only: with both screens in
+// view a click of the stick by mistake would turn them upside down, and the choice is saved)
 static int swapped_layout(int l) {
     switch (l) {
     case 1: return 4;
     case 4: return 1;
-    case 0: return 5;
-    case 5: return 0;
     default: return l;
     }
 }

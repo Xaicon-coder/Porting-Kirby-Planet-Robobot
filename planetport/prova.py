@@ -19,6 +19,7 @@ import tempfile
 RADICE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOTORE = os.path.join(RADICE, 'engine')
 NOME = 'prova3ds'
+TITOLO = '000400000fa15000'
 BLU, VERDE = (0x20, 0x40, 0xA0), (0x20, 0xA0, 0x40)
 
 
@@ -58,7 +59,7 @@ def esegui(programma, dati, cartella, gpu, **altro):
     ambiente.update(altro)
     if gpu:
         ambiente['GPU_BACKEND'] = gpu
-    os.makedirs(cartella)
+    os.makedirs(cartella, exist_ok=True)
     r = subprocess.run([programma, dati], cwd=cartella, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        timeout=240, text=True, errors='replace')
     print(r.stdout)
@@ -69,6 +70,24 @@ def esegui(programma, dati, cartella, gpu, **altro):
     if gpu and gpu != 'sw' and gpu not in r.stdout.lower():
         sys.exit('ERRORE: la grafica %s non è stata usata' % gpu)
     return leggi(cartella, int(ambiente['RECOMP_FRAMES']))
+
+
+def prova_schermi(programma, dati, base, errori):
+    """Con i due schermi in vista quello superiore resta in alto, anche premendo Tab; con uno solo Tab li scambia."""
+    for prima, dopo in ((0, 0), (1, 4)):
+        c = os.path.join(base, 'schermi-%d' % prima)
+        comandi, opzioni = os.path.join(c, 'comandi.txt'), os.path.join(c, 'save', TITOLO, 'settings.ini')
+        os.makedirs(os.path.dirname(opzioni))
+        with open(comandi, 'w') as f:
+            f.write('KEY F11\nKEY Tab\n')  # (F11 fa scrivere le impostazioni)
+        if prima:  # (0 è quella di chi non ha ancora impostazioni)
+            with open(opzioni, 'w') as f:
+                f.write('layout=%d\n' % prima)
+        esegui(programma, dati, c, 'sw', RECOMP_LIVE=comandi)
+        with open(opzioni) as f:
+            righe = f.read().split()
+        if 'fullscreen=1' not in righe or 'layout=%d' % dopo not in righe:
+            errori.append('Tab con la disposizione %d: attesa %d, impostazioni %s' % (prima, dopo, righe[:12]))
 
 
 def leggi(cartella, fotogrammi=180):
@@ -157,6 +176,8 @@ def main():
         errori.append('la piramide non si muove')
     if arg.programma and not salvataggi_separati(eseguibile, dati, os.path.join(base, 'storie')):
         errori.append('le due storie non hanno salvataggi separati')
+    if arg.programma:
+        prova_schermi(eseguibile, dati, base, errori)
     if arg.gpu == 'vulkan':
         prova_vulkan(eseguibile, dati, base, errori)
     print('Immagini: %s' % base)
