@@ -3,6 +3,7 @@
 
 #include "cloud.h"
 #include "frontend.h"
+#include "goals.h"
 #ifdef PLANETPORT_SENZA_GIOCO
 #include "gioco.h"
 #endif
@@ -104,6 +105,7 @@ int main(int argc, char **argv) {
     if (const char *home = getenv("HOME")) (void)chdir((std::string(home) + "/tmp").c_str());
 #endif
     if (argc > 1 && std::string(argv[1]) == "--emit-shaders") return gpu::emit_shaders(argc - 2, argv + 2);
+    if (argc > 1 && std::string(argv[1]) == "--achievements") return goals::print_list();
 #if !defined(__APPLE__) && !defined(__ANDROID__)
     // the game files from the player's own dump (runtime/setup.h), for the Windows packages that ship none
     if (argc > 1 && std::string(argv[1]) == "--setup") return setup::run(argc - 2, argv + 2);
@@ -248,6 +250,7 @@ int main(int argc, char **argv) {
     kernel::init_services();
     frontend_init();
     kirby2::init();
+    goals::boot();
     save_forgive_unsaved();  // (after the backup, with the profile loaded, before the game reads its save)
     kernel::BootInfo bi{g_game.text_addr, g_game.stack_size, g_game.priority, g_game.program_id};
     kernel::start(bi);

@@ -16,6 +16,7 @@
 #include "cloud.h"
 #include "coop.h"
 #include "freecam.h"
+#include "goals.h"
 #include "gpu_iface.h"
 #include "kirby2.h"
 #include "lang.h"
@@ -76,7 +77,7 @@ struct Row {
     std::function<void()> activate;   // action rows
     bool header = false;              // section title, not selectable
 };
-enum Page { MAIN, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
+enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -171,6 +172,7 @@ void cloud_rows(std::vector<Row> &r) {
                      confirm(T("Interrompere la sincronizzazione su questo dispositivo e dimenticare la chiave? I salvataggi nel cloud restano.", "Stop syncing on this device and forget the key? The saves in the bucket stay."), [] { cloud_disconnect(); });
                  }});
 }
+std::string goals_count() { return std::to_string(goals::earned_count()) + " / " + std::to_string(goals::kGoals.size()); }
 bool story_pending() { return story::available() && g_settings.story != story::active(); }
 bool restart_pending() {
     const Settings &s = g_settings;
@@ -248,6 +250,8 @@ std::vector<Row> rows(Page p) {
                      [&s](int) { s.motion = !s.motion; }});
 #endif
         if (coop::available()) r.push_back({T("Gioca con un amico", "Play with a friend"), "", "", nullptr, [] { push(COOP); }});
+        if (goals::available())
+            r.push_back({T("Obiettivi", "Achievements"), goals_count(), "", nullptr, [] { push(GOALS); }});
         r.push_back({T("Salvataggi", "Saves"), "", "", nullptr, [] { push(SAVES); }});
         r.push_back({T("Orologio", "Clock"), clock_text("%d %b %Y %H:%M"), "", nullptr, [] { push(CLOCK); }});
         if (!profile::stacks().kinds.empty())
@@ -282,6 +286,14 @@ std::vector<Row> rows(Page p) {
                          confirm(T("Uscire? Quello che hai fatto dall'ultimo salvataggio si perde.", "Quit? Progress since the game's last save is lost."), [] { frontend_quit(); });
                      }});
 #endif
+        break;
+    case GOALS:
+        r.push_back({T("Raggiunti", "Earned"), goals_count(), "", nullptr, nullptr, true});
+        r.push_back({T("Avviso quando ne raggiungi uno", "Notice when you earn one"), onoff(s.goal_notices), "", [&s](int) { s.goal_notices = !s.goal_notices; }});
+        for (const goals::Goal &g : goals::kGoals) {
+            const time_t t = goals::earned(g);  // (selectable, so that the page scrolls)
+            r.push_back({T(g.it, g.en), t ? lang::date("%d %b %Y", *localtime(&t)) : std::to_string(g.points) + T(" punti", " points"), T(g.how_it, g.how_en), nullptr, [] {}});
+        }
         break;
     case SAVES: {
         r.push_back({T("Salvataggio attuale", "Current save"), save_summary(), T("Il gioco salva da solo: questi sono i suoi dati.", "The game saves by itself; this is the data it keeps."), nullptr, nullptr, true});
@@ -516,6 +528,7 @@ std::vector<Row> rows(Page p) {
 const char *title(Page p) {
     switch (p) {
     case MAIN: return T("Pausa", "Paused");
+    case GOALS: return T("Obiettivi", "Achievements");
     case SAVES: return T("Salvataggi", "Saves");
     case BACKUP: return T("Copia", "Backup");
     case CLOCK: return T("Orologio", "Clock");

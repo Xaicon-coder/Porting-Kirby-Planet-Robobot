@@ -23,6 +23,7 @@
 
 #include "aim.h"
 #include "freecam.h"
+#include "goals.h"
 #include "rdoc_capture.h"
 #include "audio_iface.h"
 #include "gpu_iface.h"
@@ -1384,6 +1385,7 @@ static void present(bool between = false) {
     if (touch::enabled() && !menu::is_open() && !menu::keyboard_open() && !story::asking()) touch::draw();
     story::choice_draw(window, renderer);
     menu::draw();
+    goals::draw(renderer);
     write_window_shot(renderer, "window");
     present_renderer(renderer);
     if (between) return;
@@ -2147,6 +2149,7 @@ void frontend_run() {
             }
             if (!paused) kernel::gsp_vblank();  // the game waits for VBlank, so it stops while the menu is open
             profile::update();
+            if (!paused) goals::frame();
             uiview::keep_filling(renderer);
             update_touch_layout();
             // (on iOS only with a hardware keyboard: the game's own keyboard is tapped on the touch screen, and the
