@@ -36,6 +36,8 @@ float larghezza(const std::string &s, float dim, const Stile &st);
 // con il centro della riga a y; massimo: la larghezza oltre cui si rimpicciolisce (in unità, 0: nessuna)
 float lettere(const std::string &s, float x, float y, float dim, const Stile &st, Allinea a = SX, float massimo = 0, float opaco = 1);
 std::vector<std::string> a_capo(const std::string &s, float dim, const Stile &st, float largo);  // (largo in pixel)
+// il valore di una voce, centrato in x; "tasto   ·   pulsante" sta in due colonne
+void valore(const std::string &s, float x, float y, float dim, const Stile &st, float massimo);
 void freccia(float x, float y, int verso);  // rossa, con la punta a x
 // una linguetta in basso, attaccata all'angolo: il tasto e che cosa fa. Dà il suo posto
 SDL_FRect linguetta(bool a_destra, const std::string &tasto, const char *cosa);

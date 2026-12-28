@@ -412,7 +412,13 @@ const char *nome_comando(int b) {
     }
 }
 std::string nome_tasto(int sc) {
-    if (!sc) return "-";
+    switch (sc) {
+    case 0: return "-";
+    case SDL_SCANCODE_UP: return T("Su", "Up");
+    case SDL_SCANCODE_DOWN: return T("Giù", "Down");
+    case SDL_SCANCODE_LEFT: return T("Sinistra", "Left");
+    case SDL_SCANCODE_RIGHT: return T("Destra", "Right");
+    }
     const std::string n = SDL_GetKeyName(SDL_GetKeyFromScancode((SDL_Scancode)sc, SDL_KMOD_NONE, false));
     return n.empty() ? SDL_GetScancodeName((SDL_Scancode)sc) : n;
 }
@@ -691,7 +697,7 @@ std::vector<Riga> righe(int scheda) {
         const char *const disposizioni[] = {T("Uno sopra l'altro", "Stacked"),
                                             T("Solo quello superiore", "Top screen only"),
                                             T("Affiancati", "Side by side"),
-                                            T("Superiore grande, inferiore piccolo", "Large top, small bottom"),
+                                            T("Superiore in grande", "Large top screen"),
                                             T("Solo quello inferiore", "Bottom screen only"),
                                             T("Uno sopra l'altro, invertiti", "Stacked, bottom first")};
         Riga d;
@@ -1347,7 +1353,7 @@ struct Launcher {
             const Stile &st = su ? kRigaScelta : q.titolo ? kChiaro : kRiga;
             const std::string valore = q.acceso >= 0 ? q.acceso ? T("Acceso", "On") : T("Spento", "Off") : q.valore;
             lettere(q.nome, 60 * k, cy, 21, st, SX, valore.empty() ? 640 : 372);
-            lettere(valore, 577 * k, cy, 21, st, CENTRO, su && q.cambia ? 216 : 262);
+            scritte::valore(valore, 577 * k, cy, 21, st, su && q.cambia ? 216 : 262);
             if (su && q.cambia) freccia(442 * k, cy, -1), freccia(712 * k, cy, 1);
         }
         barra_scorri(prima_riga, kRighe, (int)r.size(), 126);

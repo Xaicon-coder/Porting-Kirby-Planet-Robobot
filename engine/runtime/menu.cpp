@@ -1197,7 +1197,7 @@ static void draw_page() {
         const float star = row.star < 0 ? 0 : 40 * k;
         if (star) scena::disegna(menu::ren, row.star ? scena::STELLA : scena::STELLA_VUOTA, {W, H, k, H / 2, 0}, l.x + 16 * k, first, 0.4f, rgb(on ? 0xFFFFFF : row.star ? 0xFFD933 : 0x8FB4F5));
         lettere(row.label, l.x + star, first, 21, ink, SX, ((row.value.empty() || l.narrow ? l.w : l.w - 258 * k) - star) / k);
-        if (row.change || !star) lettere(row.value, vx, second, l.narrow ? 19 : 21, ink, CENTRO, on && row.change ? l.value_room() : l.value_room() + 40);
+        if (row.change || !star) valore(row.value, vx, second, l.narrow ? 19 : 21, ink, on && row.change ? l.value_room() : l.value_room() + 40);
         else lettere(row.value, l.right(), second, 21, ink, DX, 200);
         if (row.change && (on || touch::enabled())) freccia(vx - arrow, second, -1), freccia(vx + arrow, second, 1);
     }
@@ -1218,7 +1218,7 @@ static void draw_page() {
     back_zone = linguetta(false, touch::enabled() ? "‹" : by_pad ? pad_name(pad_back()) : "Esc",
                           p == CONFIRM ? T("Annulla", "Cancel") : stack.size() > 1 ? T("Indietro", "Back") : T("Riprendi", "Resume"));
     yes_zone = {};
-    if (chosen && !touch::enabled())
+    if (chosen && !touch::enabled() && p != GOALS)  // (nothing to choose there)
         yes_zone = linguetta(true, by_pad ? pad_name(pad_yes()) : T("Invio", "Enter"), chosen->change ? T("Cambia", "Change") : T("Scegli", "Choose"));
     if (now < toast_until) {
         const float w = larghezza(toast, 19, kRiga) + 48 * k, x = (W - w) / 2, y = H - 112 * k;

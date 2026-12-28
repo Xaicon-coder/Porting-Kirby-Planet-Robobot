@@ -93,14 +93,23 @@ void freccia(float x, float y, int verso) {
     const SDL_Vertex t[3] = {{{x, y}, c, {}}, {{x - verso * 14 * k, y - 9 * k}, c, {}}, {{x - verso * 14 * k, y + 9 * k}, c, {}}};
     SDL_RenderGeometry(ren, nullptr, t, 3, nullptr, 0);
 }
+void valore(const std::string &s, float x, float y, float dim, const Stile &st, float massimo) {
+    static const std::string punto = "   ·   ";
+    const size_t i = s.find(punto);
+    if (i == std::string::npos) return void(lettere(s, x, y, dim, st, CENTRO, massimo));
+    // un tasto e un pulsante: in due colonne, uguali per tutte le righe
+    lettere(s.substr(0, i), x - 80 * k, y, dim, st, CENTRO, massimo / 2 - 32);
+    lettere(s.substr(i + punto.size()), x + 44 * k, y, dim, st, CENTRO, massimo / 2 + 32);
+}
+
 SDL_FRect linguetta(bool a_destra, const std::string &tasto, const char *cosa) {
     const bool lungo = lettere_in(tasto) > 1;  // (una lettera sta nel tondo; il nome di un tasto, da solo)
     const float wt = lungo ? larghezza(tasto, 17, kChiaro) + 12 * k : 38 * k, wc = larghezza(cosa, 21, kTasto);
     const float larga = std::max(200 * k, 40 * k + wt + wc + 62 * k), cy = H - 27 * k;
     const float x0 = a_destra ? W - larga : 0;
-    const float dritto = larga - 70 * k;
+    const float dritto = std::round(larga - 70 * k);  // (in pixel interi, come l'angolo che gli sta accanto)
     const SDL_FRect piena{a_destra ? W - dritto : 0, H - 54 * k, dritto, 54 * k}, filo{piena.x, H - 54 * k, dritto, 3 * k};
-    const float bordo = std::round(piena.x + (a_destra ? 0 : piena.w));
+    const float bordo = piena.x + (a_destra ? 0 : piena.w);
     scena::disegna(ren, scena::ANGOLO, scena::Vista{W, H, k, H / 2, 0}, bordo, H - 54 * k, 1, {1, 1, 1, 1}, a_destra);
     SDL_SetRenderDrawColorFloat(ren, 0x07 / 255.0f, 0x74 / 255.0f, 0x80 / 255.0f, 1);
     SDL_RenderFillRect(ren, &piena);

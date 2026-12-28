@@ -264,7 +264,7 @@ static void store_geometry(SDL_Window *w) {
 }
 int frontend_layout_count() { return touch::enabled() ? kLayouts : kLayouts - 1; }
 const char *frontend_layout_name(int l) {
-    static const char *const it[] = {"Uno sopra l'altro", "Solo quello superiore", "Affiancati", "Superiore grande, inferiore piccolo",
+    static const char *const it[] = {"Uno sopra l'altro", "Solo quello superiore", "Affiancati", "Superiore in grande",
                                      "Solo quello inferiore", "Uno sopra l'altro, invertiti", "Adattata ai comandi a schermo"};
     static_assert(sizeof it / sizeof it[0] == kLayouts);
     l = std::clamp(l, 0, kLayouts - 1);
