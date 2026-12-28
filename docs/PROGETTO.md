@@ -108,8 +108,12 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
   triangolo a metà strada. Serve Vulkan e uno schermo da almeno 120 Hz.
 - **Risoluzione.** Fino a 8 volte quella del 3DS. In automatico disegna al doppio della finestra e poi riduce, e scende
   da sola se la scheda video non ce la fa.
-- **Texture.** Quelle piccole vengono ingrandite 2 o 4 volte. Le scritte hanno un filtro dedicato, che rende netti i
-  contorni; i filmati non convertiti uno più delicato, che non accentua i difetti della compressione.
+- **Texture.** Quelle piccole vengono ingrandite 2 o 4 volte. Le
+  scritte passano per una piccola rete neurale (`engine/runtime/gpu/vk_texnet.cpp`), che tiene aperti i vuoti e interi i
+  tratti sottili: ha imparato da caratteri liberi, mai da un gioco, con gli strumenti di `planetport/texture`. "Contorni
+  lisci" raddrizza anche i bordi a gradini delle immagini a colori. Il lavoro si fa una volta sola per texture; i filmati
+  non convertiti e le texture che cambiano di continuo hanno un filtro più leggero. Solo Vulkan: con Metal resta il
+  filtro di prima.
 - **Filmati in Full HD.** `planetport/filmati/converti.py` crea una copia dei filmati con Real-ESRGAN, sul computer di
   chi gioca e dal suo dump; il gioco la mostra al posto dell'originale (solo Vulkan) e serve ffmpeg. Le copie non si
   distribuiscono.

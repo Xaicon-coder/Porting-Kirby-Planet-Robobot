@@ -215,6 +215,61 @@ void main() {
 }
 )";
 
+// After Smooth, on colour images (P.dw x P.dh in and out): drawn edges come out of the compressed 3DS textures with
+// steps, which Smooth sharpens; averaging along the edge, whose direction is taken from an area of about 4 source
+// texels, straightens them, and a little contrast across it gives back what the average blurs. Where no direction
+// prevails (corners, noise, flat areas) the image stays as it is.
+const char *const kTfContour = R"(
+vec4 tc_fetch(ivec2 p) {
+    const vec4 c = texelFetch(src, ivec2(tf_wrap(p.x, int(P.dw), P.wrap_s), tf_wrap(p.y, int(P.dh), P.wrap_t)), 0);
+    return vec4(c.rgb * (c.a + kEps), c.a);
+}
+vec4 tc_sample(vec2 p) {
+    const vec2 fl = floor(p), f = p - fl;
+    const ivec2 b = ivec2(fl);
+    return mix(mix(tc_fetch(b), tc_fetch(b + ivec2(1, 0)), f.x), mix(tc_fetch(b + ivec2(0, 1)), tc_fetch(b + ivec2(1, 1)), f.x), f.y);
+}
+float tc_luma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) * 0.7 + c.a * 0.3; }
+vec4 tc_colour(vec4 c) { return vec4(c.rgb / (c.a + kEps), c.a); }
+void main() {
+    TF_RECT(P.dw, P.dh);
+    const ivec2 e = ivec2(gid);
+    const int st = P.factor == 4u ? 3 : 2;
+    float L[7][7];
+    for (int y = 0; y < 7; y++)
+        for (int x = 0; x < 7; x++) L[y][x] = tc_luma(tc_fetch(e + st * ivec2(x - 3, y - 3)));
+    float jxx = 0.0, jxy = 0.0, jyy = 0.0, ws = 0.0;
+    for (int y = 1; y < 6; y++)
+        for (int x = 1; x < 6; x++) {
+            const float w = exp(-0.28 * float((x - 3) * (x - 3) + (y - 3) * (y - 3)));
+            const float gx = L[y][x + 1] - L[y][x - 1], gy = L[y + 1][x] - L[y - 1][x];
+            jxx += w * gx * gx;
+            jxy += w * gx * gy;
+            jyy += w * gy * gy;
+            ws += w;
+        }
+    const float tr = (jxx + jyy) / ws, dd = sqrt((jxx - jyy) * (jxx - jyy) + 4.0 * jxy * jxy) / ws;
+    const float coh = dd / (tr + 1e-5), k = coh * coh * smoothstep(0.0001, 0.001, tr);
+    const vec4 o = tc_fetch(e);
+    if (k < 0.02) {
+        imageStore(dst, e, texelFetch(src, e, 0));
+        return;
+    }
+    const float th = 0.5 * atan(2.0 * jxy, jxx - jyy);  // across the edge
+    const vec2 n = vec2(cos(th), sin(th)), t = vec2(-n.y, n.x) * k * float(P.factor) * 0.25;
+    vec4 acc = o;
+    float sum = 1.0;
+    for (int i = 1; i <= 9; i++) {
+        const float w = exp(-0.5 * float(i * i) / 20.0);
+        acc += w * (tc_sample(vec2(e) + t * float(i)) + tc_sample(vec2(e) - t * float(i)));
+        sum += 2.0 * w;
+    }
+    const vec4 c = tc_colour(acc / sum), a = tc_colour(tc_sample(vec2(e) + 2.0 * n)), b = tc_colour(tc_sample(vec2(e) - 2.0 * n));
+    const vec4 own = tc_colour(o), lo = min(min(a, b), min(own, c)), hi = max(max(a, b), max(own, c));
+    imageStore(dst, e, clamp(c + (c - 0.5 * (a + b)) * 0.5 * k, lo, hi));
+}
+)";
+
 // mip level: alpha-weighted 2x2 average (src: the level above)
 const char *const kTfDown = R"(
 void main() {
@@ -238,7 +293,7 @@ void main() {
 
 const char *vk_texfilter_glsl(VkTfKernel k) {
     static std::string src[kVkTfKernCount];
-    const char *body[kVkTfKernCount] = {kTfSharp, kTfSmooth, kTfDown};
+    const char *body[kVkTfKernCount] = {kTfSharp, kTfSmooth, kTfDown, kTfContour};
     if (src[k].empty()) src[k] = std::string(kTfCommon) + body[k];
     return src[k].c_str();
 }

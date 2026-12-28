@@ -45,6 +45,7 @@
 #include "gpu/pica.h"
 #include "gpu/vk_shaders.h"
 #include "gpu/vk_texfilter.h"
+#include "gpu/vk_texnet.h"
 #include "gpu/vsblob.h"
 #include "loader.h"
 
@@ -536,6 +537,11 @@ VkDescriptorSetLayout tf_dsl;
 VkPipelineLayout tf_layout;
 VkPipeline tf_pipe[kVkTfKernCount];
 bool tf_ok = false;  // the kernels were built
+VkPipeline net_pipe[kVkNetLayers];
+BufP net_weights;
+bool net_ok = false;  // the lettering network (vk_texnet.h) was built: else the smooth kernel does its work
+// tf_encode's modes besides the player's: Smooth for lettering and for colour images
+enum { kModeLetters = kVkTfCount, kModeColour };
 struct TfRect {
     u32 x, y, w, h;
 };
@@ -577,6 +583,57 @@ void tf_dispatch(VkCommandBuffer cb, VkTfKernel k, VkImageView in, VkImageView o
     vkCmdDispatch(cb, (mw + 15) / 16, (mh + 15) / 16, n);
 }
 
+// the network's layers over the source rectangles rc: each layer but the last also does the margin the next ones read
+void net_dispatch(VkCommandBuffer cb, VkImageView in, VkImageView out, TFP p, const TfRect *rc, u32 n) {
+    // (across the edges of a texture that repeats, the margin is on the other side: all of it)
+    const TfRect all = {0, 0, p.sw, p.sh};
+    if (p.wrap_s || p.wrap_t) {
+        rc = &all;
+        n = 1;
+    }
+    const size_t fb = (size_t)p.sw * p.sh * kVkNetFeatureBytes;
+    const BufP feat[2] = {make_buf(fb, Mem::Device), make_buf(fb, Mem::Device)};
+    u32 margin = 0;
+    for (u32 l = 1; l < kVkNetLayers; l++) margin += kVkNetRadius[l];
+    for (u32 l = 0; l < kVkNetLayers; l++) {
+        if (l) {
+            barrier(cb);
+            margin -= kVkNetRadius[l];
+        }
+        const Slice rs = arena((size_t)n * 16);
+        u32 *v = (u32 *)rs.p, mw = 1, mh = 1;
+        for (u32 i = 0; i < n; i++, v += 4) {
+            v[0] = rc[i].x - std::min(rc[i].x, margin);
+            v[1] = rc[i].y - std::min(rc[i].y, margin);
+            v[2] = std::min(rc[i].x + rc[i].w + margin, p.sw) - v[0];
+            v[3] = std::min(rc[i].y + rc[i].h + margin, p.sh) - v[1];
+            mw = std::max(mw, v[2]);
+            mh = std::max(mh, v[3]);
+        }
+        const VkDescriptorImageInfo ii[2] = {{VK_NULL_HANDLE, in, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL}};
+        const VkDescriptorBufferInfo bi[4] = {{rs.buf->b, rs.off, (VkDeviceSize)n * 16},
+                                              {net_weights->b, 0, VK_WHOLE_SIZE},
+                                              {feat[(l + 1) & 1]->b, 0, VK_WHOLE_SIZE},
+                                              {feat[l & 1]->b, 0, VK_WHOLE_SIZE}};
+        VkWriteDescriptorSet w[6];
+        for (u32 i = 0; i < 6; i++) {
+            w[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w[i].dstBinding = i;
+            w[i].descriptorCount = 1;
+            w[i].descriptorType = i == 0   ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+                                  : i == 1 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                           : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            if (i < 2) w[i].pImageInfo = &ii[i];
+            else w[i].pBufferInfo = &bi[i - 2];
+        }
+        p.video = vk_texnet_offset(l);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, net_pipe[l]);
+        vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_COMPUTE, tf_layout, 0, 6, w);
+        vkCmdPushConstants(cb, tf_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+        vkCmdDispatch(cb, (mw + 7) / 8, (mh + 7) / 8, n);
+    }
+}
+
 // the upscaling of src (level 0, w x h) by factor (2 or 4) into level 0 of dst, then dst's levels 1..log2(factor)-1
 // by alpha-aware 2x2 reduction; as texfilter_encode (rects: source texels, all if none; mid: the sharp filter's 2x
 // image at 4x, a partial update needing the previous one's). False without the kernels.
@@ -593,7 +650,25 @@ bool tf_encode(int mode, Img &src, Img &dst, Img *mid, u32 factor, u32 wrap_s, u
     barrier(cb);
     VkImageView top = level_view(dst, 0);
     ImgP tmp;
-    if (mode == kVkTfSmooth) {
+    if (mode == kModeLetters) {
+        net_dispatch(cb, src.view, top, {w, h, w * factor, h * factor, wrap_s, wrap_t, factor, 0}, rects, nrects);
+    } else if (mode == kModeColour) {
+        // Smooth, over what the second pass reads around (3 texels), then the contours
+        const TFP p = {w, h, w * factor, h * factor, wrap_s, wrap_t, factor, 0};
+        std::vector<TfRect> grown;
+        if (wrap_s || wrap_t) grown.push_back(all);  // (the margin may be across the edges)
+        else
+            for (u32 i = 0; i < nrects; i++) {
+                const TfRect &r = rects[i];
+                const u32 x = r.x - std::min(r.x, 3u), y = r.y - std::min(r.y, 3u);
+                grown.push_back({x, y, std::min(r.x + r.w + 3, w) - x, std::min(r.y + r.h + 3, h) - y});
+            }
+        tmp = make_img(w * factor, h * factor, VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
+        barrier(cb);
+        tf_dispatch(cb, kVkTfKernSmooth, src.view, tmp->view, p, grown.data(), (u32)grown.size(), factor, 1);
+        barrier(cb);
+        tf_dispatch(cb, kVkTfKernContour, tmp->view, top, p, rects, nrects, factor, 1);
+    } else if (mode == kVkTfSmooth) {
         const TFP p = {w, h, w * factor, h * factor, wrap_s, wrap_t, factor, video};
         tf_dispatch(cb, kVkTfKernSmooth, src.view, top, p, rects, nrects, factor, 1);
     } else {
@@ -973,6 +1048,7 @@ struct VTex {
     int req = 0;               // texture filter requested when it was made (0: none)
     u32 ul = 0;                // log2 of the upscale factor (0: not upscaled)
     u32 wraps = 0;             // wrap modes of the neighbourhood it was upscaled with
+    int mode = 0;              // tf_encode's, that it was upscaled with
     size_t bytes = 0;          // GPU memory of an upscaled texture (with src and mid)
     u64 last_use = 0;          // flush_no
     u32 changes = 0;           // content changes seen
@@ -1002,9 +1078,32 @@ u32 tf_factor(const TexEntry *e) {
     if (e->fmt == 6 || n < 256 || (std::min(w, h) < 16 && (w >= 8 * h || h >= 8 * w)) || n > 1024 * 1024) return 0;
     return S > 2 ? 4 : 2;
 }
-// the filter of a texture: lettering (coverage only: L, A and LA formats) gets the smooth one, which follows its
-// antialiased contours, and so do videos
-int tf_kernel(u32 fmt, bool video) { return video || fmt == 5 || (fmt >= 7 && fmt <= 11) ? (int)kVkTfSmooth : tf_mode; }
+// characters rather than a mask or a shadow, among the textures with coverage only: how much it changes from texel to
+// texel, on average (Robobot's font sheets: 0.1 to 0.16, its masks up to 0.07)
+bool is_lettering(const TexEntry *e) {
+    const std::vector<u32> &d = e->lv[0].data;
+    const u32 w = e->w, h = e->h;
+    u64 sum[2] = {};
+    for (u32 y = 0; y < h; y++)
+        for (u32 x = 0; x < w; x++)
+            for (u32 c = 0; c < 2; c++) {
+                const auto at = [&](u32 i) { return (int)(d[i] >> (24 * c) & 255); };
+                const u32 i = y * w + x;
+                sum[c] += (x + 1 < w ? abs(at(i + 1) - at(i)) : 0) + (y + 1 < h ? abs(at(i + w) - at(i)) : 0);
+            }
+    return std::max(sum[0], sum[1]) > (u64)(0.09 * 255 * w * h);
+}
+// the filter of a texture. Lettering has its own whatever the player's: a network that keeps small letters' holes and
+// strokes. Smooth straightens the contours of the other images; its plain kernel does videos, textures the game keeps
+// rewriting and the largest ones. The textures with coverage only (L, A and LA formats) are never Sharp
+constexpr u32 kTwoPassTexels = 512 * 512;
+int tf_kernel(const TexEntry *e, bool video, bool often) {
+    const u32 fmt = e->fmt;
+    const bool coverage = fmt == 5 || (fmt >= 7 && fmt <= 11);
+    if (tf_mode != kVkTfSmooth && !coverage && !video) return tf_mode;
+    if (video || often || e->w * e->h > kTwoPassTexels) return kVkTfSmooth;
+    return coverage && net_ok && is_lettering(e) ? kModeLetters : kModeColour;
+}
 u32 tf_wrap(u32 wrap) { return wrap == 2 || wrap == 6 || wrap == 7 ? 1 : wrap == 3 ? 2 : 0; }
 void tf_drop_all() {
     tex_cache.clear();
@@ -1096,7 +1195,7 @@ void verify_partial(const TexEntry *e, const VTex &m, u32 f, u32 u, u32 wraps) {
     upload_levels(e, 1, *src);
     ImgP mid = m.mid ? make_img(w * 2, h * 2, VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)
                      : nullptr;
-    tf_encode(tf_kernel(e->fmt, false), *src, *t, mid.get(), f, wraps & 3, wraps >> 2);
+    tf_encode(m.mode, *src, *t, mid.get(), f, wraps & 3, wraps >> 2);
     VkCommandBuffer cb = rec();
     barrier(cb);
     VkImageCopy c{};
@@ -1172,13 +1271,13 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     const bool video = often && e->fmt <= 3 && e->fmt != 2 &&
                        std::all_of(e->lv[0].data.begin(), e->lv[0].data.end(), [](u32 c) { return c >> 24 == 255; });
     if (often && f) f = video && !tf_video ? 0 : 2;
-    const int mode = tf_kernel(e->fmt, video);
+    const int mode = f ? tf_kernel(e, video, often) : 0;
     const u32 u = f == 4 ? 2 : f == 2 ? 1 : 0;
     const u32 wraps = up ? tf_wrap(up->wrap_s) | tf_wrap(up->wrap_t) << 2 : 0;
     const u32 w = e->w, h = e->h;
 
     // an upscaled texture of which only some tiles changed: redo those
-    if (changed && f && m.req == want && m.ul == u && m.wraps == wraps && m.src && nl == 1 && m.prev.size() == (size_t)w * h) {
+    if (changed && f && m.req == want && m.ul == u && m.wraps == wraps && m.mode == mode && m.src && nl == 1 && m.prev.size() == (size_t)w * h) {
         std::vector<TfRect> rc;
         const u32 nt = changed_tiles(m.prev, e->lv[0].data, w, h, wraps, rc);
         if (nt * 2 <= (w / 8) * (h / 8)) {
@@ -1231,6 +1330,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.ul = 0;
     m.req = want;
     m.wraps = wraps;
+    m.mode = mode;
     m.hash = e->hash;
     m.src = m.mid = nullptr;
     m.prev.clear();
@@ -1286,7 +1386,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
             st_upscaled++;
             st_upscale_ms += now_ms() - t0;
         }
-        if (g_stats) LOG("gpu vulkan: texture %08x %ux%u (%u levels) upscaled %ux, format %u, %s%s\n", e->addr, w, h, nl, f, e->fmt, mode == kVkTfSmooth ? "smooth" : "sharp", keep ? ", kept for partial updates" : "");
+        if (g_stats) LOG("gpu vulkan: texture %08x %ux%u (%u levels) upscaled %ux, format %u, %s%s\n", e->addr, w, h, nl, f, e->fmt, mode == kModeLetters ? "lettering" : mode == kModeColour ? "contours" : mode == kVkTfSmooth ? "smooth" : "sharp", keep ? ", kept for partial updates" : "");
         return m.tex.get();
     }
     if (g_stats && want)
@@ -2192,13 +2292,16 @@ bool init_device() {
         VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &k_layout));
     }
     {
-        const VkDescriptorSetLayoutBinding b[3] = {
+        const VkDescriptorSetLayoutBinding b[6] = {
             {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
             {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-            {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+            {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},  // (the networks')
+            {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         ci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        ci.bindingCount = 3;
+        ci.bindingCount = 6;
         ci.pBindings = b;
         VK_CHECK(vkCreateDescriptorSetLayout(dev, &ci, nullptr, &tf_dsl));
         const VkPushConstantRange pr{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(TFP)};
@@ -2329,11 +2432,19 @@ bool vk_init() {
     tf_verify = getenv("GPU_TF_VERIFY") != nullptr;
     // texture filters
     {
-        const char *tfname[kVkTfKernCount] = {"texture filter (sharp)", "texture filter (smooth)", "texture filter (levels)"};
+        const char *tfname[kVkTfKernCount] = {"texture filter (sharp)", "texture filter (smooth)", "texture filter (levels)",
+                                                "texture filter (contours)"};
         tf_ok = true;
         for (int i = 0; i < kVkTfKernCount; i++)
             tf_ok = (tf_pipe[i] = make_kernel(vk_texfilter_glsl((VkTfKernel)i), tfname[i], tf_layout)) && tf_ok;
         if (!tf_ok) LOG("gpu vulkan: texture filter kernels unavailable\n");
+        net_ok = tf_ok;
+        for (u32 l = 0; l < kVkNetLayers && net_ok; l++)
+            net_ok = (net_pipe[l] = make_kernel(vk_texnet_glsl(l).c_str(), "lettering network", tf_layout));
+        const std::vector<float> v = vk_texnet_weights();
+        net_weights = make_buf(v.size() * 4, Mem::Upload);
+        memcpy(net_weights->p, v.data(), v.size() * 4);
+        net_weights->flush();
         if (const char *tf = getenv("GPU_TEX_FILTER")) vk_set_texture_filter(atoi(tf));
     }
     // dummies for the bindings a pipeline does not use

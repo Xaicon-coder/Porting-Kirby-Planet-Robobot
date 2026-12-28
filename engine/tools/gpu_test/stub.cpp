@@ -10,6 +10,7 @@
 u8 *g_mem = nullptr;
 GameInfo g_game;  // replays: no game, no pipeline lists unless the dump says otherwise
 std::string g_save_base = "save";
+std::string g_source_dir = RECOMP_SOURCE_DIR;
 int g_verbose = 0;
 
 void rt_log(const char *fmt, ...) {
