@@ -596,9 +596,24 @@ void carica_sfondo() {
 bool metti_sfondo(const std::string &da) {
     SDL_Surface *s = SDL_LoadPNG(da.c_str());
     if (!s) return false;
-    // (non più grande di quanto serva: le schede video vecchie hanno poca memoria)
-    if (const float q = std::min(1.0f, std::min(2560.0f / s->w, 1440.0f / s->h)); q < 1)
-        if (SDL_Surface *p = SDL_ScaleSurface(s, std::max(1, (int)(s->w * q)), std::max(1, (int)(s->h * q)), SDL_SCALEMODE_LINEAR)) SDL_DestroySurface(s), s = p;
+    // (non più grande di quanto serva: le schede video vecchie hanno poca memoria. Serve lo schermo più grande, più il 6%
+    // di quando lo sfondo si avvicina. Si dimezza finché si può: in un colpo solo i contorni verrebbero seghettati)
+    float larga = 1920, alta = 1080;
+    int quanti = 0;
+    if (SDL_DisplayID *schermi = SDL_GetDisplays(&quanti)) {
+        for (int i = 0; i < quanti; i++)
+            if (const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(schermi[i]))
+                larga = std::max(larga, m->w * m->pixel_density), alta = std::max(alta, m->h * m->pixel_density);
+        SDL_free(schermi);
+    }
+    // l'immagine riempie la finestra, quindi conta il lato che avanza di meno
+    const float q = std::min({1.0f, std::max(larga * 1.06f / s->w, alta * 1.06f / s->h), 4096.0f / std::max(s->w, s->h)});
+    const int w = std::max(1, (int)std::lround(s->w * q)), h = std::max(1, (int)std::lround(s->h * q));
+    while (s->w != w || s->h != h) {
+        SDL_Surface *p = SDL_ScaleSurface(s, std::max(w, (s->w + 1) / 2), std::max(h, (s->h + 1) / 2), SDL_SCALEMODE_LINEAR);
+        if (!p) break;
+        SDL_DestroySurface(s), s = p;
+    }
     const std::string nuovo = file_sfondo() + ".tmp";
     std::error_code e;
     const bool ok = SDL_SavePNG(s, nuovo.c_str());
