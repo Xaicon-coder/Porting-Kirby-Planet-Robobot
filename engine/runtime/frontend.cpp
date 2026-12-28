@@ -229,7 +229,7 @@ static float bottom_cover = 1, bottom_opaque = 1;  // fractions of samples with 
 static int shown_layout() { return window2 ? 1 : layout; }
 // Metal internal resolution: 0 auto (from the window size), 1-4 fixed; F3 cycles; -1 without Metal
 static int scale_mode = -1;
-static int max_auto_scale() { return gpu::max_scale(); }
+static int max_auto_scale() { return std::min(gpu::max_scale(), 8); }
 
 static void apply_layout() {
     const ScreenLayout &l = layouts[shown_layout()];

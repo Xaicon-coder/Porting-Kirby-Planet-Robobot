@@ -102,7 +102,7 @@ void settings_load() {
         if (b != kBindLeftTrigger && b != kBindRightTrigger && (b < 0 || b >= SDL_GAMEPAD_BUTTON_COUNT)) b = -1;
     s.deadzone = std::clamp(s.deadzone, 0, 60);
     s.updates = std::clamp(s.updates, 0, 2);
-    s.scale = std::clamp(s.scale, 0, 8);
+    s.scale = std::clamp(s.scale, 0, 9);
     s.fps = s.fps > 60 ? 120 : 60;
     s.layout = std::max(s.layout, 0);  // (the frontend clamps it to its layouts)
     s.speed = std::clamp(s.speed, 25, 400);

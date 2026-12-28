@@ -16,7 +16,7 @@ enum Bind { BIND_A, BIND_B, BIND_X, BIND_Y, BIND_L, BIND_R, BIND_ZL, BIND_ZR, BI
 constexpr int kBindLeftTrigger = 100, kBindRightTrigger = 101;  // (in Settings::pad, beside SDL_GamepadButton's values)
 
 struct Settings {
-    int scale = 0;          // internal resolution: 0 auto (from the window), 1-8 (up to gpu::max_scale)
+    int scale = 0;          // internal resolution: 0 auto (from the window), 1-9 (up to gpu::max_scale)
     int fps = 60;           // 120: a picture in between the game's own ones, on displays fast enough for it
     bool vsync = true;      // presents wait for the display's refresh
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)

@@ -367,7 +367,7 @@ struct Qualita {
 constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4, 0},
                                 {"Equilibrata", "Balanced", 0, 4, 16, 1},
                                 {"Alta", "High", 6, 4, 16, 1},
-                                {"Massima", "Maximum", 8, 8, 16, 1}};
+                                {"Massima", "Maximum", 9, 4, 16, 1}};
 constexpr int kNQualita = sizeof kQualita / sizeof kQualita[0];
 int qualita() {
     const Settings &s = g_settings;
@@ -666,13 +666,21 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(riga_fotogrammi());
         Riga ris;
         ris.nome = T("Risoluzione interna", "Internal resolution");
-        const int alto = 240 * s.scale;
-        ris.valore = s.scale ? std::to_string(s.scale) + "×  (" + std::to_string(400 * s.scale) + " × " + std::to_string(alto) + ")"
-                             : T("Automatica", "Automatic");
-        ris.nota = s.scale ? T("Quella del 3DS, 400 × 240, moltiplicata.", "The 3DS's 400 × 240, multiplied.")
+        // (i nomi dei monitor con la stessa altezza: 720, 1440 e 2160 righe; per il Full HD il multiplo intero subito sopra.
+        // Le altre misure restano a chi le aveva scelte)
+        const char *nome = s.scale == 1 ? "3DS" : s.scale == 3 ? "HD" : s.scale == 5 ? "Full HD" : s.scale == 6 ? "2K" : s.scale == 9 ? "4K" : "";
+        const std::string misura = std::to_string(400 * s.scale) + " × " + std::to_string(240 * s.scale);
+        ris.valore = !s.scale ? T("Automatica", "Automatic") : *nome ? nome + ("  (" + misura + ")") : misura;
+        ris.nota = s.scale ? T("La misura dello schermo sopra, adattata alla finestra. È più stretto di un monitor: 5:3, non 16:9.",
+                               "The top screen's size, fitted to the window. It is narrower than a monitor: 5:3, not 16:9.")
                            : T("Disegna al doppio della finestra e poi riduce. Scende da sola se la scheda video non ce la fa.",
                                "Draws at twice the window's size, then shrinks. Goes down by itself when the graphics card can't keep up.");
-        ris.cambia = [](int d) { ruota(s.scale, {0, 1, 2, 3, 4, 5, 6, 8}, d); };
+        ris.cambia = [](int d) {
+            std::vector<int> scelte{0, 1, 2, 3, 5, 6, 9};
+            if (std::find(scelte.begin(), scelte.end(), s.scale) == scelte.end())
+                scelte.insert(std::upper_bound(scelte.begin(), scelte.end(), s.scale), s.scale);
+            ruota(s.scale, scelte, d);
+        };
         r.push_back(ris);
         Riga aa;
         aa.nome = T("Bordi levigati (MSAA)", "Anti-aliasing (MSAA)");
