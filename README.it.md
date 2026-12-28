@@ -85,6 +85,10 @@ Serve il **dump della tua copia** europea di *Kirby: Planet Robobot*, estratto d
 troverai mai la ROM, le chiavi, la grafica, la musica o il codice del gioco: non chiederli e non
 allegarli.
 
+PlanetPort legge sia i file **`.3ds` sia i `.cia`**, e anche `.cci`, `.cxi` e `.app`. Quando copi il gioco dalla console
+scegli il formato decifrato. Un file cifrato funziona solo con le chiavi della tua console (`boot9.bin`, `aes_keys.txt`)
+accanto.
+
 Chi sviluppa può già compilare il motore: le istruzioni sono in [engine/README.md](engine/README.md).
 
 ## Partecipare

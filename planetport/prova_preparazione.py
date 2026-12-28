@@ -9,6 +9,7 @@ spiegati, che una preparazione interrotta riprenda, che un aggiornamento rifacci
 mancante venga aggiunto.
 """
 import argparse
+import hashlib
 import os
 import shutil
 import struct
@@ -71,6 +72,36 @@ def crea_3ds(programma, uscita, titolo=TITOLO):
         f.write(bytes(ncsd) + bytes(ncch) + bytes(exheader) + exefs + romfs)
 
 
+def crea_cia(dump, uscita):
+    """Lo stesso gioco come .cia decifrato: certificati, ticket e TMD vuoti, poi la prima partizione del .3ds."""
+    pari = lambda n: (n + 63) & ~63
+    with open(dump, 'rb') as da, open(uscita, 'wb') as a:
+        testa = da.read(0x200)
+        inizio, lungo = (v * MU for v in struct.unpack_from('<II', testa, 0x120))
+        da.seek(inizio + 0x118)
+        titolo = struct.unpack('<Q', da.read(8))[0]
+        firma = struct.pack('>I', 0x10004) + bytes(0x13C)  # RSA-2048 con SHA-256
+        ticket = bytearray(0x210)
+        struct.pack_into('>Q', ticket, 0x9C, titolo)
+        tmd = bytearray(0xC4 + 64 * 36 + 0x30)
+        struct.pack_into('>Q', tmd, 0x4C, titolo)
+        struct.pack_into('>H', tmd, 0x9E, 1)
+        struct.pack_into('>IHHQ', tmd, 0xC4 + 64 * 36, 0, 0, 0, lungo)  # contenuto 0, non cifrato
+        pezzi = [bytes(0xA00), firma + ticket, firma + tmd]
+        intestazione = bytearray(0x2020)
+        struct.pack_into('<IHHIIIIQ', intestazione, 0, 0x2020, 0, 0, *map(len, pezzi), 0, lungo)
+        intestazione[0x20] = 0x80
+        for b in [bytes(intestazione)] + pezzi:
+            a.write(b + bytes(pari(len(b)) - len(b)))
+        da.seek(inizio)
+        while lungo:
+            b = da.read(min(lungo, 1 << 24))
+            if not b:
+                sys.exit('ERRORE: %s finisce prima del previsto' % dump)
+            a.write(b)
+            lungo -= len(b)
+
+
 class Banco:
     def __init__(self, base, pacchetto, gpu):
         self.base, self.gpu = base, gpu
@@ -129,6 +160,16 @@ class Banco:
                 time.sleep(0.2)
         shutil.rmtree(self.gioco)
 
+    def letti(self):
+        """I file presi dal dump, senza ciò che la preparazione aggiunge."""
+        impronte = {}
+        for radice, _, file in os.walk(self.gioco):
+            for n in file:
+                if n not in (LIBRERIA, 'gioco.txt', 'funzioni.txt', 'info.json'):
+                    with open(os.path.join(radice, n), 'rb') as f:
+                        impronte[os.path.relpath(os.path.join(radice, n), self.gioco)] = hashlib.sha256(f.read()).hexdigest()
+        return impronte
+
     def registro(self):
         with open(os.path.join(self.qui, 'resources', 'game-preparazione.txt'), encoding='utf-8', errors='replace') as f:
             return f.read()
@@ -145,8 +186,9 @@ def main():
     base = os.path.abspath(arg.immagini) if arg.immagini else tempfile.mkdtemp(prefix='planetport-')
     os.makedirs(base, exist_ok=True)
     b = Banco(base, arg.pacchetto, arg.gpu)
-    dump, altro, rotto, corto = (b.foto(n) for n in ('Il mio gioco è qui.3ds', 'altro.3ds', 'rotto.3ds', 'corto.3ds'))
+    dump, cia, altro, rotto, corto = (b.foto(n) for n in ('Il mio gioco è qui.3ds', 'Il mio gioco.cia', 'altro.3ds', 'rotto.3ds', 'corto.3ds'))
     crea_3ds(arg.programma, dump)
+    crea_cia(dump, cia)
     crea_3ds(arg.programma, altro, 0x0004000000030800)
     with open(rotto, 'wb') as f:
         f.write(b'non e un gioco' * 1000)
@@ -169,12 +211,13 @@ def main():
         testo = f.read()
         controlla('Fontconfig error' not in testo, 'i caratteri del launcher: ' + ' '.join(r.strip() for r in testo.splitlines() if ' text: ' in r))
 
-    print('Annullare e riprendere:')
-    b.apri(['aspetta:2', 'foto:scelta.png', 'trascina:' + dump, 'esiste:' + os.path.join(b.gioco, 'lavoro', 'codice'),
+    print('Da un .cia, annullare e riprendere:')
+    b.apri(['aspetta:2', 'foto:scelta.png', 'trascina:' + cia, 'esiste:' + os.path.join(b.gioco, 'lavoro', 'codice'),
             'foto:avanzamento.png', 'esci'])
     controlla(os.path.exists(os.path.join(b.gioco, 'code.bin')) and not os.path.exists(os.path.join(b.gioco, LIBRERIA)),
               'chiusa a metà, i file letti restano')
     controlla(b.apri(['aspetta:20', 'tasto:F5'], 'ripresa.ppm'), 'riaperto, finisce da solo e il gioco parte')
+    dal_cia = b.letti()
 
     print('Pacchetto incompleto:')
     collega = os.path.join(b.qui, 'preparazione', 'collega.c')
@@ -187,6 +230,7 @@ def main():
     print('Tutto in una volta:')
     b.togli_gioco()
     controlla(b.apri(['aspetta:2', 'trascina:' + dump, 'aspetta:20', 'tasto:F5'], 'gioco.ppm'), 'dal dump al gioco avviato')
+    controlla(dal_cia == b.letti(), 'dal .cia e dal .3ds escono gli stessi file')
     controlla(b.registro().rstrip().endswith('FATTO'), 'il registro è completo')
     controlla(not os.path.exists(os.path.join(b.gioco, 'lavoro')), 'i file intermedi sono stati tolti')
     with open(dump, 'rb') as f:
