@@ -226,7 +226,14 @@ void ai_finish(ivec2 e) {
     for (int y = 0; y < 3; y++)
         for (int x = 0; x < 3; x++) {
             b[y][x] = 0.0;
-            for (int i = 0; i < 9; i++) b[y][x] += d[y + i / 3][x + i % 3] / 9.0;
+            vec3 l = n[y + 1][x + 1], h = l;
+            for (int i = 0; i < 9; i++) {
+                b[y][x] += d[y + i / 3][x + i % 3] / 9.0;
+                l = min(l, n[y + i / 3][x + i % 3]), h = max(h, n[y + i / 3][x + i % 3]);
+            }
+            h -= l;
+            // (in faint patterns a small error is already a wrong drawing)
+            if ((P.plane & 3u) == 0u) b[y][x] /= clamp(2.0 * max(h.r, max(h.g, h.b)), 0.2, 1.0);
         }
     const vec2 trust = (P.plane & 3u) == 0u ? vec2(0.15, 0.35) : vec2(0.05, 0.15);
     vec3 lo = n[2][2], hi = n[2][2];  // the 9 game texels around this one

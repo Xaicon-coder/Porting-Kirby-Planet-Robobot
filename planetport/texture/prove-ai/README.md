@@ -16,5 +16,8 @@ Appunti di lavoro, non fanno parte del gioco. I percorsi `/tmp/ai` e `/tmp/d` so
    tornano più regolari.
 3. Cambiare il numero di versione in `ai_ask` (`vulkan.cpp`), altrimenti si rileggono i disegni vecchi da `texturecache`.
 
+Aggiunte fatte direttamente nel motore, senza prova in Python: le texture grigie salvate in un formato a colori (ombre,
+maschere) hanno la tolleranza delle maschere; nei disegni a colori poco contrastati l'errore pesa di più (fino a 5 volte).
+
 Nel motore il punto 2 vale solo per x4plus-anime; la rete leggera ridà sempre un quarto.
 Provata con Kirby nei menu, nella mappa e all'inizio del primo livello (RTX 5070 Ti).

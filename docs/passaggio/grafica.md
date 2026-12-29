@@ -7,9 +7,12 @@ schermo unico, 3D, schermi larghi.
 ## Stato
 - **Upscaling AI:** in `main` (PR 32), non ancora pubblicato. Con Kirby circa 60 fps nel menu e all'inizio del primo livello,
   con circa 1 GB in più di memoria video. Non provati: resto del gioco, altre schede, rete leggera.
-- **Difetti dell'AI:** la correzione di contorni, righe sottili e macchioline è nel motore; con Kirby stelline del titolo e
-  ombre della mappa tornano come nell'originale (prima più grandi e più scure). Non ricontrollata la roccia. Aperti uno
-  stacco tra due pezzi di terreno, scatti fino a 194 ms nelle scene della storia, lettere spigolose in "Rimuovi abilità" e "Pausa".
+- **Difetti dell'AI:** corretti nel motore contorni, righe sottili, macchioline e ombre; con Kirby titolo, mappa e inizio del
+  primo livello sono vicini all'originale, con gli stessi fps di prima. Restano un po' tondi i triangoli in basso della
+  freccia nel livello 1-1. Non ricontrollata la roccia. Aperti uno stacco tra due pezzi di terreno e scatti fino a 194 ms
+  nelle scene della storia. Le lettere spigolose nei pulsanti della pausa sono il carattere del gioco: non passano dall'AI
+  ma da `vk_texnet`; con l'AI grande vengono peggio (alcune sfocate, altre nitide).
+- **Fps nella mappa:** la mappa del mondo (il pianeta) è disegnata dal gioco a 30, anche con l'AI spenta; quella dell'area a 60.
 - **Texture HD (issue 29):** codice scritto ma **non nel repository**, per scelta del proprietario: va chiesto a lui (due
   patch da applicare sopra `a446992`). Provato solo con un pacchetto finto, 8 controlli su 8, driver software su Linux. Non
   verificati: compilazione completa, Windows, Kirby, corrispondenza dei nomi dei pacchetti vecchi (funzione `plain_bytes`).
