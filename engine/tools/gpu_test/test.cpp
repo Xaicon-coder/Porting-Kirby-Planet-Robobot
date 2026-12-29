@@ -10,6 +10,7 @@
 #include "cityhash/cityhash.h"
 #include "gpu/pica.h"
 #include "gpu/texpack.h"
+#include "gpu_iface.h"
 
 using namespace gpu;
 
@@ -934,7 +935,7 @@ static void test_depth_stencil() {
 
 // ---------------------------------------------------------------- texturing through the pipeline
 // the whole framebuffer covered by the 8x8 RGBA8 texture at tex
-static void textured_quad(Cmd &c, u32 tex) {
+static void textured_quad(Cmd &c, u32 tex, u32 side = 8) {
     setup_counting_pipeline(c);
     std::vector<u32> vs;
     for (u32 i = 0; i < 3; i++) vs.push_back(0x13u << 26 | i << 21 | i << 12);
@@ -951,7 +952,7 @@ static void textured_quad(Cmd &c, u32 tex) {
     c.reg(R::LOGIC_OP, 3);
     c.reg(R::TEV0, 3 | 3 << 16);  // texture 0
     c.reg(R::TEX_CONFIG, 1);
-    c.reg(R::TEX0 + 1, 8 | 8 << 16);
+    c.reg(R::TEX0 + 1, side | side << 16);
     c.reg(R::TEX0 + 2, 2 << 8 | 2 << 12);  // nearest, repeat
     c.reg(R::TEX0 + 3, 0);
     c.reg(R::TEX0 + 4, tex / 8);
@@ -1309,14 +1310,63 @@ static int test_texpack(bool new_hash) {
     _Exit(failures ? 1 : 0);  // (the reading threads are still there)
 }
 
+// ---------------------------------------------------------------- the image network's sizes: gpu_test texai
+// A 16x16 texture of soft blocks, redrawn at once: as the game's, at 2x (Full HD) and at 4x (4K)
+static int test_texai() {
+    const u32 TEX = 0x18200000, OUT = 0x20300000;
+    u8 *t = mem::paddr_ptr(TEX);
+    for (u32 y = 0; y < 16; y++)
+        for (u32 x = 0; x < 16; x++) {
+            const u32 v = (x + y / 2) % 3 == 0 ? 190 : 60;
+            u8 *p = t + ((y / 8) * 2 + x / 8) * 256 + ref_morton(x & 7, y & 7) * 4;  // (8x8 tiles, 2 across)
+            p[0] = 255; p[1] = v; p[2] = v; p[3] = v;
+        }
+    invalidate_memory(TEX, 1024);
+    const auto draw = [&](int filter, int size) {
+        set_texture_filter(filter);
+        set_texture_size(size);
+        flush();  // (the settings are taken up here)
+        Cmd c;
+        textured_quad(c, TEX, 16);
+        c.run();
+        display_transfer(FB, OUT, FBW | FBH << 16, FBW | FBH << 16, 0);
+        flush();
+        const u8 *o = mem::paddr_ptr(OUT);
+        return std::vector<u8>(o, o + FBW * FBH * 4);
+    };
+    const auto lo_hi = [](const std::vector<u8> &p, const char *what) {
+        int lo = 255, hi = 0;
+        for (size_t i = 0; i < p.size(); i += 4) lo = std::min<int>(lo, p[i + 1]), hi = std::max<int>(hi, p[i + 1]);
+        printf("%s: %d..%d\n", what, lo, hi);
+        return std::pair{lo, hi};
+    };
+    const auto plain = draw(0, 4), full = draw(3, 2), four = draw(3, 4), again = draw(3, 2);
+    lo_hi(plain, "original");
+    for (const auto &[picture, what] : {std::pair{&full, "2x"}, {&four, "4x"}}) {
+        // the strong network invents no black outlines or white rims: the game's tones, a little beyond at most
+        const auto [lo, hi] = lo_hi(*picture, what);
+        CHECK(lo >= 28 && hi <= 222,  // (a quarter of the game's spread)
+               "%s: tones %d..%d, the game's are 60..190", what, lo, hi);
+    }
+    CHECK(full != plain, "Full HD draws the game's texture unchanged");
+    CHECK(four != plain, "4K draws the game's texture unchanged");
+    CHECK(four != full, "4K and Full HD are the same picture");
+    CHECK(again == full, "back to Full HD: another picture");
+    printf("%d/%d checks passed\n", checks - failures, checks);
+    fflush(stdout);
+    _Exit(failures ? 1 : 0);
+}
+
 int main(int argc, char **argv) {
-    const bool packs = argc > 1 && std::string(argv[1]) == "texpack";
+    const bool packs = argc > 1 && std::string(argv[1]) == "texpack", ai = argc > 1 && std::string(argv[1]) == "texai";
+    if (ai) setenv("GPU_TF_AI", "2", 0), setenv("GPU_SYNC_SHADERS", "1", 0);
     if (packs) setenv("GPU_SYNC_SHADERS", "1", 0);
-    setenv("GPU_BACKEND", packs ? "vulkan" : "sw", 0);  // the unit tests check the software renderer bit-exactly
+    setenv("GPU_BACKEND", packs || ai ? "vulkan" : "sw", 0);  // the unit tests check the software renderer bit-exactly
     mem::init();
     init();
     if (argc > 1 && std::string(argv[1]) == "bench") return bench(argc > 2 ? atoi(argv[2]) : 10);
     if (packs) return test_texpack(argc > 2);
+    if (ai) return test_texai();
     test_float_formats();
     test_morton_and_decode();
     test_etc1();

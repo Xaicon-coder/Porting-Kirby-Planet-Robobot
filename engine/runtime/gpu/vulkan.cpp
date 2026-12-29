@@ -1088,6 +1088,7 @@ struct VTex {
     bool plain = false;        // the game redraws parts of it: they stay the filter's
 };
 std::unordered_map<std::string, VTex> tex_cache;
+int ai_size = 4;                  // g_texture_size as the textures in use were made with
 std::atomic<int> want_filter{0};  // set_texture_filter (any thread), applied by the GX thread at the next flush
 int tf_mode = 0;
 bool tf_video = true;  // videos too (GPU_TF_VIDEO)
@@ -1104,6 +1105,7 @@ double st_upload_ms = 0, st_upscale_ms = 0;
 u32 tf_factor(const TexEntry *e) {
     const u32 w = e->w, h = e->h, n = w * h;
     if (e->fmt == 6 || n < 256 || (std::min(w, h) < 16 && (w >= 8 * h || h >= 8 * w)) || n > 1024 * 1024) return 0;
+    if (tf_mode == kVkTfAI) return (u32)ai_size;  // the player's choice, whatever the internal scale
     return S > 2 ? 4 : 2;
 }
 // characters rather than a mask or a shadow, among the textures with coverage only: how much it changes from texel to
@@ -1396,7 +1398,7 @@ void ai_ask(const std::string &key, VTex &m, const TexEntry *e, const ImgP &src,
         return;
     }
     if (ai_cache_is_open()) {
-        const u32 id[] = {1 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
+        const u32 id[] = {2 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
         const u64 h[] = {hash_mem((const u8 *)d.data(), d.size() * 4), hash_mem((const u8 *)id, sizeof id)};
         a.file = hash_mem((const u8 *)h, sizeof h);
         a.stored = ai_cache_load(a.file, e->w, e->h);
@@ -2940,6 +2942,10 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         if (wf == kVkTfAI) ai_init();
         tf_drop_all();
         gpu_outs.outs.clear();
+    }
+    if (const int ws = g_texture_size.load(); ws != ai_size) {
+        ai_size = ws;
+        if (tf_mode == kVkTfAI) tf_drop_all();
     }
     flush_no++;
     if (ai_mode == 1) ai_step();

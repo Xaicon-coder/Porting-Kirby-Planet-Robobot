@@ -67,6 +67,8 @@ float busy();  // fraction of the last ~2 s the GPU spent on our work (0 without
 // Texture filter of the Metal backend: upscales the game's textures once when they are loaded (0 = off,
 // the default; GPU_TEX_FILTER=<mode> at launch). Callable from any thread; takes effect at the next draw.
 void set_texture_filter(int mode);
+// how much larger the image network draws the textures: 2 (Full HD) or 4 (4K, the default)
+void set_texture_size(int factor);
 // A better picture for a decoded texture of a video, from the frontend (PlanetPort's planetport/filmati), or null: RGBA
 // of kHdVideoW x kHdVideoH, sampled in place of the RGB8 texture of kVideoW x kVideoH. Set before the game starts;
 // called from the GX thread (Vulkan backend).

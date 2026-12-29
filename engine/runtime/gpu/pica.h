@@ -666,4 +666,5 @@ extern double g_tex_decode_ms;
 extern u32 g_tex_decodes;
 double now_ms();
 
+inline std::atomic<int> g_texture_size{4};  // set_texture_size
 }  // namespace gpu

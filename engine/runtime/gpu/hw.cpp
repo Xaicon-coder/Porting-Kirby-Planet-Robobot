@@ -83,6 +83,7 @@ int scale() { return g_hw ? g_hw->scale() : 0; }
 int max_scale() { return g_hw && g_hw->max_scale ? g_hw->max_scale : 4; }
 bool scale_is_auto() { return g_hw && g_hw->scale_is_auto(); }
 float busy() { return g_hw ? g_hw->busy() : 0; }
+void set_texture_size(int factor) { g_texture_size = factor == 2 ? 2 : 4; }
 void set_texture_filter(int mode) {
     if (g_hw) g_hw->set_texture_filter(mode);
     else pending_filter = mode;
