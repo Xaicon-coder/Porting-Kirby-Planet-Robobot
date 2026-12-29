@@ -1,4 +1,4 @@
-// The in-game menu (Esc, the gamepad's Home button or Select + Start, the touch controls' menu button): saves,
+// The in-game menu (F1, Esc, the gamepad's Home button or Select + Start, the touch controls' menu button): saves,
 // clock, graphics, speed and audio settings. It pauses the game while open and is drawn over the last frame
 // (runtime/menu.mm).
 #pragma once

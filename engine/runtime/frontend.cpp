@@ -83,13 +83,12 @@ static ScreenLayout layouts[kLayouts] = {kBaseLayouts[0], kBaseLayouts[1], kBase
 constexpr int kTouchLayout = kLayouts - 1;
 static int layout;
 static bool touch_single;  // the touch layout shows one screen at a time (a wide window)
-// Tab / right-stick click: the same layout with the other screen (single-screen and stacked layouts)
+// Tab / right-stick click: the same layout with the other screen (single-screen layouts only: with both screens in
+// view a click of the stick by mistake would turn them upside down, and the choice is saved)
 static int swapped_layout(int l) {
     switch (l) {
     case 1: return 4;
     case 4: return 1;
-    case 0: return 5;
-    case 5: return 0;
     default: return l;
     }
 }
@@ -264,7 +263,7 @@ static void store_geometry(SDL_Window *w) {
 }
 int frontend_layout_count() { return touch::enabled() ? kLayouts : kLayouts - 1; }
 const char *frontend_layout_name(int l) {
-    static const char *const it[] = {"Uno sopra l'altro", "Solo quello superiore", "Affiancati", "Superiore grande, inferiore piccolo",
+    static const char *const it[] = {"Uno sopra l'altro", "Solo quello superiore", "Affiancati", "Superiore in grande",
                                      "Solo quello inferiore", "Uno sopra l'altro, invertiti", "Adattata ai comandi a schermo"};
     static_assert(sizeof it / sizeof it[0] == kLayouts);
     l = std::clamp(l, 0, kLayouts - 1);
@@ -794,7 +793,12 @@ static void write_window_shot(SDL_Renderer *r, const char *prefix) {
     const bool asked = r == renderer && g_winshot_request.exchange(0);
     if (!asked && (!winshot || (std::string(",") + winshot + ",").find("," + std::to_string(frame_count + 1) + ",") == std::string::npos))
         return;
+    int lw, lh;  // (the whole window, not only the rectangle that the screens are laid out in)
+    SDL_RendererLogicalPresentation mode;
+    SDL_GetRenderLogicalPresentation(r, &lw, &lh, &mode);
+    SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     SDL_Surface *s = SDL_RenderReadPixels(r, nullptr);
+    SDL_SetRenderLogicalPresentation(r, lw, lh, mode);
     if (!s) return;
     SDL_Surface *c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ABGR8888);
     char name[64];

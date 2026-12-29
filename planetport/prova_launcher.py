@@ -149,8 +149,8 @@ def prova_menu(base):
 
     def tasti(*nomi):  # un tasto ogni 3 fotogrammi, dal 40
         return ','.join('%d:KEY_%s:1' % (40 + 3 * i, n) for i, n in enumerate(nomi))
-    # Grafica: 120 fotogrammi; indietro; Comandi: X sul tasto K; indietro, e il gioco riprende e finisce la prova
-    passi = tasti('Escape', 'Down', 'Return', 'Down', 'Right', 'Escape', 'Down', 'Down', 'Return', 'Down', 'Down', 'Down', 'Down', 'Down', 'Return',
+    # F1; Impostazioni, Grafica: 120 fotogrammi; Comandi (tre volte Tab): X sul tasto K; indietro, ed Esc riprende il gioco
+    passi = tasti('F1', 'Down', 'Return', 'Down', 'Right', 'Tab', 'Tab', 'Tab', 'Down', 'Down', 'Down', 'Down', 'Down', 'Return',
                   'K', 'Escape', 'Escape')
     codice, testo = lancia(c, [DATI, '--save-dir=' + os.path.join(c, 'dati')], RECOMP_DETERMINISTIC='1', RECOMP_FRAMES='120', RECOMP_SHOT='120', RECOMP_WINSHOT='83,120', RECOMP_INPUT=passi)
     s = impostazioni(c)
