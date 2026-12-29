@@ -182,6 +182,10 @@ static std::chrono::seconds vsync_hold{2};
 // about the window being hidden
 static int vsync_switched;
 static bool window_hidden;
+// A minimized window has no pixels on Windows. SDL's Vulkan renderer (3.4.22), when it has to make the swapchain again
+// for one (vsync was switched), frees its command buffers and gives up; the next texture made then reads a null
+// pointer. So nothing is drawn in a minimized window: SDL makes the swapchain once it is back.
+static bool drawable(SDL_Window *w) { return w && !(SDL_GetWindowFlags(w) & SDL_WINDOW_MINIMIZED); }
 // for the [stats] lines: the UI thread's time getting the screens' images and presenting (average and max ms), and
 // how many presents waited for vsync
 struct UiTimes {
@@ -439,7 +443,7 @@ static void keep_last_screens() {
     if (frame_count < 300) return;  // (nothing worth keeping yet)
     for (int i = 0; i < 2; i++) {
         SDL_Renderer *r = last_renderer[i];
-        if (!r || !last_screen[i]) continue;
+        if (!r || !last_screen[i] || !drawable(SDL_GetRenderWindow(r))) continue;
         const int w = i ? 640 : 800, h = 480;
         SDL_Texture *to = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, w, h);
         SDL_Texture *before = SDL_GetRenderTarget(r);
@@ -1287,48 +1291,8 @@ static bool shot_due(u64 n) {
     return winshot && (std::string(",") + winshot + ",").find("," + std::to_string(n) + ",") != std::string::npos;
 }
 
-// between: the second present of a VBlank (doubling): the same frame of the game, nothing counted
-static void present(bool between = false) {
-    if (!between) rdoc_frame(frame_count);  // RECOMP_RDOC_FRAME (rdoc_capture.h)
-    static u32 top[400 * 240], bottom[320 * 240];
-    // faster than the 3DS: draw at most every 12 ms (a display shows no more), except the frames being captured
-    static auto last_drawn = steady_clock::now();
-    const auto t = steady_clock::now();
-    if (g_settings.speed > 100 && t - last_drawn < milliseconds(12) && !shot_due(frame_count + 1)) {
-        frame_count++;
-        g_frame = frame_count;
-        advance_script_clock();
-        return;
-    }
-    last_drawn = t;
-    half_ticks += between || !doubling ? 1 : 0;
-    if (!between) half_ticks++;
-    gpu::show_halfway(!doubling ? gpu::Halfway::Never : halfway() ? gpu::Halfway::Always : gpu::Halfway::WhenNew);
-    SDL_Texture *t_top = upload_screen(renderer, 0, hi_top, tex_top, top);
-    SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
-                                    : upload_screen(renderer, 1, hi_bottom, tex_bottom, bottom);
-    gpu::present_images_done();
-    last_screen[0] = t_top, last_screen[1] = t_bottom;
-    last_renderer[0] = renderer, last_renderer[1] = window2 ? renderer2 : renderer;
-    if (!between) coop::frame();  // (the second player gets one picture per VBlank)
-    gpu::show_halfway(gpu::Halfway::Never);
-    {
-        const double ms = std::chrono::duration<double, std::milli>(steady_clock::now() - t).count();
-        ui_times.get += ms;
-        ui_times.get_max = std::max(ui_times.get_max, ms);
-        ui_times.frames++;
-    }
-    if (window2) {
-        SDL_SetRenderDrawColor(renderer2, 0, 0, 0, 255);
-        SDL_RenderClear(renderer2);
-        SDL_FRect r, full{0, 0, 320, 240};
-        SDL_GetRenderLogicalPresentationRect(renderer2, &r);
-        set_filter(t_bottom, r.w > 0 ? r.w : 320, t_bottom->w);
-        SDL_RenderTexture(renderer2, t_bottom, nullptr, &full);
-        stacks::draw(renderer2, full, r.w > 0 ? r.w / 320 : 1, 1);
-        write_window_shot(renderer2, "window2");
-        present_renderer(renderer2);
-    }
+// the main window: the screens, then the HUD and the menu over them
+static void draw_window(SDL_Texture *t_top, SDL_Texture *t_bottom) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     place_screens();
@@ -1392,6 +1356,51 @@ static void present(bool between = false) {
     goals::draw(renderer);
     write_window_shot(renderer, "window");
     present_renderer(renderer);
+}
+
+// between: the second present of a VBlank (doubling): the same frame of the game, nothing counted
+static void present(bool between = false) {
+    if (!between) rdoc_frame(frame_count);  // RECOMP_RDOC_FRAME (rdoc_capture.h)
+    static u32 top[400 * 240], bottom[320 * 240];
+    // faster than the 3DS: draw at most every 12 ms (a display shows no more), except the frames being captured
+    static auto last_drawn = steady_clock::now();
+    const auto t = steady_clock::now();
+    if (g_settings.speed > 100 && t - last_drawn < milliseconds(12) && !shot_due(frame_count + 1)) {
+        frame_count++;
+        g_frame = frame_count;
+        advance_script_clock();
+        return;
+    }
+    last_drawn = t;
+    half_ticks += between || !doubling ? 1 : 0;
+    if (!between) half_ticks++;
+    gpu::show_halfway(!doubling ? gpu::Halfway::Never : halfway() ? gpu::Halfway::Always : gpu::Halfway::WhenNew);
+    SDL_Texture *t_top = upload_screen(renderer, 0, hi_top, tex_top, top);
+    SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
+                                    : upload_screen(renderer, 1, hi_bottom, tex_bottom, bottom);
+    gpu::present_images_done();
+    last_screen[0] = t_top, last_screen[1] = t_bottom;
+    last_renderer[0] = renderer, last_renderer[1] = window2 ? renderer2 : renderer;
+    if (!between) coop::frame();  // (the second player gets one picture per VBlank)
+    gpu::show_halfway(gpu::Halfway::Never);
+    {
+        const double ms = std::chrono::duration<double, std::milli>(steady_clock::now() - t).count();
+        ui_times.get += ms;
+        ui_times.get_max = std::max(ui_times.get_max, ms);
+        ui_times.frames++;
+    }
+    if (drawable(window2)) {
+        SDL_SetRenderDrawColor(renderer2, 0, 0, 0, 255);
+        SDL_RenderClear(renderer2);
+        SDL_FRect r, full{0, 0, 320, 240};
+        SDL_GetRenderLogicalPresentationRect(renderer2, &r);
+        set_filter(t_bottom, r.w > 0 ? r.w : 320, t_bottom->w);
+        SDL_RenderTexture(renderer2, t_bottom, nullptr, &full);
+        stacks::draw(renderer2, full, r.w > 0 ? r.w / 320 : 1, 1);
+        write_window_shot(renderer2, "window2");
+        present_renderer(renderer2);
+    }
+    if (drawable(window)) draw_window(t_top, t_bottom);
     if (between) return;
     frame_count++;
     g_frame = frame_count;
