@@ -484,13 +484,7 @@ std::shared_ptr<Thread> create_thread(u32 entry, u32 arg, u32 stack_top, s32 pri
     t->cpu.fpscr = 0x03C00000;  // RunFast: default NaN, flush to zero (what the SDK sets)
     t->cpu.thread = t.get();
     threads.push_back(t);
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 64 << 20);
-    pthread_t pt;
-    if (pthread_create(&pt, &attr, thread_main, t.get())) FATAL("pthread_create failed\n");
-    t->host_id = platform::thread_handle(pt);
-    pthread_detach(pt);
+    if (!platform::start_thread(thread_main, t.get(), 64 << 20, &t->host_id)) FATAL("cannot start a thread\n");
     if (schedlog_thread() >= 0) LOG("[sched] thread %u made: entry %08x, priority %d\n", t->id, entry, prio);
     if (start) make_ready(t.get());
     return t;
@@ -1235,6 +1229,7 @@ void start(const BootInfo &bi) {
         tq.th.detach();
     }
     u32 stack_top = mem::STACK_TOP;
+    mem::commit(stack_top - bi.stack_size, bi.stack_size);
     add_region(stack_top - bi.stack_size, bi.stack_size, 3, 7);
     Lock lk(kmutex);
     if (deterministic()) rt_preempt_flag = 1;  // (every backward branch counts guest time: rt_preempt)

@@ -176,6 +176,19 @@ uint64_t thread_handle(pthread_t t) {
     return (uint64_t)t;
 }
 
+bool start_thread(void *(*fn)(void *), void *arg, size_t stack, uint64_t *handle) {
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, stack);
+    pthread_t t;
+    const bool ok = !pthread_create(&t, &attr, fn, arg);
+    pthread_attr_destroy(&attr);
+    if (!ok) return false;
+    *handle = thread_handle(t);
+    pthread_detach(t);
+    return true;
+}
+
 bool is_current_thread(uint64_t handle) { return handle && pthread_equal((pthread_t)handle, pthread_self()); }
 
 int sample_thread_pcs(uint64_t handle, uint64_t *pcs, int max) {

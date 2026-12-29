@@ -73,6 +73,9 @@ struct MemoryPeak {
     uint64_t committed, ram;
 };
 MemoryPeak memory_peak();
+// Starts a detached thread, which may end with pthread_exit, with room for `stack` bytes of stack: only what it uses of
+// them takes memory. *handle becomes its thread_handle.
+bool start_thread(void *(*fn)(void *), void *arg, size_t stack, uint64_t *handle);
 // Sampling another thread's stack (thread dumps show the guest functions a thread is in): a handle for the thread
 // (0: none), whether it is the calling one, and the return addresses on its stack, innermost first (pc first)
 uint64_t thread_handle(pthread_t t);
