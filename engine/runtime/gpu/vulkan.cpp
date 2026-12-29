@@ -559,7 +559,7 @@ VkAiNet ai_net;  // the image network (vk_texai.h), made when the player first a
 std::vector<VkPipeline> ai_pipe;
 BufP ai_weights;
 int ai_mode = 0;  // 1 over the frames, 2 at once (GPU_TF_AI, for tests), 0 none
-bool ai_strong = false;           // the GPU can take the stronger one
+bool ai_strong = false;           // the stronger one: the GPU can take it
 std::atomic<bool> ai_can{false};  // it can be asked for
 // tf_encode's modes besides the player's: Smooth for lettering and for colour images
 enum { kModeLetters = kVkTfCount, kModeColour };
@@ -1246,45 +1246,77 @@ bool ai_advance(AiWork &a, VTex &t, double &work) {
     return true;
 }
 VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layout);
-// makes the network's pipelines and weights (once: a moment's wait, when the player chooses it)
-bool ai_init() {
-    static bool done = false;
-    if (done) return ai_mode;
-    done = true;
+void name_thread(const char *n);
+// The network's pipelines and weights are made once, when the player chooses it, by a thread of their own: it takes about
+// a second, more than the game waits for the GPU. The queue starts when they are ready.
+struct AiMade {
+    VkAiNet net;
+    std::vector<VkPipeline> pipe;
+    BufP weights;
+    double ms = 0;
+    bool ok = false;
+};
+std::atomic<AiMade *> ai_made{nullptr};
+bool ai_ready = false;
+void ai_make() {
     const double t0 = now_ms();
-    // (the lighter network without a graphics card of its own, or with little memory)
+    AiMade *m = new AiMade;
+    m->net = vk_ai_net(ai_strong);
+    m->ok = !m->net.weights.empty();
+    for (const std::string &s : m->net.shaders) {
+        if (!m->ok) break;
+        m->pipe.push_back(make_kernel(s.c_str(), "image network", tf_layout));
+        m->ok = m->pipe.back() != VK_NULL_HANDLE;
+    }
+    if (m->ok) {
+        m->weights = make_buf(m->net.weights.size() * 4, Mem::Upload);
+        memcpy(m->weights->p, m->net.weights.data(), m->weights->size);
+        m->weights->flush();
+        std::vector<u32>().swap(m->net.weights);
+    }
+    m->ms = now_ms() - t0;
+    ai_made = m;
+}
+void ai_init() {
+    static bool done = false;
+    if (done) return;
+    done = true;
     const char *ai = getenv("GPU_TF_AI"), *net = getenv("GPU_TF_AI_NET");
     ai_mode = ai ? atoi(ai) : 1;
-    if (!ai_mode) return false;
-    const bool strong = net ? !strcmp(net, "strong") : ai_strong;
-    ai_net = vk_ai_net(strong);
-    bool ok = !ai_net.weights.empty();
-    for (const std::string &s : ai_net.shaders) {
-        if (!ok) break;
-        ai_pipe.push_back(make_kernel(s.c_str(), "image network", tf_layout));
-        ok = ai_pipe.back() != VK_NULL_HANDLE;
-    }
-    if (!ok) {
+    if (net) ai_strong = !strcmp(net, "strong");
+    if (ai_mode == 2) ai_make();
+    if (ai_mode != 1) return;
+    ai_cache_open(g_save_base + "/texturecache", 1ull << 30);
+    std::thread([] {
+        name_thread("vk-image-network");
+        ai_make();
+    }).detach();
+}
+// (GX thread) true once the network can be used
+bool ai_take() {
+    if (ai_ready || !ai_mode) return ai_ready;
+    const std::unique_ptr<AiMade> m(ai_made.exchange(nullptr));
+    if (!m) return false;
+    if (!m->ok) {
         LOG("gpu vulkan: image network unavailable\n");
         ai_mode = 0;
         ai_can = false;
+        ai_queue.clear();
         return false;
     }
-    const size_t n = ai_net.weights.size() * 4;
-    const BufP up = make_buf(n, Mem::Upload);
-    memcpy(up->p, ai_net.weights.data(), n);
-    up->flush();
-    std::vector<u32>().swap(ai_net.weights);
-    ai_weights = make_buf(n, Mem::Device);
-    const VkBufferCopy c = {0, 0, n};
-    vkCmdCopyBuffer(rec(), up->b, ai_weights->b, 1, &c);
+    ai_net = std::move(m->net);
+    ai_pipe = std::move(m->pipe);
+    ai_weights = make_buf(m->weights->size, Mem::Device);
+    const VkBufferCopy c = {0, 0, m->weights->size};
+    vkCmdCopyBuffer(rec(), m->weights->b, ai_weights->b, 1, &c);
     barrier(rec());
-    if (ai_mode == 1) ai_cache_open(g_save_base + "/texturecache", 1ull << 30);
-    LOG("gpu vulkan: image network %s ready in %.0f ms\n", ai_net.name, now_ms() - t0);
-    return true;
+    pcache_dirty = true;
+    LOG("gpu vulkan: image network %s ready in %.0f ms\n", ai_net.name, m->ms);
+    return ai_ready = true;
 }
 // a flush's share of the work: half of the time the GPU was idle since the last one, a little if there was none
 void ai_step() {
+    if (!ai_take()) return;
     const double now = now_ms() * 1e-3, dt = now - ai_last;
     if (ai_queue.empty()) {
         if (ai_buf[0] && dt > 5)
@@ -1356,12 +1388,13 @@ void ai_ask(const std::string &key, VTex &m, const TexEntry *e, const ImgP &src,
     if (!a.nplanes) return;
     std::erase_if(ai_queue, [&](const AiWork &o) { return o.key == key; });
     if (ai_mode == 2) {
+        if (!ai_take()) return;
         double all = 0;
         ai_advance(a, m, all);
         return;
     }
     if (ai_cache_is_open()) {
-        const u32 id[] = {1 /* changes with what the shaders draw */, ai_net.bytes[kVkAiFeatA], e->w, e->h, m.wraps, grey};
+        const u32 id[] = {1 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
         const u64 h[] = {hash_mem((const u8 *)d.data(), d.size() * 4), hash_mem((const u8 *)id, sizeof id)};
         a.file = hash_mem((const u8 *)h, sizeof h);
         a.stored = ai_cache_load(a.file, e->w, e->h);
@@ -2338,7 +2371,7 @@ VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layou
     ci.stage.pName = "main";
     ci.layout = layout ? layout : k_layout;
     VkPipeline p = VK_NULL_HANDLE;
-    if (vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci, nullptr, &p) != VK_SUCCESS) p = VK_NULL_HANDLE;
+    if (vkCreateComputePipelines(dev, pcache, 1, &ci, nullptr, &p) != VK_SUCCESS) p = VK_NULL_HANDLE;
     vkDestroyShaderModule(dev, m, nullptr);
     return p;
 }
