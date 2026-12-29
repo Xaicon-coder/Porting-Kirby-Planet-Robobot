@@ -1,0 +1,84 @@
+# Stato al 29 dicembre 2026
+
+Fotografia di `main` al commit `a446992`. Versione pubblicata: **0.1.1 beta** (tag `pc-v0.1.1`, commit `d5c9073`).
+Tutti i lavori sono fermi dal 29 dicembre. Aree: [grafica](grafica.md), [launcher](launcher.md), [gioco](gioco.md),
+[stabilità](stabilita.md), [distribuzione](distribuzione.md).
+
+**Come leggere questo file.** Rami, pull request, compilazioni e codice sono stati ricontrollati su GitHub il 29 dicembre.
+Le prove con Kirby vengono invece dagli appunti di lavoro: sono state fatte su un solo PC Windows (Ryzen 7 7800X3D,
+RTX 5070 Ti) e non sono state ripetute per scrivere questo file.
+
+## Funziona ed è provato
+
+Con Kirby, su quel PC:
+
+- preparazione dal dump `.3ds` e `.cia`, menu, filmato iniziale, primo livello per alcuni minuti a circa 60 fps, salvataggi;
+- pacchetto pubblicato 0.1.1, simulando l'avvio da Recomp Launcher; poi avviato dal proprietario dal programma vero;
+- storia difficile nel primo livello e contro due boss; scelta della storia nel gioco;
+- gioco in due nel Livello 1, con entrambi i programmi sullo stesso PC;
+- in `main`, dopo la 0.1.1: menu con F1, schermi non più invertiti, risoluzioni fino al 4K a 60 fps, movimento con la
+  levetta destra, upscaling AI nel menu e all'inizio del primo livello.
+
+Senza Kirby, a ogni modifica, con il nostro programma per 3DS: Windows, Linux, Mac, emulatore Android, simulatore iPhone.
+
+## Non provato
+
+- Il gioco dall'inizio alla fine, i boss oltre a quelli citati, i livelli di volo, Arena e sottogiochi.
+- Kirby su un telefono Android o su un iPhone vero.
+- Il gioco in due tra due case, con un router vero, e contro i boss.
+- Giroscopi veri, controller veri nel menu nuovo, mouse per il movimento.
+- PC lenti o vecchi, PC con poca memoria, altre schede video.
+- Il giro completo della configurazione facile e gli obiettivi dentro il vero Recomp Launcher: nessuna prova registrata.
+- Le pull request 35, 36 e 37 insieme. Si uniscono senza conflitti di testo, ma insieme non sono state compilate.
+
+## Problemi aperti
+
+| Problema | Che cosa si sa | Area |
+|---|---|---|
+| Il gioco si chiude da solo, di rado (0xC0000005) | visto 2 volte, poi 42 avvii senza; causa ignota | stabilità |
+| Un giocatore: il gioco si chiude all'avvio (Intel HD 620, 8 GB) | causa ignota; il log allegato non è stato letto | stabilità |
+| Un giocatore: molto lento anche al minimo (Ryzen 3 3200G, GTX 1070) | trovato un difetto (PR 35); non si sa se basta | stabilità |
+| 5,1-5,7 GB impegnati su Windows | causa trovata, correzione nella PR 36 | stabilità |
+| Un giocatore: qualche texture difettosa (RTX 4090) | non riprodotto; non si sa dove | grafica |
+| Upscaling AI: righe sottili, contorni, macchioline, stacco nel terreno, scatti nelle scene della storia | correzione solo in Python | grafica |
+| Menu in partita che copre quasi tutto nelle finestre piccole | visto, non corretto | launcher |
+| Schermi invertiti con Tab o clic della levetta destra, nella 0.1.1 | corretto in `main`, non pubblicato | launcher |
+| Gli APK non si aggiornano l'uno sull'altro | manca la chiave Android nei secrets del repository | distribuzione |
+
+Richieste dei giocatori: [29](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/29) texture HD,
+[30](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/30) schermo unico,
+[31](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/31) 3D stereoscopico,
+[38](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/38) mod degli aspetti (nuova, non valutata). Su Recomp
+Launcher, anche il supporto alle versioni non europee: nessun lavoro iniziato.
+
+## Compilazioni fallite
+
+| Compilazione | Che cosa è fallito | Perché |
+|---|---|---|
+| [PR 37](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/actions/runs/52501700132) e [`main` a446992](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/actions/runs/52501391050) | Mac e iPhone annullati; il resto riuscito | GitHub non aveva Mac liberi ("not acquired by Runner"). Rilanciate il 29 dicembre: esito non ancora noto alla scrittura di questo file |
+| [`main` 7d39b84](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/actions/runs/52496030471) | Windows, prova del launcher; Mac annullato | l'aggiornamento non ha potuto sostituire `prova3ds.exe`: file in uso da un altro processo. Non ricomparso nelle esecuzioni Windows successive; causa precisa non verificata |
+| [`main` d5c9073](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/actions/runs/52350525557) | Android sull'emulatore; Mac annullato | "Android activity has been destroyed" all'apertura della finestra. Lo stesso commit è riuscito nel lavoro Release; causa non verificata |
+| [ramo della PR 20](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/actions/runs/51930172381) | collegamento dell'app iPhone | una cartella aveva lo stesso nome del programma, `PlanetPort`; corretto in `45ce3f1` |
+
+Molti altri lavori rossi del 26-29 dicembre hanno solo il Mac annullato. Rimedio: rilanciare i soli lavori falliti. Le
+esecuzioni "cancelled" di un ramo sono state sostituite da un commit più nuovo.
+
+## Rami e pull request aperti
+
+| Ramo | Pull request | Stato |
+|---|---|---|
+| `claude/project-thread-matnls` (`553e830`) | [35](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/pull/35), lentezza | controlli verdi; da misurare con Kirby |
+| `claude/project-thread-ywlyz2` (`0f25552`) | [36](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/pull/36), memoria, bozza | controlli verdi; da provare in tempo reale e con `main` attuale |
+| `claude/project-thread-kqncxd` (`4f8412b`) | [37](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/pull/37), stile grafico | da provare il cambio con Kirby; per il Mac vedi sopra |
+| `claude/project-thread-fxkjnk` (`c914edb`) | nessuna | script Python per i difetti dell'AI; il codice del motore è già in `main` |
+
+Gli altri rami `claude/project-thread-*` non hanno commit fuori da `main`, tranne quello di questi documenti.
+
+**Codice che non è nel repository, per scelta del proprietario:** due modifiche per le texture HD e per le prove del 3D.
+Vanno chieste a lui prima di lavorarci ([grafica](grafica.md)).
+
+## Documenti da aggiornare
+
+- `PROGETTO.md`: dice "fino a 8 volte" la risoluzione (ora 9, il 4K) e l'elenco delle tappe è indietro.
+- `engine/README.md`: dice che `games/0004000000183600/` è vuoto, ma `dispatched.txt` contiene già voci.
+- `MULTIPLAYER.md`: descrive solo la strada dal menu in partita; c'è anche "Gioca in due" nel launcher.

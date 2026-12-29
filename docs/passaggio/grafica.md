@@ -1,0 +1,56 @@
+# Area: grafica e schermi
+
+## Obiettivo
+Un'immagine da gioco nativo per PC, fedele all'originale, con le opzioni chieste dai giocatori: upscaling AI, texture HD,
+schermo unico, 3D, schermi larghi.
+
+## Stato
+- **Upscaling AI:** in `main` (PR 32), non ancora pubblicato. Con Kirby circa 60 fps nel menu e all'inizio del primo livello,
+  con circa 1 GB in più di memoria video. Non provati: resto del gioco, altre schede, rete leggera.
+- **Difetti dell'AI:** righe sottili irregolari, contorni troppo marcati, macchioline sulla roccia. La correzione è vista solo
+  su due immagini, in Python (ramo `claude/project-thread-fxkjnk`, `planetport/texture/prove-ai/README.md`). Aperti anche uno
+  stacco tra due pezzi di terreno, scatti fino a 194 ms nelle scene della storia, lettere spigolose in "Rimuovi abilità" e "Pausa".
+- **Texture HD (issue 29):** codice scritto ma **non nel repository**, per scelta del proprietario: va chiesto a lui (due
+  patch da applicare sopra `a446992`). Provato solo con un pacchetto finto, 8 controlli su 8, driver software su Linux. Non
+  verificati: compilazione completa, Windows, Kirby, corrispondenza dei nomi dei pacchetti vecchi (funzione `plain_bytes`).
+- **Schermo unico (issue 30):** aspetto deciso, nessun codice. Il motore ha già una disposizione a uno schermo, un pannello in
+  sovrapposizione e informazioni sopra l'immagine; per Kirby manca il profilo.
+- **3D stereoscopico (issue 31):** non iniziato. La seconda patch aggiunge solo strumenti di prova. Non si sa se il gioco
+  disegni l'occhio destro.
+- **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
+
+## File coinvolti
+In `engine/runtime/`: `gpu/vulkan.cpp`, `gpu/vk_texai.*`, `gpu/vk_aicache.*`, `gpu/vk_texfilter.*`, `gpu/vk_texnet.*`,
+`frontend.cpp`, `hud.cpp`, `onescreen.cpp`, `profile.cpp`, `settings.*`. Poi `planetport/texture/`, `planetport/filmati/` e
+`engine/tools/gpu_test/`. Le voci nei menu si concordano con l'area [launcher](launcher.md).
+
+## Prossimo passo
+Portare in `vk_texai.cpp` la correzione dei difetti dell'AI, cambiare il numero di versione in `ai_ask` (`vulkan.cpp`),
+altrimenti si rileggono i disegni vecchi, e riprovare con Kirby. Poi, in ordine:
+
+1. texture HD: farsi dare le patch, verificare i nomi con il gioco vero, aprire la pull request;
+2. schermo unico: catturare lo schermo inferiore con un potere, nel robot, con un boss, in pausa, nella mappa e nei menu.
+   Il piano, non provato, è riconoscere da quelle immagini il livello e ritagliare vite, cubi e stelle;
+3. 3D affiancato, dopo lo schermo unico.
+
+## Finito quando
+Le definizioni sono proposte, da confermare con il proprietario.
+- AI: difetti elencati spariti nelle scene di confronto, senza scatti in più, provata su almeno un'altra scheda video.
+- Texture HD: un pacchetto in formato emulatore si vede nel gioco vero e si accende dal menu.
+- Schermo unico: un livello, un tratto con il robot, un boss e i menu giocati senza perdere informazioni o comandi; i due
+  schermi funzionano come prima.
+- 3D: i due occhi si vedono affiancati con la giusta profondità.
+
+## Decisioni già prese
+- Di serie la grafica originale del 3DS. L'AI "forte" è un'opzione; niente contorni marcati da "super AI".
+- `texture_graphics`: 0 originale, 3 AI. I valori 1 e 2 non si mostrano. Dove l'AI non è utilizzabile il 3 diventa 2.
+- Texture HD, 3D e schermo unico vanno nella 0.2; 16:9 e 21:9 nella 0.5.
+- Schermo unico: gioco sempre a schermo intero con le informazioni sopra; lo schermo piccolo compare in sovrapposizione solo
+  quando serve e poi se ne va. Nelle immagini di prova: vite in alto a sinistra, cubi e stelle in alto a destra. La
+  modalità a due schermi resta.
+- Accordo per il 3D: schermo superiore più informazioni disegnati da una sola funzione, chiamata una volta per occhio.
+- I pacchetti di texture HD trovati in rete non si includono: autore e licenza non sono indicati e sono disegni del gioco.
+- Filmati Full HD convertiti solo sul PC di chi gioca, mai distribuiti.
+- Il gioco si blocca all'avvio se la grafica lo ferma più di circa un secondo: i lavori lunghi vanno su un thread a parte.
+- FSR, NVIDIA Image Scaling e DLSS alla fine (per DLSS va controllata la licenza). La riscrittura completa del motore
+  grafico è l'ultima cosa di tutta la lista.
