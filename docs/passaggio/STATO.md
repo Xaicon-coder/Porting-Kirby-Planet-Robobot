@@ -8,6 +8,22 @@ Tutti i lavori sono fermi dal 29 dicembre. Aree: [grafica](grafica.md), [launche
 Le prove con Kirby vengono invece dagli appunti di lavoro: sono state fatte su un solo PC Windows (Ryzen 7 7800X3D,
 RTX 5070 Ti) e non sono state ripetute per scrivere questo file.
 
+## Ordine dei lavori
+
+Deciso il 29 dicembre; lo aggiorna la chat che coordina le aree. Una PR si unisce solo dopo una prova con Kirby e con il
+sì del proprietario.
+
+| # | Lavoro | Area | Stato |
+|---|---|---|---|
+| 1 | PR 35: misurare con Kirby fps e CPU per thread, poi unirla | stabilità | in preparazione |
+| 2 | PR 36: portare dentro `main` (con la 35), almeno 3 minuti in un livello in tempo reale, confrontare fps e memoria | stabilità | dopo la 1 |
+| 3 | PR 37: provare con Kirby il cambio di stile in partita, controllare il Mac | launcher | dopo la 2 |
+| 4 | Difetti dell'upscaling AI, poi texture HD, schermo unico, 3D | grafica | in attesa |
+| 5 | Storia normale oltre il primo livello, con il proprietario | gioco | in attesa |
+| 6 | Versione 0.2 | distribuzione | dopo le altre |
+
+Le segnalazioni dei giocatori hanno la precedenza: se ne arriva una urgente, l'ordine cambia.
+
 ## Funziona ed è provato
 
 Con Kirby, su quel PC:
