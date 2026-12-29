@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SDL: release-3.4.x
+  # un rilascio fisso: il ramo release-3.4.x cambia e può non compilare
+  SDL: release-3.4.22
 
 jobs:
   # Un programma scritto da noi, al posto del gioco: la CI non usa e non riceve mai file di giochi.
