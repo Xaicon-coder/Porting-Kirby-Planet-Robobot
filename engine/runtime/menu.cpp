@@ -1218,7 +1218,7 @@ static void draw_page() {
     back_zone = linguetta(false, touch::enabled() ? "‹" : by_pad ? pad_name(pad_back()) : "Esc",
                           p == CONFIRM ? T("Annulla", "Cancel") : stack.size() > 1 ? T("Indietro", "Back") : T("Riprendi", "Resume"));
     yes_zone = {};
-    if (chosen && !touch::enabled() && p != GOALS)  // (nothing to choose there)
+    if (chosen && !touch::enabled() && (chosen->change || p != GOALS))  // (an achievement has nothing to choose)
         yes_zone = linguetta(true, by_pad ? pad_name(pad_yes()) : T("Invio", "Enter"), chosen->change ? T("Cambia", "Change") : T("Scegli", "Choose"));
     if (now < toast_until) {
         const float w = larghezza(toast, 19, kRiga) + 48 * k, x = (W - w) / 2, y = H - 112 * k;
