@@ -2,10 +2,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "cityhash/cityhash.h"
 #include "gpu/pica.h"
+#include "gpu/texpack.h"
 
 using namespace gpu;
 
@@ -929,18 +933,8 @@ static void test_depth_stencil() {
 }
 
 // ---------------------------------------------------------------- texturing through the pipeline
-static void test_texturing() {
-    const u32 TEX = 0x18200000;
-    // 8x8 RGBA8: memory row 0 red, rest blue
-    u8 *t = mem::paddr_ptr(TEX);
-    for (u32 y = 0; y < 8; y++)
-        for (u32 x = 0; x < 8; x++) {
-            u8 *p = t + ref_morton(x, y) * 4;
-            u32 c = y == 0 ? rgba(255, 0, 0, 255) : rgba(0, 0, 255, 255);
-            p[0] = c >> 24; p[1] = c >> 16; p[2] = c >> 8; p[3] = c;
-        }
-    memset(mem::paddr_ptr(FB), 0, FBW * FBH * 4);
-    Cmd c;
+// the whole framebuffer covered by the 8x8 RGBA8 texture at tex
+static void textured_quad(Cmd &c, u32 tex) {
     setup_counting_pipeline(c);
     std::vector<u32> vs;
     for (u32 i = 0; i < 3; i++) vs.push_back(0x13u << 26 | i << 21 | i << 12);
@@ -960,7 +954,7 @@ static void test_texturing() {
     c.reg(R::TEX0 + 1, 8 | 8 << 16);
     c.reg(R::TEX0 + 2, 2 << 8 | 2 << 12);  // nearest, repeat
     c.reg(R::TEX0 + 3, 0);
-    c.reg(R::TEX0 + 4, TEX / 8);
+    c.reg(R::TEX0 + 4, tex / 8);
     c.reg(R::TEX0_TYPE, 0);
     c.reg(R::FIXATTR_INDEX, 0xF);
     const float xy[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
@@ -975,6 +969,22 @@ static void test_texturing() {
             for (u32 j = 0; j < 3; j++) c.reg(R::FIXATTR_DATA + j, p[j]);
         }
     }
+}
+
+static void test_texturing() {
+    const u32 TEX = 0x18200000;
+    // 8x8 RGBA8: memory row 0 red, rest blue
+    u8 *t = mem::paddr_ptr(TEX);
+    for (u32 y = 0; y < 8; y++)
+        for (u32 x = 0; x < 8; x++) {
+            u8 *p = t + ref_morton(x, y) * 4;
+            u32 c = y == 0 ? rgba(255, 0, 0, 255) : rgba(0, 0, 255, 255);
+            p[0] = c >> 24; p[1] = c >> 16; p[2] = c >> 8; p[3] = c;
+        }
+    memset(mem::paddr_ptr(FB), 0, FBW * FBH * 4);
+    Cmd c;
+    textured_quad(c, TEX);
+    const float xy[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
     c.run();
     CHECK((fb_pixel(16, 30) & 0xffffff) == 0x0000ff, "top of screen = texture memory row 0 %08x",
           fb_pixel(16, 30));
@@ -1196,11 +1206,117 @@ static int bench(int frames) {
     return 0;
 }
 
+// ---------------------------------------------------------------- texture packs: gpu_test texpack
+// A pack made here: "pictures" are files with their size, the top half green and the bottom half white; one of them is
+// damaged. The backend must draw the game's texture until the picture is read, then the picture, and the game's texture
+// again when its content changes or the pack is turned off
+static std::string pack_name(const std::vector<u8> &bytes, const char *fmt) {
+    char s[64];
+    snprintf(s, sizeof s, "tex1_8x8_%016llX_%s.png", (unsigned long long)city::hash64((const char *)bytes.data(), bytes.size()), fmt);
+    return s;
+}
+static int test_texpack(bool new_hash) {
+    namespace fs = std::filesystem;
+    const u32 TEX = 0x18200000, OUT = 0x20300000;
+    u8 *t = mem::paddr_ptr(TEX);
+    // three contents: red over blue, all red, all blue
+    const auto fill = [&](int n) {
+        for (u32 y = 0; y < 8; y++)
+            for (u32 x = 0; x < 8; x++) {
+                const u32 c = n == 1 || (n == 0 && y < 4) ? rgba(255, 0, 0, 255) : rgba(0, 0, 255, 255);
+                u8 *p = t + ref_morton(x, y) * 4;
+                p[0] = c >> 24; p[1] = c >> 16; p[2] = c >> 8; p[3] = c;
+            }
+        invalidate_memory(TEX, 256);
+    };
+    const auto bytes = [&] {  // as the names have them: as stored, or by rows from the bottom one
+        std::vector<u8> b(256);
+        for (u32 y = 0; y < 8; y++)
+            for (u32 x = 0; x < 8; x++) memcpy(&b[new_hash ? ref_morton(x, y) * 4 : ((7 - y) * 8 + x) * 4], t + ref_morton(x, y) * 4, 4);
+        return b;
+    };
+    const fs::path dir = fs::temp_directory_path() / (new_hash ? "texpack-new" : "texpack-old"), in = dir / "world 1";
+    fs::remove_all(dir);
+    fs::create_directories(in);
+    const auto file = [](const fs::path &p, const char *text) {
+        FILE *f = fopen(p.string().c_str(), "wb");
+        fputs(text, f);
+        fclose(f);
+    };
+    fill(0);
+    file(in / pack_name(bytes(), "0"), "32 32");
+    fill(1);
+    file(in / pack_name(bytes(), "0"), "damaged");
+    file(in / "tex1_8x8_1234_99.png", "32 32");
+    file(in / "readme.txt", "");
+    file(dir / "pack.json", new_hash ? "{\"options\": {\"use_new_hash\": true, \"flip_png_files\": true}}" : "{\"options\": {\"use_new_hash\" : false}}");
+    static std::atomic<int> reads{0};
+    static std::atomic<bool> hold{true};
+    g_read_png = [](const std::string &path, u32 &w, u32 &h, std::vector<u32> &px) {
+        while (hold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        FILE *f = fopen(path.c_str(), "rb");
+        const bool ok = f && fscanf(f, "%u %u", &w, &h) == 2;
+        if (f) fclose(f);
+        if (ok) px.assign((size_t)w * h, rgba(255, 255, 255, 255)), std::fill_n(px.begin(), px.size() / 2, rgba(0, 255, 0, 255));
+        reads++;
+        return ok;
+    };
+    CHECK(texpack_open(dir.string()) == 2, "textures in the pack: %u", texpack_count());
+
+    const auto draw = [&](u32 &top, u32 &bottom) {
+        Cmd c;
+        textured_quad(c, TEX);
+        c.run();
+        display_transfer(FB, OUT, FBW | FBH << 16, FBW | FBH << 16, 0);
+        flush();
+        const u8 *o = mem::paddr_ptr(OUT);
+        const auto at = [&](u32 y) { const u8 *p = o + (y * FBW + 16) * 4; return rgba(p[3], p[2], p[1], 0); };
+        top = at(4), bottom = at(28);
+    };
+    const auto wait = [](int n) {
+        for (int i = 0; reads < n && i < 5000; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    };
+    const u32 red = rgba(255, 0, 0, 0), blue = rgba(0, 0, 255, 0), green = rgba(0, 255, 0, 0), white = rgba(255, 255, 255, 0);
+    u32 a, b;
+    fill(0);
+    draw(a, b);
+    CHECK(a == red && b == blue, "before: %06x %06x", a, b);
+    hold = false;
+    wait(1);
+    draw(a, b);
+    CHECK(a == green && b == white, "from the pack: %06x %06x", a, b);
+    fill(2);
+    draw(a, b);
+    CHECK(a == blue && b == blue, "a content that is not in the pack: %06x %06x", a, b);
+    fill(1);
+    draw(a, b);
+    wait(2);
+    draw(a, b);
+    CHECK(a == red && b == red, "a damaged picture: %06x %06x", a, b);
+    fill(0);
+    draw(a, b);
+    CHECK(a == green && b == white && reads == 2, "back, without reading it again: %06x %06x, %d", a, b, reads.load());
+    texpack_enable(false);
+    draw(a, b);
+    CHECK(a == red && b == blue, "turned off: %06x %06x", a, b);
+    texpack_enable(true);
+    draw(a, b);
+    CHECK(a == green && b == white, "on again: %06x %06x", a, b);
+    fs::remove_all(dir);
+    printf("%d/%d checks passed\n", checks - failures, checks);
+    fflush(stdout);
+    _Exit(failures ? 1 : 0);  // (the reading threads are still there)
+}
+
 int main(int argc, char **argv) {
-    setenv("GPU_BACKEND", "sw", 0);  // the unit tests check the software renderer bit-exactly
+    const bool packs = argc > 1 && std::string(argv[1]) == "texpack";
+    if (packs) setenv("GPU_SYNC_SHADERS", "1", 0);
+    setenv("GPU_BACKEND", packs ? "vulkan" : "sw", 0);  // the unit tests check the software renderer bit-exactly
     mem::init();
     init();
     if (argc > 1 && std::string(argv[1]) == "bench") return bench(argc > 2 ? atoi(argv[2]) : 10);
+    if (packs) return test_texpack(argc > 2);
     test_float_formats();
     test_morton_and_decode();
     test_etc1();

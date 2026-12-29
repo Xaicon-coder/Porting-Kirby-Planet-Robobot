@@ -55,6 +55,8 @@ jobs:
           git clone -q --depth 1 -b v1.4.309 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/vh"
           cmake -S "$RUNNER_TEMP/vh" -B "$RUNNER_TEMP/vh-b" && sudo cmake --install "$RUNNER_TEMP/vh-b"
           sudo ldconfig
+      - name: Pacchetti di texture
+        run: make -C engine/tools/gpu_test -j4 test-texpack
       - name: Istruzioni ARM a confronto con Unicorn
         working-directory: engine
         run: |

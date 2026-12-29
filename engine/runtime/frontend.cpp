@@ -26,6 +26,7 @@
 #include "goals.h"
 #include "rdoc_capture.h"
 #include "audio_iface.h"
+#include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "kernel.h"
 #include "loader.h"
@@ -305,6 +306,24 @@ static bool SDLCALL app_events(void *, SDL_Event *ev) {
 static void det_vblank();
 static void hid_tick();
 
+// a texture pack made for the emulators, from the textures folder beside settings.ini (or PLANETPORT_TEXTURES)
+static void open_texture_pack() {
+    gpu::g_read_png = [](const std::string &path, u32 &w, u32 &h, std::vector<u32> &px) {
+        SDL_Surface *s = SDL_LoadPNG(path.c_str());
+        SDL_Surface *c = s ? SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32) : nullptr;
+        SDL_DestroySurface(s);
+        if (!c) return false;
+        w = (u32)c->w, h = (u32)c->h;
+        px.resize((size_t)w * h);
+        for (u32 y = 0; y < h; y++) memcpy(&px[(size_t)y * w], (const u8 *)c->pixels + (size_t)y * c->pitch, (size_t)w * 4);
+        SDL_DestroySurface(c);
+        return true;
+    };
+    const char *own = getenv("PLANETPORT_TEXTURES");
+    gpu::texpack_enable(g_settings.texture_packs);
+    gpu::texpack_open(own ? own : kernel::config_root() + "/textures");
+}
+
 void frontend_init() {
     if (kernel::deterministic()) {
         // the same pictures every run: GPU work done before the game hears it is (transfers, shaders), at a fixed
@@ -367,6 +386,7 @@ void frontend_init() {
     if (gpu::scale()) scale_mode = gpu::scale_is_auto() ? 0 : gpu::scale();
     if (scale_mode == 0 && g_settings.scale) frontend_set_scale_mode(g_settings.scale);
     if (g_settings.tex_filter && !getenv("GPU_TEX_FILTER")) gpu::set_texture_filter(g_settings.tex_filter);
+    open_texture_pack();
     audio::set_volume(g_settings.volume / 100.0f);
     menu::init(window, renderer);
     touch::init(window, renderer);

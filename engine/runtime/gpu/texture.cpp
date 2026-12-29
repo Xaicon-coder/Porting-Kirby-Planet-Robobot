@@ -3,6 +3,7 @@
 #include <unordered_map>
 
 #include "gpu/pica.h"
+#include "gpu/texpack.h"
 
 namespace gpu {
 
@@ -207,6 +208,7 @@ const TexEntry *texcache_get(u32 addr, u32 w, u32 h, u32 fmt, u32 levels) {
             total_bytes += im.data.size() * 4;
         }
         e.hash = hv;
+        e.pack = texpack_count() ? texpack_find(p, e.lv[0].data.data(), w, h, fmt) : 0;
         g_tex_decode_ms += now_ms() - t0;
         g_tex_decodes++;
     }

@@ -45,6 +45,7 @@
 #include "gpu/pica.h"
 #include "gpu/vk_shaders.h"
 #include "gpu/vk_texfilter.h"
+#include "gpu/texpack.h"
 #include "gpu/vk_aicache.h"
 #include "gpu/vk_texai.h"
 #include "gpu/vk_texnet.h"
@@ -194,7 +195,7 @@ Cmd *cur = nullptr;
 std::vector<BufP> chunk_free;
 size_t chunk_off = 0;
 size_t chunk_last = SIZE_MAX;  // offset of the last slice taken from the current chunk (the only one arena_trim may shrink)
-constexpr size_t kChunkBytes = 4u << 20, kMaxFreeChunks = 16;
+constexpr size_t kChunkBytes = 4u << 20, kMaxFreeChunks = 16, kMaxFreeChunk = 16u << 20;
 VkQueryPool qpool = VK_NULL_HANDLE;
 constexpr u32 kQuerySlots = 256;
 u32 qnext = 0;
@@ -231,7 +232,7 @@ void reap(u64 done) {
             }
         }
         for (BufP &b : c->chunks)
-            if (chunk_free.size() < kMaxFreeChunks) chunk_free.push_back(std::move(b));
+            if (chunk_free.size() < kMaxFreeChunks && b->size <= kMaxFreeChunk) chunk_free.push_back(std::move(b));
         c->chunks.clear();
         c->ai_work = 0;
         vkResetCommandBuffer(c->cb, 0);
@@ -1072,6 +1073,7 @@ struct VTex {
     int req = 0;               // texture filter requested when it was made (0: none)
     u32 ul = 0;                // log2 of the upscale factor (0: not upscaled)
     u32 wraps = 0;             // wrap modes of the neighbourhood it was upscaled with
+    u64 pack = 0;              // it is this picture of the texture pack (0: it is the game's)
     int mode = 0;              // tf_encode's, that it was upscaled with
     size_t bytes = 0;          // GPU memory of an upscaled texture (with src and mid)
     u64 last_use = 0;          // flush_no
@@ -1528,6 +1530,56 @@ void verify_partial(const TexEntry *e, const VTex &m, u32 f, u32 u, u32 wraps) {
     }
 }
 
+// makes room for an upscaled texture of so many bytes: false if there is none
+bool tf_room(size_t bytes) {
+    if (tf_bytes + bytes <= tf_budget) return true;
+    for (auto it = tex_cache.begin(); it != tex_cache.end();)
+        if (it->second.bytes && it->second.last_use + 120 < flush_no) {
+            tf_bytes -= it->second.bytes;
+            it = tex_cache.erase(it);
+        } else {
+            ++it;
+        }
+    return tf_bytes + bytes <= tf_budget;
+}
+
+// the texture pack's picture for e, if it is read and there is room for it, becomes m's
+bool draw_pack(const std::string &key, VTex &m, const TexEntry *e) {
+    static u64 frame, full_until;
+    static size_t sent;  // in this frame: a screen's pictures come over a few frames, not all in one
+    if (const u64 now = g_frame.load(std::memory_order_relaxed); frame != now) frame = now, sent = 0;
+    if (sent > (32u << 20) || flush_no < full_until) return false;
+    const auto im = texpack_image(e->pack);
+    if (!im || im->w < e->w || im->h < e->h) return false;
+    const u32 ul = (u32)std::lround(std::log2(std::max((double)im->w / e->w, (double)im->h / e->h)));
+    const u32 levels = std::min(im->levels, ul + (u32)e->lv.size());
+    std::vector<VkBufferImageCopy> cp;
+    size_t bytes = 0;
+    for (u32 l = 0; l < levels; l++) {
+        const u32 w = std::max(1u, im->w >> l), h = std::max(1u, im->h >> l);
+        cp.push_back(buf_copy(bytes, w, h, VK_IMAGE_ASPECT_COLOR_BIT, l));
+        bytes += (size_t)w * h * 4;
+    }
+    m.last_use = flush_no;  // (tf_room must not take m away)
+    if (!tf_room(bytes)) {
+        full_until = flush_no + 120;
+        return false;
+    }
+    std::erase_if(ai_queue, [&](const AiWork &o) { return o.key == key; });
+    tf_bytes += bytes - m.bytes;
+    m = VTex{.hash = e->hash, .tex = make_img(im->w, im->h, VK_FORMAT_R8G8B8A8_UNORM, levels, kTexUsage), .ul = ul, .pack = e->pack,
+             .bytes = bytes, .last_use = flush_no, .changes = m.changes, .win_start = m.win_start, .win_changes = m.win_changes};
+    const Slice s = arena(bytes);
+    memcpy(s.p, im->px.data(), bytes);
+    for (VkBufferImageCopy &c : cp) c.bufferOffset += s.off;
+    VkCommandBuffer cb = rec();
+    barrier(cb);
+    vkCmdCopyBufferToImage(cb, s.buf->b, m.tex->img, VK_IMAGE_LAYOUT_GENERAL, (u32)cp.size(), cp.data());
+    sent += bytes;
+    if (g_stats) LOG("gpu vulkan: texture %08x %ux%u from the pack, %ux%u\n", e->addr, e->w, e->h, im->w, im->h);
+    return true;
+}
+
 // up: the unit sampling it, if it may be upscaled (2D / projected textures); *ul: log2 of the upscale factor
 const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 *ul = nullptr) {
     if (ul) *ul = 0;
@@ -1536,7 +1588,18 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     snprintf(key, sizeof key, "%08x:%u:%u:%u:%u", e->addr, e->w, e->h, e->fmt, e->levels);
     VTex &m = tex_cache[key];
     const int want = up ? tf_mode : 0;
-    if (m.tex && m.hash == e->hash && m.req == want) {
+    if (up && e->pack && texpack_on()) {
+        if (m.tex && m.hash == e->hash && m.pack == e->pack) {
+            m.last_use = flush_no;
+            if (ul) *ul = m.ul;
+            return m.tex.get();
+        }
+        if (draw_pack(key, m, e)) {
+            if (ul) *ul = m.ul;
+            return m.tex.get();
+        }
+    }
+    if (m.tex && m.hash == e->hash && m.req == want && !m.pack) {
         m.last_use = flush_no;
         if (ul) *ul = m.ul;
         return m.tex.get();
@@ -1547,7 +1610,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.last_use = flush_no;
     u32 nl = 0;
     while (nl < e->lv.size() && !e->lv[nl].data.empty() && e->lv[nl].w >= 1) nl++;
-    if (g_hd_video && up && e->fmt == 1 && e->w == kVideoW && e->h == kVideoH && nl == 1)
+    if (g_hd_video && want && e->fmt == 1 && e->w == kVideoW && e->h == kVideoH && nl == 1)
         if (const auto hd = g_hd_video(e->lv[0].data.data())) {
             tf_bytes -= m.bytes;
             m = VTex{.hash = e->hash, .tex = make_img(kHdVideoW, kHdVideoH, VK_FORMAT_R8G8B8A8_UNORM, 1, kTexUsage), .req = want,
@@ -1636,6 +1699,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.wraps = wraps;
     m.mode = mode;
     m.hash = e->hash;
+    m.pack = 0;
     m.src = m.mid = nullptr;
     m.prev.clear();
     m.prev.shrink_to_fit();
@@ -1645,16 +1709,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     size_t bytes = 0;
     for (u32 l = 0; l < nl + u; l++) bytes += (size_t)std::max(1u, (w * f) >> l) * std::max(1u, (h * f) >> l) * 4;
     if (keep) bytes += (size_t)w * h * 4 * (mode == kVkTfSharp && f == 4 ? 5 : 1);
-    if (f && tf_bytes + bytes > tf_budget) {
-        for (auto it = tex_cache.begin(); it != tex_cache.end();)
-            if (it->second.bytes && it->second.last_use + 120 < flush_no) {
-                tf_bytes -= it->second.bytes;
-                it = tex_cache.erase(it);
-            } else {
-                ++it;
-            }
-        if (tf_bytes + bytes > tf_budget) f = 0;
-    }
+    if (f && !tf_room(bytes)) f = 0;
     if (f && tf_ok) {
         ImgP t = make_img(w * f, h * f, VK_FORMAT_R8G8B8A8_UNORM, nl + u, kUpscaledUsage);
         // the decoded texture, upscaled from and copied below the upscaled levels
@@ -1686,7 +1741,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
             m.mid = mid;
             m.prev = e->lv[0].data;
         }
-        if (tf_mode == kVkTfAI && ai_mode && mode == kModeColour) ai_ask(key, m, e, src, f);
+        if (tf_mode == kVkTfAI && ai_mode && mode == kModeColour && !(e->pack && texpack_on())) ai_ask(key, m, e, src, f);
         if (ul) *ul = u;
         if (log_timing) {
             st_upscaled++;
@@ -3160,7 +3215,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                 const TexUnitState &t = ds.tex[k];
                 if (!ds.need_tex[k] || t.null_tex) continue;
                 // upscaling (texture filter): 2D and projected textures only (not cube or shadow maps)
-                const bool up = tf_mode && (k != 0 || t.type == 0 || t.type == 3);
+                const bool up = (tf_mode || texpack_on()) && (k != 0 || t.type == 0 || t.type == 3);
                 u32 ul = 0;
                 const Img *tex = nullptr;
                 if (t.surf) {

@@ -159,6 +159,7 @@ struct TexImage {
 struct TexEntry {
     u32 addr = 0, fmt = 0, w = 0, h = 0, levels = 0, size = 0;
     u64 hash = 0;
+    u64 pack = 0;  // the picture a texture pack has for it (gpu/texpack.h), 0: none
     u64 epoch = 0;
     u64 last_use = 0;
     bool stale = true;

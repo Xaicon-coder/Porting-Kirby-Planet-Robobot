@@ -124,6 +124,10 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
   massimo 1 GB), e non si distribuiscono. Le scritte passano per una piccola rete nostra (`vk_texnet.cpp`), che tiene
   aperti i vuoti e interi i tratti sottili: ha imparato da caratteri liberi, mai da un gioco, con gli strumenti di
   `planetport/texture`. I filmati non convertiti e le texture che cambiano di continuo hanno un filtro più leggero.
+- **Pacchetti di texture.** Chi ha un pacchetto fatto per gli emulatori (file `tex1_<misure>_<codice>_<formato>.png`, con
+  il suo `pack.json`) lo mette nella cartella `textures`, accanto a `settings.ini`: quei disegni prendono il posto di
+  quelli del gioco, con qualsiasi grafica (`texture_packs=0` li spegne). Solo Vulkan e solo PNG; il codice è in
+  `engine/runtime/gpu/texpack.cpp`. PlanetPort non contiene e non distribuisce pacchetti.
 - **Filmati in Full HD.** `planetport/filmati/converti.py` crea una copia dei filmati con Real-ESRGAN, sul computer di
   chi gioca e dal suo dump; il gioco la mostra al posto dell'originale (solo Vulkan) e serve ffmpeg. Le copie non si
   distribuiscono.
