@@ -1,6 +1,6 @@
-// Redrawing of the game's textures by an image network, in the Vulkan backend (runtime/gpu/vk_texai.cpp):
-// realesr-animevideov3 of Real-ESRGAN (third_party/realesrgan), 4x, on the player's own GPU while they play. vulkan.cpp
-// runs it a few rows at a time over the frames, then puts its image in place of the filter's.
+// Redrawing of the game's textures by an image network, in the Vulkan backend: Real-ESRGAN's x4plus-anime, or its
+// lighter animevideov3 on GPUs with less to spare (third_party/realesrgan). 4x, on the player's own GPU while they
+// play: vulkan.cpp runs the passes a few rows at a time over the frames, then puts the image in place of the filter's.
 #pragma once
 #include <string>
 #include <vector>
@@ -8,26 +8,38 @@
 #include "rt.h"
 
 namespace gpu {
-// the network's convolutions, then: how far each texel ended up from the game's; the mix with the interpolated
-// texture; the correction that brings its average back to the game's; the copy into the image (4x or 2x)
-constexpr u32 kVkAiConvs = 18;
-enum VkAiStep { kVkAiFirst, kVkAiHidden, kVkAiLast, kVkAiError, kVkAiMix, kVkAiBack, kVkAiStore, kVkAiKernels };
-constexpr u32 kVkAiPasses = kVkAiConvs + 4;  // over each plane (colour, alpha); then kVkAiStore
-constexpr u32 kVkAiTexelBytes = 128;         // of a source texel, in each of the two working buffers
-constexpr u32 kVkAiResultBytes = 64;         // ...in the result: its 4x4 texels, RGBA8
-constexpr VkAiStep vk_ai_step(u32 pass) {
-    return pass == 0 ? kVkAiFirst : pass + 1 < kVkAiConvs ? kVkAiHidden : (VkAiStep)(pass - kVkAiConvs + 1 + kVkAiLast);
-}
+// what the passes read and write
+enum VkAiBuf : u8 {
+    kVkAiResult,          // the 4x4 RGBA8 texels of each source texel
+    kVkAiFeatA, kVkAiFeatB,  // the features of each source texel
+    kVkAiSkip,            // features kept for later passes
+    kVkAiStrip1, kVkAiStrip2, kVkAiStrip3,  // features at 2x, 4x and 4x of a strip of rows
+    kVkAiBufs
+};
+constexpr u32 kVkAiStripRows = 8;  // source rows done at a time at 2x and 4x (one more on each side is computed for them)
+struct VkAiPass {
+    u32 shader = 0;       // in VkAiNet::shaders
+    VkAiBuf aux = kVkAiResult, in = kVkAiFeatA, out = kVkAiFeatB;
+    u32 scale = 1;        // of what it computes
+    bool strip = false;   // consecutive strip passes are repeated together, strip after strip
+    u32 base = 0;         // its first uvec4 in the weights
+    double cost = 0;      // multiplications for a source texel (roughly, for those after the network)
+};
 struct VkAiPush {
     u32 sw, sh, wrap_s, wrap_t;
-    u32 row;     // the band's first row
+    s32 row;    // the first row (source texels; a strip's may be outside)
     u32 rows;
-    u32 plane;   // 0 colour, 1 alpha, 2 luminance (a grey image); + 4: the first plane done of the texture
-    u32 base;    // the convolution's first uvec4 in the weights; kVkAiStore: the upscale factor
+    u32 plane;  // 0 colour, 1 alpha, 2 luminance (a grey image); + 4: the first plane done of the texture
+    u32 base;   // VkAiPass's; the store shader: the upscale factor
 };
-// The compute shader of a step: the source texture2D at binding 0, the rgba8 output image2D at 1 (kVkAiStore), the
-// result at 2, the weights at 3, the working buffer read at 4 and written at 5. Groups of 8x4 source texels.
-std::string vk_texai_glsl(VkAiStep k);
-std::vector<u32> vk_texai_weights();  // as the shaders read them (empty: not readable)
-u32 vk_texai_offset(u32 conv);        // uvec4s
+struct VkAiNet {
+    const char *name = "";
+    // GLSL: the source texture2D at binding 0, the output rgba8 image2D at 1 (store only), aux at 2, the weights at 3,
+    // in at 4, out at 5; groups of 8x4 texels
+    std::vector<std::string> shaders;
+    std::vector<VkAiPass> passes;  // over each plane; then the store shader (the last one), result to image
+    std::vector<u32> weights;      // as the shaders read them (empty: not usable)
+    u32 bytes[kVkAiBufs] = {};     // of each buffer, for a source texel (strips: of those of a strip)
+};
+VkAiNet vk_ai_net(bool strong);
 }  // namespace gpu

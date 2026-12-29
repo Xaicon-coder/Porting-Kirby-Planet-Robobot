@@ -62,6 +62,8 @@ def esegui(programma, dati, cartella, gpu, **altro):
     r = subprocess.run([programma, dati], cwd=cartella, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        timeout=240, text=True, errors='replace')
     print(r.stdout)
+    with open(os.path.join(cartella, 'registro.txt'), 'w', encoding='utf-8') as f:
+        f.write(r.stdout)
     if r.returncode:
         sys.exit('ERRORE: il programma è uscito con codice %d' % r.returncode)
     if '[lazy]' in r.stdout:
@@ -134,6 +136,13 @@ def prova_vulkan(programma, dati, base, errori):
             errori.append('i due schermi non hanno la stessa risoluzione: %s, %s' % (sopra[:2], sotto[:2]))
         netti[filtro] = grigi(sopra, 8, 72)
         forma[filtro] = errore_segno(sopra)
+    # le reti dell'upscaling AI: che partano, e che la partita vada avanti mentre lavorano
+    for rete, nome in (('strong', 'x4plus-anime'), ('light', 'animevideov3')):
+        c = os.path.join(base, 'ai-' + rete)
+        esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='4', GPU_MSAA='1', GPU_TEX_FILTER='3',
+               GPU_TF_AI='1', GPU_TF_AI_NET=rete)
+        if 'image network %s ready' % nome not in open(os.path.join(c, 'registro.txt'), encoding='utf-8').read():
+            errori.append("l'upscaling AI (%s) non parte" % nome)
     print('Pixel sfumati nel segno: %d, con upscaling %d' % (netti['0'], max(netti['1'], netti['2'])))
     if max(netti['1'], netti['2']) * 2 > netti['0']:
         errori.append("l'upscaling non rende netti i contorni")
