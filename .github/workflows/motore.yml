@@ -71,6 +71,8 @@ jobs:
         run: python3 planetport/prova_obiettivi.py --immagini prova-obiettivi
       - name: Filmati in Full HD
         run: python3 planetport/filmati/prova_filmati.py
+      - name: Attese brevi del kernel
+        run: python3 planetport/prova_attese.py
       - name: Comandi di movimento
         run: python3 planetport/prova_movimento.py
       - name: Preparazione guidata, dal dump al gioco
@@ -107,6 +109,10 @@ jobs:
             libvpx:p opus:p miniupnpc:p
       - name: Ricompilazione ed esecuzione
         run: python3 planetport/prova.py prova3ds.3dsx --gpu sw --immagini prova-windows
+      - name: Attese brevi del kernel
+        run: |
+          python3 planetport/prova_attese.py vecchia || true
+          python3 planetport/prova_attese.py
       - name: Launcher, controller e aggiornamenti
         run: python3 planetport/prova_launcher.py --immagini prova-launcher
       - name: Obiettivi

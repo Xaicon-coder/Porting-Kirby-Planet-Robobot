@@ -9,6 +9,7 @@
 #include <chrono>
 #include <set>
 
+#include "alarm.h"
 #include "loader.h"
 #include "platform.h"
 #include "service.h"
@@ -120,7 +121,7 @@ u64 system_tick() {
 // timeouts run on a host thread
 struct TimeoutQueue {
     std::multimap<u64, std::function<void()>> q;
-    std::condition_variable cv;
+    Alarm &alarm = *new Alarm;  // (its thread may still wait on it while the process exits)
     std::thread th;
 };
 static TimeoutQueue tq;
@@ -135,28 +136,26 @@ void set_clock_speed(u32 pct) {
         clock_rbase = real_ns();
         clock_pct = pct;
     }
-    tq.cv.notify_one();  // pending timeouts now fall due at another real time
+    tq.alarm.ring();  // pending timeouts now fall due at another real time
 }
 
 void add_timeout(u64 deadline, std::function<void()> fn) {
     // (the thread waits for the earliest deadline: a later one changes nothing for it)
     const bool earliest = tq.q.empty() || deadline < tq.q.begin()->first;
     tq.q.emplace(deadline, std::move(fn));
-    if (earliest) tq.cv.notify_one();
+    if (earliest) tq.alarm.ring();
 }
 
 static void timeout_thread() {
     platform::set_thread_name("timeouts");
     Lock lk(kmutex);
     for (;;) {
-        if (tq.q.empty()) {
-            tq.cv.wait(lk);
-            continue;
-        }
-        u64 t = tq.q.begin()->first;
-        u64 n = now_ns();
+        const u64 t = tq.q.empty() ? Alarm::kNever : tq.q.begin()->first, n = now_ns();
         if (t > n) {
-            tq.cv.wait_for(lk, std::chrono::nanoseconds(to_real(t - n)));
+            const u64 ns = t == Alarm::kNever ? t : to_real(t - n);
+            lk.unlock();  // (an earlier timeout added from here on rings the alarm, which remembers it)
+            tq.alarm.wait(ns);
+            lk.lock();
             continue;
         }
         auto fn = std::move(tq.q.begin()->second);
