@@ -74,20 +74,22 @@ def esegui(programma, dati, cartella, gpu, **altro):
 
 def prova_schermi(programma, dati, base, errori):
     """Con i due schermi in vista quello superiore resta in alto, anche premendo Tab; con uno solo Tab li scambia."""
-    for prima, dopo in ((0, 0), (1, 4)):
-        c = os.path.join(base, 'schermi-%d' % prima)
+    # (gli schermi invertiti da una versione vecchia tornano diritti una volta; quelli scelti dopo restano)
+    vecchie, nuove = 'item_stacks=0\n', 'item_stacks=0\nlayout_kept=1\n'
+    for i, (prima, dopo, altre) in enumerate(((0, 0, ''), (1, 4, nuove), (5, 0, vecchie), (5, 5, nuove))):
+        c = os.path.join(base, 'schermi-%d' % i)
         comandi, opzioni = os.path.join(c, 'comandi.txt'), os.path.join(c, 'save', TITOLO, 'settings.ini')
         os.makedirs(os.path.dirname(opzioni))
         with open(comandi, 'w', newline='\n') as f:
             f.write('KEY F11\nKEY Tab\n')  # (F11 fa scrivere le impostazioni)
         if prima:  # (0 è quella di chi non ha ancora impostazioni)
             with open(opzioni, 'w') as f:
-                f.write('layout=%d\n' % prima)
+                f.write('layout=%d\n%s' % (prima, altre))
         esegui(programma, dati, c, 'sw', RECOMP_LIVE=comandi)
         with open(opzioni) as f:
             righe = f.read().split()
         if 'fullscreen=1' not in righe or 'layout=%d' % dopo not in righe:
-            errori.append('Tab con la disposizione %d: attesa %d, impostazioni %s' % (prima, dopo, righe[:12]))
+            errori.append('Tab con la disposizione %d (' % prima + ' '.join(altre.split()) + '): attesa %d, impostazioni %s' % (dopo, righe[:12]))
 
 
 def leggi(cartella, fotogrammi=180):

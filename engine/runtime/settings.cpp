@@ -105,6 +105,9 @@ void settings_load() {
     s.updates = std::clamp(s.updates, 0, 2);
     s.scale = std::clamp(s.scale, 0, 9);
     s.fps = s.fps > 60 ? 120 : 60;
+    // up to 0.1.1 a press of Tab, or a click of the right stick, saved the two screens upside down: put right once, in a
+    // file that the program wrote then
+    if (s.layout == 5 && kv.count("item_stacks") && !kv.count("layout_kept")) s.layout = 0;
     s.layout = std::max(s.layout, 0);  // (the frontend clamps it to its layouts)
     s.speed = std::clamp(s.speed, 25, 400);
     s.volume = std::clamp(s.volume, 0, 100);
@@ -128,7 +131,7 @@ void settings_save() {
     const Settings &s = g_settings;
     std::ofstream f(settings_path());
     f << "# written by the in-game menu (F1)\n"
-      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout
+      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout << "\nlayout_kept=1"
       << "\nfullscreen=" << s.fullscreen << "\nsplit=" << s.split << "\nfullscreen2=" << s.fullscreen2
       << "\nwindow=" << s.geom[0] << ',' << s.geom[1] << ',' << s.geom[2] << ',' << s.geom[3]
       << "\nwindow2=" << s.geom2[0] << ',' << s.geom2[1] << ',' << s.geom2[2] << ',' << s.geom2[3] << "\nspeed=" << s.speed << "\nvolume=" << s.volume
