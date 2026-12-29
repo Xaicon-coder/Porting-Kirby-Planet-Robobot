@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #include <shlobj.h>
 
 #include <cstdio>
@@ -129,6 +130,13 @@ void set_thread_name(const char *name) {
 
 // (not measured on Windows yet)
 std::string thread_cpu_report(double) { return ""; }
+
+MemoryPeak memory_peak() {
+    PROCESS_MEMORY_COUNTERS m{};
+    m.cb = sizeof m;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m)) return {};
+    return {m.PeakPagefileUsage, m.PeakWorkingSetSize};
+}
 
 // Thread sampling (thread dumps): not on Windows yet. A real one would SuspendThread + GetThreadContext +
 // RtlVirtualUnwind; the dumps then show no guest functions, which nothing depends on.

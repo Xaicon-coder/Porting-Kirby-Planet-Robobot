@@ -57,6 +57,8 @@ void rt_exit(int code) {
 #ifdef RECOMP_PGO_GENERATE
     __llvm_profile_write_file();  // (_exit skips the exit handler that writes it)
 #endif
+    const platform::MemoryPeak m = platform::memory_peak();
+    LOG("[memory] at most %llu MB committed, %llu MB in RAM\n", (unsigned long long)(m.committed >> 20), (unsigned long long)(m.ram >> 20));
     _exit(code);
 }
 

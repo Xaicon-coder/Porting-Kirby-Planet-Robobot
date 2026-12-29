@@ -10,6 +10,7 @@
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
 #include <pthread/qos.h>
+#include <sys/resource.h>
 #include <sys/ucontext.h>
 
 namespace platform {
@@ -52,6 +53,11 @@ void set_thread_interactive() { pthread_set_qos_class_self_np(QOS_CLASS_USER_INT
 void set_thread_name(const char *name) { pthread_setname_np(name); }
 
 std::string thread_cpu_report(double) { return ""; }
+
+MemoryPeak memory_peak() {
+    rusage u{};
+    return {0, getrusage(RUSAGE_SELF, &u) ? 0 : (uint64_t)u.ru_maxrss};
+}
 
 uint64_t thread_handle(pthread_t t) { return pthread_mach_thread_np(t); }
 

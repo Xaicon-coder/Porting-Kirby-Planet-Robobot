@@ -6,6 +6,7 @@
 #include <execinfo.h>
 #include <semaphore.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <ucontext.h>
 #include <unistd.h>
 
@@ -164,6 +165,11 @@ void sample_init() {
     });
 }
 }  // namespace
+
+MemoryPeak memory_peak() {
+    rusage u{};
+    return {0, getrusage(RUSAGE_SELF, &u) ? 0 : (uint64_t)u.ru_maxrss * 1024};
+}
 
 uint64_t thread_handle(pthread_t t) {
     sample_init();

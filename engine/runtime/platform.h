@@ -67,6 +67,12 @@ void set_thread_name(const char *name);
 // CPU time each named thread used since the last call, in ms per second of span_s, busiest first ("gx 312,
 // guest-00100000 508, ..."; threads sharing a name are added up, idle ones left out; "" where not supported)
 std::string thread_cpu_report(double span_s);
+// The most memory this process has had, in bytes: committed (what counts against the PC's RAM plus page file, touched
+// or not; 0 where not known) and in RAM
+struct MemoryPeak {
+    uint64_t committed, ram;
+};
+MemoryPeak memory_peak();
 // Sampling another thread's stack (thread dumps show the guest functions a thread is in): a handle for the thread
 // (0: none), whether it is the calling one, and the return addresses on its stack, innermost first (pc first)
 uint64_t thread_handle(pthread_t t);
