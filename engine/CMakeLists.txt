@@ -222,7 +222,7 @@ else()
   target_link_libraries(${APP} PRIVATE SDL3::SDL3 PkgConfig::FONTS CURL::libcurl OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
   if(WIN32)
     # dlfcn-win32 (dlopen/dlsym/dladdr); the POSIX calls MinGW lacks (runtime/compat_win32.h) in every C++ file
-    target_link_libraries(${APP} PRIVATE dl)
+    target_link_libraries(${APP} PRIVATE dl winmm)
     target_compile_options(${APP} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/runtime/compat_win32.h>")
   endif()
   if(WIN32)
