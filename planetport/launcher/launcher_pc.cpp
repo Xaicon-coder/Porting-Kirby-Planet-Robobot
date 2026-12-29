@@ -670,12 +670,15 @@ std::vector<Riga> righe(int scheda) {
         an.riavvio = true;
         r.push_back(an);
         Riga tf;
-        const char *const filtri[] = {T("Originali", "Original"), T("Pixel netti", "Sharp pixels"), T("Contorni lisci", "Smooth contours")};
-        tf.nome = T("Upscaling delle texture", "Texture upscaling");
-        tf.valore = filtri[std::clamp(s.tex_filter, 0, 2)];
-        tf.nota = T("Ridisegna in grande le piccole immagini del gioco. Le scritte restano nitide in entrambi i modi.",
-                    "Redraws the game's small pictures larger. Lettering is crisp either way.");
-        tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
+        const char *const scelte[] = {T("Originali", "Original"), "Full HD", "4K", T("Pacchetto", "Pack")};
+        tf.nome = T("Texture", "Textures");
+        tf.valore = scelte[texture_choice(s)];
+        tf.nota = texture_choice(s) == 3
+                      ? T("Usa i file PNG che metti nella cartella textures; quelli che mancano sono ridisegnati in 4K. PlanetPort non ne include.",
+                          "Uses the PNG files you put in the textures folder; what is missing is redrawn in 4K. PlanetPort includes none.")
+                      : T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.",
+                          "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card.");
+        tf.cambia = [](int d) { set_texture_choice(g_settings, (texture_choice(g_settings) + d + 4) % 4); };
         r.push_back(tf);
         if (s.tex_filter || filmati_convertiti()) {
             r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,

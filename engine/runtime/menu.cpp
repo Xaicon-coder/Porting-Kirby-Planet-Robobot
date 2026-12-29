@@ -17,6 +17,7 @@
 #include "coop.h"
 #include "freecam.h"
 #include "goals.h"
+#include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "kirby2.h"
 #include "lang.h"
@@ -201,6 +202,8 @@ void apply(const Settings &old) {
     const Settings &s = g_settings;
     if (s.scale != old.scale) frontend_set_scale_mode(s.scale);
     if (s.tex_filter != old.tex_filter) gpu::set_texture_filter(s.tex_filter);
+    if (s.texture_size != old.texture_size) gpu::set_texture_size(s.texture_size);
+    if (s.texture_packs != old.texture_packs) gpu::texpack_enable(s.texture_packs);
     if (s.layout != old.layout) frontend_set_layout(s.layout);
     if (s.split != old.split) frontend_set_split(s.split);
     if (s.fullscreen != old.fullscreen) frontend_set_fullscreen(s.fullscreen);
@@ -439,13 +442,15 @@ std::vector<Row> rows(Page p) {
         r.push_back({T("Filtro delle texture", "Texture filtering"), s.aniso > 1 ? std::to_string(s.aniso) + T("× anisotropico", "× anisotropic") : T("Normale", "Standard"),
                      s.aniso != at_launch.aniso ? T("Vale dopo un riavvio.", "Applies after a restart.") : "",
                      [&s](int d) { cycle(s.aniso, {1, 2, 4, 8, 16}, d); }});
-        if (gpu::texture_filter_count() > 1)
-            r.push_back({T("Upscaling delle texture", "Upscale textures"), s.tex_filter == 1 ? T("Pixel netti", "Sharp pixels") : s.tex_filter == 2 ? T("Contorni lisci", "Smooth contours") : T("Originali", "Original"),
-                         T("Ridisegna in grande le piccole immagini del gioco: con pixel netti o con contorni lisci.", "Sharpens the game's small textures: Sharp for crisp cartoon edges, Smooth for softer art."),
-                         [&s](int d) {
-                             const int n = gpu::texture_filter_count();
-                             s.tex_filter = (s.tex_filter + d + n) % n;
-                         }});
+        if (gpu::texture_filter_count() > 1) {
+            static const char *const names[4] = {"Original", "Full HD", "4K", "Pack"};
+            const int c = texture_choice(s);
+            r.push_back({T("Texture", "Textures"), c == 0 ? T("Originali", "Original") : c == 3 ? T("Pacchetto", "Pack") : names[c],
+                         c == 3 ? (gpu::texpack_count() ? T("Le immagini del tuo pacchetto; quelle che mancano sono ridisegnate in 4K.", "Your pack's pictures; what it lacks is redrawn in 4K.")
+                                                        : T("Nessun pacchetto: metti i file PNG nella cartella textures e riavvia.", "No pack found: put its PNG files in the textures folder and restart."))
+                                : T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.", "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card."),
+                         [&s](int d) { set_texture_choice(s, (texture_choice(s) + d + 4) % 4); }});
+        }
 #if !HOST_MOBILE
         r.push_back({T("Finestre separate", "Separate windows"), s.split ? T("Una per schermo", "One per screen") : T("Spento", "Off"),
                      T("Per mettere i due schermi su due monitor. F11 porta a schermo intero la finestra in uso.", "Put each screen on its own display; F11 makes the window you are in fullscreen."), [&s](int) {

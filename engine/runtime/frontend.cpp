@@ -385,6 +385,7 @@ void frontend_init() {
     audio::init();
     if (gpu::scale()) scale_mode = gpu::scale_is_auto() ? 0 : gpu::scale();
     if (scale_mode == 0 && g_settings.scale) frontend_set_scale_mode(g_settings.scale);
+    gpu::set_texture_size(g_settings.texture_size);
     if (g_settings.tex_filter && !getenv("GPU_TEX_FILTER")) gpu::set_texture_filter(g_settings.tex_filter);
     open_texture_pack();
     audio::set_volume(g_settings.volume / 100.0f);

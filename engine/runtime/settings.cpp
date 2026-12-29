@@ -83,6 +83,7 @@ void settings_load() {
     num("hud", s.hud);
     num("texture_graphics", s.tex_filter);  // (a new key: the 3DS's by default, whatever "texture_upscaling" said)
     num("texture_packs", s.texture_packs);
+    num("texture_size", s.texture_size);
     num("video_upscaling", s.video_upscaling);
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
@@ -140,7 +141,7 @@ void settings_save() {
       << "\nforgive_unsaved=" << s.forgive_unsaved
       << "\npip=" << s.pip << "\npip_corner=" << s.pip_corner << "\npip_x=" << s.pip_x << "\npip_y=" << s.pip_y
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
-      << "\ntexture_graphics=" << s.tex_filter << "\ntexture_packs=" << s.texture_packs << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
+      << "\ntexture_graphics=" << s.tex_filter << "\ntexture_packs=" << s.texture_packs << "\ntexture_size=" << s.texture_size << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nmotion=" << s.motion << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
       << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates

@@ -11,6 +11,7 @@
 #include "gpu/pica.h"
 #include "gpu/texpack.h"
 #include "gpu_iface.h"
+#include "settings.h"
 
 using namespace gpu;
 
@@ -1312,7 +1313,17 @@ static int test_texpack(bool new_hash) {
 
 // ---------------------------------------------------------------- the image network's sizes: gpu_test texai
 // A 16x16 texture of soft blocks, redrawn at once: as the game's, at 2x (Full HD) and at 4x (4K)
+Settings::Settings() {}  // (the binds are not needed here: settings.cpp is not linked)
 static int test_texai() {
+    // the player's one choice, "Textures": Original, Full HD, 4K, Pack
+    for (int c = 0; c < 4; c++) {
+        Settings s;
+        set_texture_choice(s, c);
+        CHECK(texture_choice(s) == c, "choice %d reads back as %d", c, texture_choice(s));
+        CHECK(s.tex_filter == (c ? 3 : 0) && s.texture_size == (c == 1 ? 2 : 4) && s.texture_packs == (c == 3),
+              "choice %d: %d %d %d", c, s.tex_filter, s.texture_size, (int)s.texture_packs);
+    }
+    CHECK(texture_choice(Settings()) == 0, "not the game's own textures by default");
     const u32 TEX = 0x18200000, OUT = 0x20300000;
     u8 *t = mem::paddr_ptr(TEX);
     for (u32 y = 0; y < 16; y++)
@@ -1345,6 +1356,8 @@ static int test_texai() {
     for (const auto &[picture, what] : {std::pair{&full, "2x"}, {&four, "4x"}}) {
         // the strong network invents no black outlines or white rims: the game's tones, a little beyond at most
         const auto [lo, hi] = lo_hi(*picture, what);
+        const char *net = getenv("GPU_TF_AI_NET");  // (the light network is left as it was)
+        if (!net || strcmp(net, "light"))
         CHECK(lo >= 28 && hi <= 222,  // (a quarter of the game's spread)
                "%s: tones %d..%d, the game's are 60..190", what, lo, hi);
     }

@@ -43,7 +43,8 @@ struct Settings {
     // how the game's textures look (gpu::texture_filter_name): 0 as on the 3DS, 3 redrawn by the image network (what
     // the backend has instead, where it cannot); 1 and 2, plain filters, are not in the menus
     int tex_filter = 0;
-    bool texture_packs = true;    // the pictures of an emulator's texture pack, if the player has put one in textures/
+    bool texture_packs = false;   // the pictures of an emulator's texture pack, if the player has put one in textures/
+    int texture_size = 4;         // how much larger the network draws them: 2 (Full HD) or 4 (4K)
     bool video_upscaling = true;  // ...of videos too, with a gentler filter (Vulkan)
     bool stack_items = true;   // stacks in the pockets, for games whose profile has them (runtime/stacks.cpp)
     bool free_camera = true;       // the right stick turns the camera, for games whose profile has it (freecam.cpp)
@@ -61,6 +62,15 @@ struct Settings {
     bool story_choice = false;     // the game asks which story after its title (story_choice.h; applies at launch)
     int story = 0;                 // story::Mode, for games with a hard story (applies at launch)
 };
+
+// The one choice the menus show, "Textures": 0 the game's own, 1 Full HD, 2 4K (the network's 2x and 4x), 3 the
+// player's pack (what it does not have is drawn at 4K)
+inline int texture_choice(const Settings &s) { return s.texture_packs ? 3 : !s.tex_filter ? 0 : s.texture_size == 2 ? 1 : 2; }
+inline void set_texture_choice(Settings &s, int c) {
+    s.tex_filter = c ? 3 : 0;
+    s.texture_size = c == 1 ? 2 : 4;
+    s.texture_packs = c == 3;
+}
 
 extern Settings g_settings;
 
