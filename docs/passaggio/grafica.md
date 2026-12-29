@@ -7,8 +7,8 @@ schermo unico, 3D, schermi larghi.
 ## Stato
 - **Upscaling AI:** in `main` (PR 32), non ancora pubblicato. Con Kirby circa 60 fps nel menu e all'inizio del primo livello,
   con circa 1 GB in più di memoria video. Non provati: resto del gioco, altre schede, rete leggera.
-- **Difetti dell'AI:** righe sottili irregolari, contorni troppo marcati, macchioline sulla roccia. La correzione è vista solo
-  su due immagini, in Python (ramo `claude/project-thread-fxkjnk`, `planetport/texture/prove-ai/README.md`). Aperti anche uno
+- **Difetti dell'AI:** la correzione di contorni, righe sottili e macchioline è nel motore; con Kirby stelline del titolo e
+  ombre della mappa tornano come nell'originale (prima più grandi e più scure). Non ricontrollata la roccia. Aperti uno
   stacco tra due pezzi di terreno, scatti fino a 194 ms nelle scene della storia, lettere spigolose in "Rimuovi abilità" e "Pausa".
 - **Texture HD (issue 29):** codice scritto ma **non nel repository**, per scelta del proprietario: va chiesto a lui (due
   patch da applicare sopra `a446992`). Provato solo con un pacchetto finto, 8 controlli su 8, driver software su Linux. Non
@@ -25,8 +25,7 @@ In `engine/runtime/`: `gpu/vulkan.cpp`, `gpu/vk_texai.*`, `gpu/vk_aicache.*`, `g
 `engine/tools/gpu_test/`. Le voci nei menu si concordano con l'area [launcher](launcher.md).
 
 ## Prossimo passo
-Portare in `vk_texai.cpp` la correzione dei difetti dell'AI, cambiare il numero di versione in `ai_ask` (`vulkan.cpp`),
-altrimenti si rileggono i disegni vecchi, e riprovare con Kirby. Poi, in ordine:
+Guardare con il proprietario la correzione dell'AI in movimento (fps e scatti non rimisurati). Poi, in ordine:
 
 1. texture HD: farsi dare le patch, verificare i nomi con il gioco vero, aprire la pull request;
 2. schermo unico: catturare lo schermo inferiore con un potere, nel robot, con un boss, in pausa, nella mappa e nei menu.

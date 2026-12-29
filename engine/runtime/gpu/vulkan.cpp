@@ -1394,7 +1394,7 @@ void ai_ask(const std::string &key, VTex &m, const TexEntry *e, const ImgP &src,
         return;
     }
     if (ai_cache_is_open()) {
-        const u32 id[] = {1 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
+        const u32 id[] = {2 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
         const u64 h[] = {hash_mem((const u8 *)d.data(), d.size() * 4), hash_mem((const u8 *)id, sizeof id)};
         a.file = hash_mem((const u8 *)h, sizeof h);
         a.stored = ai_cache_load(a.file, e->w, e->h);
