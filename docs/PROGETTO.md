@@ -105,7 +105,7 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 - **Salvataggi.** A ogni partita il motore ne fa una copia e tiene le ultime 5. Dal launcher se ne riprende una, di
   entrambe le storie: quello del momento resta tra le copie.
 
-- **Menu durante la partita.** Si apre con Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
+- **Menu durante la partita.** Si apre con F1 o Esc, con il tasto Home del controller o con Select e Start insieme. Grafica,
   schermi e comandi usano le stesse righe del launcher e cambiano subito, tranne poche voci che chiedono un riavvio.
 - **Obiettivi.** L'elenco è in `engine/runtime/goals_list.cpp`; `goals_robobot.cpp` li ricava dai progressi che il gioco
   tiene in memoria e nel salvataggio. Quelli raggiunti restano in `achievements.txt`, accanto

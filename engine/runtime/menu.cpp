@@ -29,6 +29,8 @@
 #include "swkbd.h"
 #include "text.h"
 #include "touch.h"
+#include "../../planetport/launcher/scena.h"
+#include "../../planetport/launcher/scritte.h"
 #ifdef PLANETPORT_LAUNCHER
 #include "../../planetport/launcher/launcher_pc.h"  // (the computers' settings: the same rows as the launcher's)
 #endif
@@ -76,6 +78,7 @@ struct Row {
     std::function<void(int)> change;  // value rows: left/right (-1/+1)
     std::function<void()> activate;   // action rows
     bool header = false;              // section title, not selectable
+    int star = -1;                    // a star before the label: 1 full, 0 empty
 };
 enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
 struct Level {
@@ -224,12 +227,13 @@ std::vector<Row> rows(Page p) {
     switch (p) {
     case MAIN:
         r.push_back({T("Riprendi", "Resume"), "", "", nullptr, [] { toggle(); }});
-        r.push_back({T("Grafica", "Graphics"), "", "", nullptr, [] { push(GRAPHICS); }});
+        r.push_back({T("Impostazioni", "Settings"), "",
 #ifdef PLANETPORT_LAUNCHER
-        r.push_back({T("Schermi", "Screens"), "", "", nullptr, [] { push(SCREENS); }});
-        r.push_back({T("Comandi", "Controls"), "", T("Tastiera e controller.", "Keyboard and controller."), nullptr, [] { push(CONTROLS); }});
+                     T("Grafica, schermi, velocità, audio e comandi.", "Graphics, screens, speed, audio and controls."),
+#else
+                     T("Grafica, velocità e audio.", "Graphics, speed and audio."),
 #endif
-        r.push_back({T("Velocità e audio", "Speed & audio"), "", "", nullptr, [] { push(SPEED); }});
+                     nullptr, [] { push(GRAPHICS); }});
         if (story::available()) {
             r.push_back({T("Storia", "Story"), s.story == story::HARD ? T("Difficile", "Hard") : T("Originale", "Original"),
                          s.story == story::HARD ? T("La stessa storia, molto più dura, con un salvataggio suo.", "The same story, much harder, with its own save.")
@@ -292,7 +296,7 @@ std::vector<Row> rows(Page p) {
         r.push_back({T("Avviso quando ne raggiungi uno", "Notice when you earn one"), onoff(s.goal_notices), "", [&s](int) { s.goal_notices = !s.goal_notices; }});
         for (const goals::Goal &g : goals::kGoals) {
             const time_t t = goals::earned(g);  // (selectable, so that the page scrolls)
-            r.push_back({T(g.it, g.en), t ? lang::date("%d %b %Y", *localtime(&t)) : std::to_string(g.points) + T(" punti", " points"), T(g.how_it, g.how_en), nullptr, [] {}});
+            r.push_back({T(g.it, g.en), t ? lang::date("%d %b %Y", *localtime(&t)) : std::to_string(g.points) + T(" punti", " points"), T(g.how_it, g.how_en), nullptr, [] {}, false, t ? 1 : 0});
         }
         break;
     case SAVES: {
@@ -542,82 +546,66 @@ const char *title(Page p) {
     return "";
 }
 
-// ---- layout (window pixels), shared by draw() and hit-testing; inside the safe area (clear of a phone's
-// camera cutout and home indicator)
+// ---- layout, shared by draw() and hit-testing: the launcher's pages (planetport/launcher), 1280 x 720 units of k pixels
+// centred in the window's height, over the paused game. A finger needs larger rows, and a narrow window (a phone held
+// upright) has each value under its label; the left edge stays clear of a phone's camera cutout.
 struct Layout {
-    float k, x, y, w, row_h, top, bottom;  // the rows go from y to bottom
+    float k, x, w;               // the column of the rows
+    float row_h, y, bottom;      // the rows go from y to bottom
+    float title, tabs, note;     // the middle of the title's line and of the tabs', the top of the note
+    float note_px;               // (units)
+    bool narrow;
+    float right() const { return x + w; }
+    float value_mid() const { return narrow ? x + w / 2 : right() - 113 * k; }
+    float value_room() const { return narrow ? w / k - 60 : 216; }  // (units, between the arrows)
 };
+// the small overlays' unit (frame rate, reminders, keyboard)
+float overlay_k() {
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
+    return std::clamp(std::min(ow / 640.0f, oh / 560.0f), 0.5f, 4.0f);
+}
+bool has_tabs();
 Layout layout() {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
-    const float d = SDL_GetWindowPixelDensity(win);
+    const float W = (float)ow, H = (float)oh, d = SDL_GetWindowPixelDensity(win);
     SDL_Rect sa;
-    if (!SDL_GetWindowSafeArea(win, &sa) || sa.w <= 0) sa = {0, 0, (int)(ow / d), (int)(oh / d)};
-    const float sx = sa.x * d, sy = sa.y * d, sw = sa.w * d, sh = sa.h * d;
+    if (!touch::enabled() || !SDL_GetWindowSafeArea(win, &sa) || sa.w <= 0) sa = {0, 0, (int)(W / d), (int)(H / d)};
+    const float left = sa.x * d, top = sa.y * d;
     Layout l;
-    l.k = std::clamp(std::min(sw / 640.0f, sh / 560.0f), 0.5f, 4.0f);
-    if (touch::enabled()) l.k = std::max(l.k * 1.2f, d);  // (rows at least 44 points high: a fingertip)
-    l.w = std::min(sw - 24 * l.k, 560 * l.k);
-    l.x = sx + (sw - l.w) / 2;
-    l.row_h = (touch::enabled() ? 44 : 40) * l.k;
-    if (touch::enabled()) {  // (a phone held sideways is short: little room around the rows)
-        l.top = sy + 12 * l.k;
-        l.y = l.top + 52 * l.k;
-        l.bottom = sy + sh - 30 * l.k;
-    } else {
-        l.top = sy + std::max(16 * l.k, sh * 0.08f);
-        l.y = l.top + 64 * l.k;
-        l.bottom = sy + sh - 70 * l.k;
+    l.k = std::max(0.4f, std::min(W / (W > 1.2f * H ? 1280 : 760), H / 720));
+    if (touch::enabled()) l.k = std::max(l.k, 0.85f * d);
+    const float k = l.k, tall = H / k;
+    l.x = left + (touch::enabled() ? 30 : 60) * k;
+    l.w = std::min(630 * k, sa.w * d - (touch::enabled() ? 60 : 120) * k);
+    l.narrow = l.w < 520 * k;
+    l.row_h = (l.narrow ? 70 : touch::enabled() ? 52 : 42) * k;
+    if (tall >= 719 && !touch::enabled()) {
+        const float o = H / 4 - 180 * k;  // (a tall window has more rows)
+        l.title = o + 49 * k, l.tabs = o + 92 * k, l.y = o + (has_tabs() ? 126 : 84) * k, l.note = H / 2 + 206 * k, l.bottom = l.note - 20 * k;
+    } else {  // (a low window, or a phone: everything there is)
+        l.title = top + 38 * k, l.tabs = top + 76 * k, l.y = top + (has_tabs() ? 104 : 72) * k;
+        l.note = H - (54 + 74) * k, l.bottom = l.note - 6 * k;
     }
+    l.note_px = 19;
     return l;
 }
 
-// a text in lines no wider than w, broken between words
-const std::vector<std::string> &wrapped(const std::string &s, float px, bool bold, float w) {
-    static std::map<std::string, std::vector<std::string>> cache;
-    char key[48];
-    snprintf(key, sizeof key, "|%.1f|%d|%.0f", px, bold, w);
-    auto it = cache.find(s + key);
-    if (it != cache.end()) return it->second;
-    if (cache.size() > 400) cache.clear();
-    std::vector<std::string> lines;
-    std::string line;
-    for (size_t i = 0; i <= s.size();) {
-        size_t j = s.find(' ', i);
-        if (j == std::string::npos) j = s.size();
-        const std::string word = s.substr(i, j - i), next = line.empty() ? word : line + " " + word;
-        if (!line.empty() && text::width(next, px, bold) > w) {
-            lines.push_back(line);
-            line = word;
-        } else {
-            line = next;
-        }
-        i = j + 1;
-    }
-    lines.push_back(line);
-    return cache[s + key] = lines;
-}
-
-// how a row is laid out: its label, value and note, the value beside the label or under it when there is no
-// room, the note in as many lines as it takes
+// how a row is laid out. Most are one line; a header has as many lines as it takes (the questions before something
+// that cannot be undone), with its note under it. The note of the row that is chosen has a place of its own.
 struct RowBox {
     std::vector<std::string> label, note;
-    std::string value;
-    float label_px, h;
-    bool value_below = false;
+    float h;
 };
-RowBox measure(const Row &row, const Layout &l, bool sel) {
+float header_px() { return stack.back().page == CONFIRM ? 22 : 18; }
+RowBox measure(const Row &row, const Layout &l) {
     RowBox b;
-    b.label_px = (row.header ? 15 : 19) * l.k;
-    if (!row.value.empty()) b.value = row.change && (sel || touch::enabled()) ? "‹  " + row.value + "  ›" : row.value;
-    // (the room is kept for the arrows the selection shows, so choosing a row moves none of them)
-    const float vw = row.value.empty() ? 0 : text::width(row.change ? "‹  " + row.value + "  ›" : row.value, 17 * l.k, false) + 16 * l.k;
-    if (vw && text::width(row.label, b.label_px, row.header) > l.w - vw) b.value_below = true;
-    b.label = wrapped(row.label, b.label_px, row.header, b.value_below || !vw ? l.w : l.w - vw);
-    if (!row.note.empty()) b.note = wrapped(row.note, 13 * l.k, false, l.w);
-    const float content = b.label.size() * b.label_px * 1.3f + (b.value_below ? 17 * l.k * 1.35f : 0) +
-                          b.note.size() * 13 * l.k * 1.3f;
-    b.h = std::max(l.row_h, content + 14 * l.k);
+    b.h = l.row_h;
+    if (!row.header) return b;
+    b.label = scritte::a_capo(row.label, header_px(), scritte::kRiga, row.value.empty() ? l.w : l.w * 0.52f);
+    if (!row.note.empty()) b.note = scritte::a_capo(row.note, 15, scritte::kChiaro, l.w);
+    b.h = std::max(l.row_h, (b.label.size() * header_px() * 1.36f + b.note.size() * 21 + 12) * l.k);
     return b;
 }
 
@@ -630,13 +618,14 @@ float max_scroll = 0;
 
 bool selectable(const Row &r) { return !r.header && (r.change || r.activate); }
 
+float gear, gear_to;  // the page's gear, in degrees: a notch for each choice
 void move(int dir) {
     auto r = rows(stack.back().page);
     stack.back().follow = true;
     int &sel = stack.back().sel;
     for (int n = 0; n < (int)r.size(); n++) {
         sel = (sel + dir + (int)r.size()) % (int)r.size();
-        if (selectable(r[sel])) return;
+        if (selectable(r[sel])) return void(gear_to += dir * 4.5f);
     }
 }
 void fix_sel() {
@@ -657,6 +646,33 @@ void act(int dir) {  // dir 0: activate, else change
     if (!stack.empty()) fix_sel();
     settings_save();
 }
+
+// the settings are one row of pages, as in the launcher
+const std::vector<Page> &tabs() {
+#ifdef PLANETPORT_LAUNCHER
+    static const std::vector<Page> t{GRAPHICS, SCREENS, SPEED, CONTROLS};
+#else
+    static const std::vector<Page> t{GRAPHICS, SPEED};
+#endif
+    return t;
+}
+bool has_tabs() { return !stack.empty() && std::count(tabs().begin(), tabs().end(), stack.back().page); }
+void show_tab(Page p) {
+    if (stack.back().page == p) return;
+    stack.back() = {p, 0};
+    fix_sel();
+    gear_to += 9;
+}
+void next_tab(int dir) {
+    if (!has_tabs()) return;
+    const auto &t = tabs();
+    const int n = (int)t.size(), i = (int)(std::find(t.begin(), t.end(), stack.back().page) - t.begin());
+    show_tab(t[(i + dir + n) % n]);
+}
+SDL_FRect back_zone, yes_zone;  // the two tabs at the bottom corners, and the pages' names, from the last draw
+std::vector<SDL_FRect> tab_zones;
+bool inside(const SDL_FRect &r, float x, float y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
+Uint64 opened_at;
 
 void fill(float x, float y, float w, float h, SDL_Color c) {
     SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, c.a);
@@ -872,28 +888,28 @@ namespace {
 // the row at (x, y), window pixels (-1: none)
 int row_at(float x, float y) {
     const Layout l = layout();
-    if (y < l.y || y >= l.bottom || x < l.x - 10 * l.k || x >= l.x + l.w + 10 * l.k) return -1;
+    if (y < l.y || y >= l.bottom || x < l.x - 24 * l.k || x >= l.right() + 40 * l.k) return -1;
     auto r = rows(stack.back().page);
     for (int i = 0; i < (int)row_hits.size() && i < (int)r.size(); i++)
         if (selectable(r[i]) && y >= row_hits[i].y && y < row_hits[i].y + row_hits[i].h) return i;
     return -1;
 }
 
-// a click or tap: the title line goes back (on touch screens, which have no Esc), a row is chosen or its value
-// changed; the left half of a value ("‹") steps it back, as the right mouse button does
+// a click or tap: the corner tabs go back and choose, a page's name shows it, a row is chosen or its value changed; the
+// left half of a value steps it back, as the right mouse button does
 void click(float x, float y, bool right_button) {
-    const Layout l = layout();
-    if (y < l.y - 8 * l.k) {
-        if (touch::enabled()) pop();
-        return;
-    }
+    if (inside(back_zone, x, y)) return pop();
+    if (inside(yes_zone, x, y)) return act(0);
+    for (size_t t = 0; t < tab_zones.size() && has_tabs(); t++)
+        if (inside(tab_zones[t], x, y)) return show_tab(tabs()[t]);
     const int i = row_at(x, y);
     if (i < 0) return;
     stack.back().sel = i;
     stack.back().follow = false;
     auto r = rows(stack.back().page);
+    if (i >= (int)row_hits.size()) return;
     const RowHit &h = row_hits[i];
-    act(!r[i].change ? 0 : right_button || (x >= h.vx0 - 24 * l.k && x < (h.vx0 + h.vx1) / 2) ? -1 : 1);
+    act(!r[i].change ? 0 : right_button || (x >= h.vx0 && x < (h.vx0 + h.vx1) / 2) ? -1 : 1);
 }
 
 // fingers on the menu: each one that moves a few points drags the page, and one that lifts without having moved
@@ -952,7 +968,14 @@ void toggle() {
 #ifdef PLANETPORT_LAUNCHER
     launcher_pc::annulla_assegna();
 #endif
+    if (!open_) {
+        scena::carattere(false);  // (the rest of the program writes with the system's font)
+        scritte::svuota_testi();
+        scena::libera();
+    }
     if (open_) {
+        opened_at = SDL_GetTicks();
+        gear = gear_to = 0;
         push(MAIN);
         fix_sel();
         cloud_flush();  // (a pause: the save uploaded now if it changed)
@@ -988,6 +1011,7 @@ bool handle_event(const SDL_Event &ev) {
         else toggle();
         return true;
     }
+    if (key && ev.key.scancode == SDL_SCANCODE_F1 && !ev.key.repeat) return toggle(), true;
     if (!open_) return false;
     stick_step(stick.event(ev, SDL_GetTicks()));
     if (key) {
@@ -1002,6 +1026,7 @@ bool handle_event(const SDL_Event &ev) {
         case SDL_SCANCODE_X: act(0); break;
         case SDL_SCANCODE_BACKSPACE:
         case SDL_SCANCODE_Z: pop(); break;
+        case SDL_SCANCODE_TAB: next_tab(ev.key.mod & SDL_KMOD_SHIFT ? -1 : 1); break;
         default: return false;  // F-keys etc. keep working
         }
         return true;
@@ -1015,6 +1040,8 @@ bool handle_event(const SDL_Event &ev) {
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: move(1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT: act(-1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: act(1); break;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: next_tab(-1); break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: next_tab(1); break;
         default: break;
         }
         return true;
@@ -1070,6 +1097,137 @@ void update() {
     stick_step(stick.held(SDL_GetTicks()));
 }
 
+// a gamepad button's name, as printed on it
+static std::string pad_name(int b) {
+#ifdef PLANETPORT_LAUNCHER
+    return launcher_pc::nome_del_bottone(b);
+#else
+    return b == pad_yes() ? "A" : b == pad_back() ? "B" : b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? "L" : "R";
+#endif
+}
+
+// the page, drawn as the launcher draws its own
+static void draw_page() {
+    using namespace scritte;
+    int ow, oh;
+    SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
+    const Layout l = layout();
+    if (scritte::ren != menu::ren || W != (float)ow || H != (float)oh || k != l.k) svuota_testi();
+    scritte::ren = menu::ren, W = (float)ow, H = (float)oh, k = l.k;
+    scena::carattere(true);
+    static const bool still = getenv("RECOMP_DETERMINISTIC") != nullptr;
+    const bool moving = g_settings.launcher_motion && !still;
+    static Uint64 last;
+    const Uint64 now = SDL_GetTicks();
+    const float step = std::min(0.05f, (now - last) / 1000.0f), t = moving ? std::min(1.0f, (now - opened_at) / 200.0f) : 1;
+    last = now;
+    gear = !moving || std::abs(gear_to - gear) <= 90 * step ? gear_to : gear + (gear_to > gear ? 90 : -90) * step;
+    fill(0, 0, W, H, {8, 20, 48, (Uint8)(120 * t)});  // the game, further back
+    scena::campo(menu::ren, {W, H, k, H / 2, 0}, gear, 1 - (1 - t) * (1 - t));
+    if (t < 0.6f) return;
+
+    const Page p = stack.back().page;
+    auto r = rows(p);
+    lettere(has_tabs() ? T("Impostazioni", "Settings") : title(p), l.x, l.title, 36, kTitolo, SX, l.w / k * 0.6f);
+    tab_zones.clear();
+    if (has_tabs()) {
+        if (!touch::enabled())
+            lettere(by_pad ? pad_name(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) + "  " + pad_name(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) + T(": cambia pagina", ": change page")
+                           : std::string(T("Tab: cambia pagina", "Tab: next page")),
+                    l.right(), l.title + 3 * k, 16, kChiaro, DX);
+        float x = l.x;
+        for (Page q : tabs()) {
+            const float w = lettere(title(q), x, l.tabs, 18, q == p ? kRiga : kChiaro);
+            tab_zones.push_back({x - 11 * k, l.tabs - 20 * k, w + 22 * k, 42 * k});
+            if (q == p) riquadro({x, l.tabs + 12 * k, w, 4 * k}, 0, rgb(0xFF8A00));
+            x += w + 22 * k;
+        }
+    } else {
+        lettere(g_game.name, l.right(), l.title + 3 * k, 16, kChiaro, DX, l.w / k * 0.38f);
+    }
+
+    // the rows, scrolled when the page is longer than the room it has
+    Level &lv = stack.back();
+    std::vector<RowBox> boxes;
+    std::vector<float> tops;
+    float total = 0;
+    for (const Row &row : r) {
+        boxes.push_back(measure(row, l));
+        tops.push_back(total);
+        total += boxes.back().h;
+    }
+    const float view = l.bottom - l.y;
+    max_scroll = std::max(0.0f, total - view);
+    if (lv.follow && lv.sel < (int)r.size()) {  // the selection in view, with the headers over the first choice
+        int above = lv.sel;
+        while (above > 0 && !selectable(r[above - 1])) above--;
+        if (tops[above] < lv.scroll) lv.scroll = tops[above];
+        if (const float end = tops[lv.sel] + boxes[lv.sel].h; end > lv.scroll + view) lv.scroll = end - view;
+    }
+    lv.scroll = std::clamp(lv.scroll, 0.0f, max_scroll);
+    row_hits.assign(r.size(), {});
+    const SDL_Rect clip{0, (int)(l.y - 2 * k), ow, (int)(view + 4 * k)};
+    SDL_SetRenderClipRect(menu::ren, &clip);
+    for (int i = 0; i < (int)r.size(); i++) {
+        const Row &row = r[i];
+        const RowBox &b = boxes[i];
+        const float y = l.y + tops[i] - lv.scroll, vx = l.value_mid(), arrow = (l.narrow ? l.value_room() / 2 + 14 : 135) * k;
+        row_hits[i] = {y, b.h, vx - arrow - 16 * k, vx + arrow + 16 * k};
+        if (y + b.h < l.y || y > l.bottom) continue;
+        if (row.header) {
+            const float line = header_px() * 1.36f * k;
+            float cy = y + (b.h - b.label.size() * line - b.note.size() * 21 * k) / 2;
+            if (!row.value.empty()) lettere(row.value, l.right(), cy + line / 2, header_px(), kChiaro, DX, l.w / k * 0.46f);
+            for (const auto &q : b.label) lettere(q, l.x, cy + line / 2, header_px(), p == CONFIRM ? kRiga : kChiaro), cy += line;
+            for (const auto &q : b.note) lettere(q, l.x, cy + 10.5f * k, 15, kChiaro), cy += 21 * k;
+            continue;
+        }
+        const bool on = i == lv.sel && selectable(row);
+        if (on) {
+            const SDL_FRect bar{l.x - 24 * k, y + 1 * k, std::min(l.w + 56 * k, W - 8 * k - (l.x - 24 * k)), b.h - 2 * k};
+            if (l.row_h == 42 * k && l.w == 630 * k) {
+                scena::disegna(menu::ren, scena::BARRA, {W, H, k, H / 2, 0}, 36 * k, y - 2 * k);
+            } else {
+                riquadro(bar, 12 * k, rgb(0x08F0F0));
+                riquadro({bar.x + 4 * k, bar.y + 4 * k, bar.w - 8 * k, bar.h - 8 * k}, 8 * k, rgb(0xFFB300));
+            }
+        }
+        const Stile &ink = on ? kRigaScelta : kRiga;
+        const float cy = y + b.h / 2, first = l.narrow && !row.value.empty() ? cy - 14 * k : cy, second = l.narrow ? cy + 16 * k : cy;
+        const float star = row.star < 0 ? 0 : 40 * k;
+        if (star) scena::disegna(menu::ren, row.star ? scena::STELLA : scena::STELLA_VUOTA, {W, H, k, H / 2, 0}, l.x + 16 * k, first, 0.4f, rgb(on ? 0xFFFFFF : row.star ? 0xFFD933 : 0x8FB4F5));
+        lettere(row.label, l.x + star, first, 21, ink, SX, ((row.value.empty() || l.narrow ? l.w : l.w - 258 * k) - star) / k);
+        if (row.change || !star) valore(row.value, vx, second, l.narrow ? 19 : 21, ink, on && row.change ? l.value_room() : l.value_room() + 40);
+        else lettere(row.value, l.right(), second, 21, ink, DX, 200);
+        if (row.change && (on || touch::enabled())) freccia(vx - arrow, second, -1), freccia(vx + arrow, second, 1);
+    }
+    SDL_SetRenderClipRect(menu::ren, nullptr);
+    if (max_scroll > 0) {  // where the page is scrolled to
+        const float bh = std::max(view * view / total, 24 * k), x = std::min(l.right() + 48 * k, W - 8 * k);
+        riquadro({x, l.y, 6 * k, view}, 0, rgb(0x08275E));
+        riquadro({x, l.y + (view - bh) * lv.scroll / max_scroll, 6 * k, bh}, 0, rgb(0x8FE9E0));
+    }
+    const Row *chosen = lv.sel < (int)r.size() && selectable(r[lv.sel]) ? &r[lv.sel] : nullptr;
+    if (chosen && !chosen->note.empty()) {
+        float px = l.note_px;
+        auto lines = a_capo(chosen->note, px, kNota, std::min(650 * k, l.w + 20 * k));
+        while ((int)lines.size() * px * 1.35f > 78 && px > 12) px -= 1, lines = a_capo(chosen->note, px, kNota, std::min(650 * k, l.w + 20 * k));
+        float y = l.note;
+        for (const auto &q : lines) lettere(q, l.x, y + px * 0.68f * k, px, kNota), y += px * 1.35f * k;
+    }
+    back_zone = linguetta(false, touch::enabled() ? "‹" : by_pad ? pad_name(pad_back()) : "Esc",
+                          p == CONFIRM ? T("Annulla", "Cancel") : stack.size() > 1 ? T("Indietro", "Back") : T("Riprendi", "Resume"));
+    yes_zone = {};
+    if (chosen && !touch::enabled() && (chosen->change || p != GOALS))  // (an achievement has nothing to choose)
+        yes_zone = linguetta(true, by_pad ? pad_name(pad_yes()) : T("Invio", "Enter"), chosen->change ? T("Cambia", "Change") : T("Scegli", "Choose"));
+    if (now < toast_until) {
+        const float w = larghezza(toast, 19, kRiga) + 48 * k, x = (W - w) / 2, y = H - 112 * k;
+        riquadro({x - 3 * k, y - 3 * k, w + 6 * k, 48 * k}, 24 * k, rgb(0x8FE9E0));
+        riquadro({x, y, w, 42 * k}, 21 * k, rgb(0x077480));
+        lettere(toast, W / 2, y + 21 * k, 19, kRiga, CENTRO);
+    }
+}
+
 void draw() {
     const Settings &s = g_settings;
     int lw, lh;
@@ -1077,8 +1235,8 @@ void draw() {
     SDL_GetRenderLogicalPresentation(ren, &lw, &lh, &mode);
     SDL_SetRenderLogicalPresentation(ren, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    Layout l = layout();
-    const SDL_Color white{255, 255, 255, 255}, grey{170, 174, 182, 255}, accent{255, 205, 64, 255};
+    struct { float k; } l{overlay_k()};
+    const SDL_Color white{255, 255, 255, 255};
 
     if (s.show_fps) {
         char f[32];
@@ -1099,93 +1257,7 @@ void draw() {
         fill((ow - t.w) / 2 - 14 * l.k, 12 * l.k, t.w + 28 * l.k, t.h + 12 * l.k, {20, 22, 30, 215});
         put(t, (ow - t.w) / 2, 18 * l.k);
     }
-    if (open_) {
-        int ow, oh;
-        SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
-        fill(0, 0, ow, oh, {10, 12, 18, 228});
-        const Page p = stack.back().page;
-        auto r = rows(p);
-        const Text &tt = text(title(p), 28 * l.k, white, true);
-        put(tt, l.x, l.top);
-        if (touch::enabled()) {  // (the whole title line is the button)
-            const Text &t = text(stack.size() > 1 ? T("‹ Indietro", "‹ Back") : T("Chiudi", "Close"), 19 * l.k, accent, true);
-            put(t, l.x + l.w - t.w, l.top + (tt.h - t.h) / 2);
-        } else if (stack.size() > 1) {
-            const Text &t = text(g_game.name, 14 * l.k, grey);
-            put(t, l.x + l.w - t.w, l.top + 12 * l.k);
-        }
-        // the rows, scrolled when the page is longer than the room it has
-        Level &lv = stack.back();
-        std::vector<RowBox> boxes;
-        std::vector<float> tops;
-        float total = 0;
-        for (int i = 0; i < (int)r.size(); i++) {
-            boxes.push_back(measure(r[i], l, i == lv.sel && selectable(r[i])));
-            tops.push_back(total);
-            total += boxes.back().h;
-        }
-        const float view = l.bottom - l.y;
-        max_scroll = std::max(0.0f, total - view);
-        if (lv.follow && lv.sel < (int)r.size()) {  // the selection in view, with a little of the rows around it
-            const float a = tops[lv.sel] - l.row_h / 2, b = tops[lv.sel] + boxes[lv.sel].h + l.row_h / 2;
-            if (a < lv.scroll) lv.scroll = a;
-            if (b > lv.scroll + view) lv.scroll = b - view;
-        }
-        lv.scroll = std::clamp(lv.scroll, 0.0f, max_scroll);
-        row_hits.assign(r.size(), {});
-        const SDL_Rect clip{0, (int)(l.y - 4 * l.k), ow, (int)(view + 4 * l.k)};
-        SDL_SetRenderClipRect(ren, &clip);
-        for (int i = 0; i < (int)r.size(); i++) {
-            const Row &row = r[i];
-            const RowBox &b = boxes[i];
-            const float y = l.y + tops[i] - lv.scroll;
-            row_hits[i] = {y, b.h, l.x + l.w, l.x + l.w};
-            if (y + b.h < l.y - 4 * l.k || y > l.bottom) continue;
-            const bool sel = i == lv.sel && selectable(row);
-            if (sel) fill(l.x - 10 * l.k, y, l.w + 20 * l.k, b.h - 4 * l.k, {255, 255, 255, 34});
-            if (sel) fill(l.x - 10 * l.k, y, 4 * l.k, b.h - 4 * l.k, accent);
-            const float lh = b.label_px * 1.3f;
-            const float content = b.label.size() * lh + (b.value_below ? 17 * l.k * 1.35f : 0) + b.note.size() * 13 * l.k * 1.3f;
-            float cy = y + (b.h - 4 * l.k - content) / 2;
-            for (const auto &line : b.label) {
-                const Text &lt = text(line, b.label_px, row.header ? grey : white, row.header);
-                put(lt, l.x, cy + (lh - lt.h) / 2);
-                if (!b.value.empty() && !b.value_below && &line == &b.label.front()) {
-                    const Text &vt = text(b.value, 17 * l.k, row.change ? accent : grey, false);
-                    put(vt, l.x + l.w - vt.w, cy + (lh - vt.h) / 2);
-                    row_hits[i].vx0 = l.x + l.w - vt.w;
-                }
-                cy += lh;
-            }
-            if (!b.value.empty() && b.value_below) {
-                const Text &vt = text(b.value, 17 * l.k, row.change ? accent : grey, false);
-                put(vt, l.x + l.w - vt.w, cy);
-                row_hits[i].vx0 = l.x + l.w - vt.w;
-                cy += 17 * l.k * 1.35f;
-            }
-            for (const auto &line : b.note) {
-                put(text(line, 13 * l.k, grey), l.x, cy);
-                cy += 13 * l.k * 1.3f;
-            }
-        }
-        SDL_SetRenderClipRect(ren, nullptr);
-        if (max_scroll > 0) {  // where the page is scrolled to, at the right edge
-            const float bh = std::max(view * view / total, 24 * l.k), by = l.y + (view - bh) * lv.scroll / max_scroll;
-            fill(std::min(l.x + l.w + 16 * l.k, ow - 6 * l.k), by, 3 * l.k, bh, {255, 255, 255, 70});
-        }
-        const char *hint = touch::enabled() ? T("Trascina per scorrere   ·   tocca ‹ o › per cambiare", "Drag to scroll   ·   tap ‹ or › to change a value")
-                                            : by_pad ? T("Croce: scegli e cambia   ·   A conferma   ·   B torna indietro", "D-pad: choose and change   ·   A selects   ·   B goes back")
-                                            : T("↑↓ scegli   ←→ cambia   Invio conferma   Esc indietro", "↑↓ choose   ←→ change   Return select   Esc back");
-        const Text &ht = text(hint, 13 * l.k, grey);
-        const float hint_y = touch::enabled() ? l.bottom + (30 * l.k - ht.h) / 2 : l.bottom + 70 * l.k - 34 * l.k;
-        put(ht, (ow - ht.w) / 2, hint_y);
-        if (SDL_GetTicks() < toast_until) {
-            const Text &tt = text(toast, 16 * l.k, white, true);
-            const float ty = l.bottom - tt.h - 24 * l.k;
-            fill((ow - tt.w) / 2 - 14 * l.k, ty - 6 * l.k, tt.w + 28 * l.k, tt.h + 12 * l.k, {40, 120, 70, 230});
-            put(tt, (ow - tt.w) / 2, ty);
-        }
-    }
+    if (open_) draw_page();
     SDL_SetRenderLogicalPresentation(ren, lw, lh, mode);
 }
 
