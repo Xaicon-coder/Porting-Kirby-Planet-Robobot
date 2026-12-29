@@ -73,7 +73,7 @@ void set_texture_filter(int mode);
 constexpr int kVideoW = 256, kVideoH = 512, kHdVideoW = 1152, kHdVideoH = 2304;
 extern std::shared_ptr<const std::vector<uint32_t>> (*g_hd_video)(const uint32_t *rgba);
 int texture_filter_count();                 // modes, including 0 (off)
-const char *texture_filter_name(int mode);  // "Off", "Sharp", "Smooth"
+const char *texture_filter_name(int mode);  // "Off", "Sharp", "Smooth", "AI" (Vulkan)
 // (Metal) clear render targets to transparent after each display transfer from them, before the next draw into
 // them (see runtime/gpu/metal.mm)
 void set_clear_after_top_transfer(bool on);

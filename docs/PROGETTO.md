@@ -116,8 +116,14 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
   triangolo a metà strada. Serve Vulkan e uno schermo da almeno 120 Hz.
 - **Risoluzione.** Fino a 8 volte quella del 3DS. In automatico disegna al doppio della finestra e poi riduce, e scende
   da sola se la scheda video non ce la fa.
-- **Texture.** Quelle piccole vengono ingrandite 2 o 4 volte. Le scritte hanno un filtro dedicato, che rende netti i
-  contorni; i filmati non convertiti uno più delicato, che non accentua i difetti della compressione.
+- **Grafica.** Di serie i disegni del gioco restano quelli del 3DS (`texture_graphics=0`). "Upscaling AI" (3, solo Vulkan)
+  li rifà 4 volte più grandi sulla scheda video di chi gioca con Real-ESRGAN (`engine/runtime/gpu/vk_texai.cpp`):
+  x4plus-anime sulle schede con più di 3 GB di memoria propria, animevideov3 sulle altre. Dove la rete si allontana dal
+  disegno del gioco resta il disegno interpolato. Il lavoro usa metà del tempo che il gioco lascia libero: intanto si vede
+  un filtro che raddrizza i contorni. I disegni pronti restano nella cartella dei salvataggi, in `texturecache` (al
+  massimo 1 GB), e non si distribuiscono. Le scritte passano per una piccola rete nostra (`vk_texnet.cpp`), che tiene
+  aperti i vuoti e interi i tratti sottili: ha imparato da caratteri liberi, mai da un gioco, con gli strumenti di
+  `planetport/texture`. I filmati non convertiti e le texture che cambiano di continuo hanno un filtro più leggero.
 - **Filmati in Full HD.** `planetport/filmati/converti.py` crea una copia dei filmati con Real-ESRGAN, sul computer di
   chi gioca e dal suo dump; il gioco la mostra al posto dell'originale (solo Vulkan) e serve ffmpeg. Le copie non si
   distribuiscono.
@@ -134,7 +140,7 @@ Senza il gioco, a ogni modifica:
 
 - 2000 blocchi di istruzioni ARM casuali, tradotti e confrontati con Unicorn;
 - un programma 3DS scritto da noi (`planetport/prova3ds`), tradotto ed eseguito: controlla grafica, movimento, tasto A
-  e immagini identiche in due esecuzioni. Con Vulkan anche immagini intermedie, upscaling e schermo inferiore;
+  e immagini identiche in due esecuzioni. Con Vulkan anche immagini intermedie, upscaling (anche AI) e schermo inferiore;
 - la sostituzione dei filmati, con un filmato finto (`planetport/filmati/prova_filmati.py`);
 - il launcher (`planetport/prova_launcher.py`): controller simulati, scelte salvate, copie dei
   salvataggi, aggiornamenti da un server locale.

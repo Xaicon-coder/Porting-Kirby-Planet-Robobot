@@ -310,6 +310,7 @@ def main():
     copia(os.path.join(RADICE, 'THIRD_PARTY_NOTICES.md'), os.path.join(licenze, 'THIRD_PARTY_NOTICES.md'))
     copia(os.path.join(QUI, 'launcher', 'arte', 'OFL.txt'), os.path.join(licenze, 'MPLUS1p-OFL.txt'))
     copia(os.path.join(RADICE, 'engine', 'third_party', 'nanosvg', 'LICENSE.txt'), os.path.join(licenze, 'nanosvg.txt'))
+    copia(os.path.join(RADICE, 'engine', 'third_party', 'realesrgan', 'LICENSE'), os.path.join(licenze, 'real-esrgan.txt'))
     for parte, nome in (('', 'recomp-achievements'), ('cjson', 'cjson'), ('rcheevos', 'rcheevos')):
         copia(os.path.join(RADICE, 'engine', 'third_party', 'recomp_achievements', parte, 'LICENSE'), os.path.join(licenze, nome + '.txt'))
     if arg.archivi:

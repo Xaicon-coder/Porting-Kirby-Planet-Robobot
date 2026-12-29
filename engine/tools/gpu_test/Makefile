@@ -5,7 +5,7 @@ ROOT := ../..
 ifeq ($(origin CXX),default)
 CXX := clang++
 endif
-CXXFLAGS ?= -std=c++20 -O2 -g -Wall -Wno-unused-function -Wno-unused-variable -I$(ROOT)/runtime -I$(ROOT)/third_party -I. -DRECOMP_SOURCE_DIR=\"$(abspath $(ROOT))\"
+CXXFLAGS ?= -std=c++20 -O2 -g -Wall -Wno-unused-function -Wno-unused-variable -I$(ROOT)/runtime -I$(ROOT)/third_party -I. -DRECOMP_SOURCE_DIR=\"$(abspath $(ROOT))\" -DREALESRGAN_DIR=\"$(abspath $(ROOT))/third_party/realesrgan\"
 GPU_SRC := $(wildcard $(ROOT)/runtime/gpu/*.cpp)
 ifeq ($(shell uname),Darwin)
 LDFLAGS ?= -lpthread -framework Metal -framework Foundation -framework CoreVideo

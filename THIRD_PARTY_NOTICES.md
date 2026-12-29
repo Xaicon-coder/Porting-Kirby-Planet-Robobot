@@ -26,6 +26,7 @@ Gli autori di 3dsrecomp non hanno approvato PlanetPort e non ne sono responsabil
 | [Recomp Achievements](https://github.com/elripalda/RecompAchievements) di Ripalda | `engine/third_party/recomp_achievements` | Recomp Achievements License 1.0, che per i giochi con una licenza approvata da OSI permette di usare la loro |
 | [cJSON](https://github.com/DaveGamble/cJSON) di Dave Gamble | `engine/third_party/recomp_achievements/cjson` | MIT |
 | [rcheevos](https://github.com/RetroAchievements/rcheevos) di RetroAchievements.org | `engine/third_party/recomp_achievements/rcheevos` | MIT |
+| Pesi di RealESRGAN x4plus-anime e realesr-animevideov3, di [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) di Xintao Wang | `engine/third_party/realesrgan` | BSD-3-Clause, testo nella cartella |
 
 SDL3, FreeType, HarfBuzz, Fontconfig, curl, OpenSSL, shaderc, il loader Vulkan, libvpx, Opus e miniupnpc si installano a parte. Un pacchetto
 che li contiene deve includere anche le loro licenze.
