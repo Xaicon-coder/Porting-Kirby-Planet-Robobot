@@ -440,12 +440,10 @@ std::vector<Row> rows(Page p) {
                      s.aniso != at_launch.aniso ? T("Vale dopo un riavvio.", "Applies after a restart.") : "",
                      [&s](int d) { cycle(s.aniso, {1, 2, 4, 8, 16}, d); }});
         if (gpu::texture_filter_count() > 1)
-            r.push_back({T("Upscaling delle texture", "Upscale textures"), s.tex_filter == 1 ? T("Pixel netti", "Sharp pixels") : s.tex_filter == 2 ? T("Contorni lisci", "Smooth contours") : T("Originali", "Original"),
-                         T("Ridisegna in grande le piccole immagini del gioco: con pixel netti o con contorni lisci.", "Sharpens the game's small textures: Sharp for crisp cartoon edges, Smooth for softer art."),
-                         [&s](int d) {
-                             const int n = gpu::texture_filter_count();
-                             s.tex_filter = (s.tex_filter + d + n) % n;
-                         }});
+            r.push_back({T("Stile grafico", "Graphics style"),
+                         !s.tex_filter ? T("Originale 3DS", "Original 3DS") : gpu::texture_filter_count() > 3 ? T("Upscaling AI", "AI upscaling") : T("Contorni lisci", "Smooth contours"),
+                         T("I disegni del gioco come sul 3DS, o rifatti più grandi mentre giochi.", "The game's pictures as on the 3DS, or redrawn larger as you play."),
+                         [&s](int) { s.tex_filter = s.tex_filter ? 0 : 3; }});
 #if !HOST_MOBILE
         r.push_back({T("Finestre separate", "Separate windows"), s.split ? T("Una per schermo", "One per screen") : T("Spento", "Off"),
                      T("Per mettere i due schermi su due monitor. F11 porta a schermo intero la finestra in uso.", "Put each screen on its own display; F11 makes the window you are in fullscreen."), [&s](int) {
