@@ -4,6 +4,8 @@
 #include <SDL3/SDL.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <process.h>
+#include <psapi.h>
 #include <shlobj.h>
 
 #include <cstdio>
@@ -130,9 +132,39 @@ void set_thread_name(const char *name) {
 // (not measured on Windows yet)
 std::string thread_cpu_report(double) { return ""; }
 
+MemoryPeak memory_peak() {
+    PROCESS_MEMORY_COUNTERS m{};
+    m.cb = sizeof m;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m)) return {};
+    return {m.PeakPagefileUsage, m.PeakWorkingSetSize};
+}
+
 // Thread sampling (thread dumps): not on Windows yet. A real one would SuspendThread + GetThreadContext +
 // RtlVirtualUnwind; the dumps then show no guest functions, which nothing depends on.
 uint64_t thread_handle(pthread_t) { return 0; }
+
+// Not pthread_create: winpthreads commits the whole stack instead of reserving it, 64 MB for every guest thread.
+// (Its pthread_exit and thread-local keys work in threads it did not make.)
+bool start_thread(void *(*fn)(void *), void *arg, size_t stack, uint64_t *handle) {
+    struct Start {
+        void *(*fn)(void *);
+        void *arg;
+    };
+    auto *s = new Start{fn, arg};
+    const uintptr_t t = _beginthreadex(nullptr, (unsigned)stack, [](void *p) -> unsigned {
+        const Start s = *(Start *)p;
+        delete (Start *)p;
+        s.fn(s.arg);
+        return 0;
+    }, s, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!t) {
+        delete s;
+        return false;
+    }
+    CloseHandle((HANDLE)t);
+    *handle = 0;
+    return true;
+}
 bool is_current_thread(uint64_t) { return false; }
 int sample_thread_pcs(uint64_t, uint64_t *, int) { return 0; }
 
