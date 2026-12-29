@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "aggiorna.h"
+#include "gpu_iface.h"
 #include "scena.h"
 #include "scritte.h"
 #include "suoni.h"
@@ -328,18 +329,17 @@ Riga titolo(const std::string &s, const std::string &valore = "") {
 // Livelli di qualità: insiemi di scelte della scheda Grafica
 struct Qualita {
     const char *it, *en;
-    int scale, msaa, aniso, tex_filter;
+    int scale, msaa, aniso;
 };
-constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4, 0},
-                                {"Equilibrata", "Balanced", 0, 4, 16, 1},
-                                {"Alta", "High", 6, 4, 16, 1},
-                                {"Massima", "Maximum", 9, 4, 16, 1}};
+constexpr Qualita kQualita[] = {{"Leggera", "Light", 2, 1, 4},
+                                {"Equilibrata", "Balanced", 0, 4, 16},
+                                {"Alta", "High", 6, 4, 16},
+                                {"Massima", "Maximum", 9, 4, 16}};
 constexpr int kNQualita = sizeof kQualita / sizeof kQualita[0];
 int qualita() {
     const Settings &s = g_settings;
     for (int i = 0; i < kNQualita; i++)
-        if (s.scale == kQualita[i].scale && s.msaa == kQualita[i].msaa && s.aniso == kQualita[i].aniso &&
-            (s.tex_filter != 0) == (kQualita[i].tex_filter != 0))
+        if (s.scale == kQualita[i].scale && s.msaa == kQualita[i].msaa && s.aniso == kQualita[i].aniso)
             return i;
     return -1;
 }
@@ -353,9 +353,6 @@ Riga riga_qualita() {
     r.cambia = [q](int d) {
         const Qualita &n = kQualita[q < 0 ? 1 : (q + d + kNQualita) % kNQualita];
         g_settings.scale = n.scale, g_settings.msaa = n.msaa, g_settings.aniso = n.aniso;
-        // (il tipo di upscaling già scelto resta; se era spento, quello di serie)
-        if (!n.tex_filter) g_settings.tex_filter = 0;
-        else if (!g_settings.tex_filter) g_settings.tex_filter = Settings().tex_filter;
     };
     return r;
 }
@@ -669,13 +666,17 @@ std::vector<Riga> righe(int scheda) {
         an.cambia = [](int d) { ruota(s.aniso, {1, 2, 4, 8, 16}, d); };
         an.riavvio = true;
         r.push_back(an);
+        // (nel launcher la scheda video non è ancora aperta, e il numero dei modi è 1: l'AI si può scegliere comunque)
+        const int modi = gpu::texture_filter_count();
+        const bool ai = modi == 1 || modi > 3;
         Riga tf;
-        const char *const filtri[] = {T("Originali", "Original"), T("Pixel netti", "Sharp pixels"), T("Contorni lisci", "Smooth contours")};
-        tf.nome = T("Upscaling delle texture", "Texture upscaling");
-        tf.valore = filtri[std::clamp(s.tex_filter, 0, 2)];
-        tf.nota = T("Ridisegna in grande le piccole immagini del gioco. Le scritte restano nitide in entrambi i modi.",
-                    "Redraws the game's small pictures larger. Lettering is crisp either way.");
-        tf.cambia = [](int d) { ruota(s.tex_filter, {0, 1, 2}, d); };
+        tf.nome = T("Stile grafico", "Graphics style");
+        tf.valore = !s.tex_filter ? T("Originale 3DS", "Original 3DS") : ai ? T("Upscaling AI", "AI upscaling") : T("Contorni lisci", "Smooth contours");
+        tf.nota = !s.tex_filter ? T("I disegni del gioco come sul 3DS.", "The game's pictures as on the 3DS.")
+                  : ai ? T("I disegni si affinano mentre giochi. Serve una buona scheda video.", "The pictures get finer as you play. It takes a good graphics card.")
+                       : T("Questa scheda video non regge l'upscaling AI: al suo posto c'è un filtro più semplice.",
+                           "This graphics card can't do AI upscaling: a simpler filter takes its place.");
+        tf.cambia = [](int) { g_settings.tex_filter = g_settings.tex_filter ? 0 : 3; };
         r.push_back(tf);
         if (s.tex_filter || filmati_convertiti()) {
             r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
