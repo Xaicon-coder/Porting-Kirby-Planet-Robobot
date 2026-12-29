@@ -63,6 +63,8 @@ def esegui(programma, dati, cartella, gpu, **altro):
     r = subprocess.run([programma, dati], cwd=cartella, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        timeout=240, text=True, errors='replace')
     print(r.stdout)
+    with open(os.path.join(cartella, 'registro.txt'), 'w', encoding='utf-8') as f:
+        f.write(r.stdout)
     if r.returncode:
         sys.exit('ERRORE: il programma è uscito con codice %d' % r.returncode)
     if '[lazy]' in r.stdout:
@@ -112,6 +114,25 @@ def grigi(immagine, x0, x1):
                for y in range((240 - 72) * s, (240 - 8) * s) for x in range(x0 * s, x1 * s))
 
 
+def errore_segno(immagine):
+    """Distanza media tra il segno disegnato e la sua forma vera (tratto() in prova3ds/source/main.c), 0-255."""
+    larghezza, altezza, pixel = immagine
+    s = altezza // 240
+    def tratto(x, y):
+        r, d = (x - 32) ** 2 + (y - 32) ** 2, x - y
+        return 24 ** 2 < r < 27 ** 2 or 13 ** 2 < r < 15 ** 2 or (r < 24 ** 2 and abs(d) < 1.5)
+    errori = []
+    for verso in (1, -1):  # (la barra obliqua, nei due versi possibili)
+        e = 0
+        for y in range(64 * s):
+            for x in range(64 * s):
+                a, b = (x + 0.5) / s, (y + 0.5) / s
+                vero = 255 * tratto(a, b if verso > 0 else 64 - b)
+                e += (pixel[3 * (((240 - 72) * s + y) * larghezza + 8 * s + x)] - vero) ** 2
+        errori.append((e / (64 * s) ** 2) ** 0.5)
+    return min(errori)
+
+
 def prova_vulkan(programma, dati, base, errori):
     """Immagini intermedie dei 120 fotogrammi, upscaling delle texture e schermo inferiore."""
     c = os.path.join(base, '120')
@@ -127,7 +148,7 @@ def prova_vulkan(programma, dati, base, errori):
     esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='9', GPU_MSAA='1', GPU_TEX_FILTER='0')
     if leggi_ppm(os.path.join(c, 'shot_top_hires_000060.ppm'))[:2] != (3600, 2160):
         errori.append('lo schermo sopra non arriva a 4K')
-    netti = {}
+    netti, forma = {}, {}
     for filtro in ('0', '1', '2'):
         c = os.path.join(base, 'texture-' + filtro)
         esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='4', GPU_MSAA='1', GPU_TEX_FILTER=filtro)
@@ -135,9 +156,20 @@ def prova_vulkan(programma, dati, base, errori):
         if sopra[:2] != (1600, 960) or sotto[:2] != (1280, 960):
             errori.append('i due schermi non hanno la stessa risoluzione: %s, %s' % (sopra[:2], sotto[:2]))
         netti[filtro] = grigi(sopra, 8, 72)
+        forma[filtro] = errore_segno(sopra)
+    # le reti dell'upscaling AI: che partano, e che la partita vada avanti mentre lavorano
+    for rete, nome in (('strong', 'x4plus-anime'), ('light', 'animevideov3')):
+        c = os.path.join(base, 'ai-' + rete)
+        esegui(programma, dati, c, 'vulkan', RECOMP_FRAMES='60', GPU_SCALE='4', GPU_MSAA='1', GPU_TEX_FILTER='3',
+               GPU_TF_AI='1', GPU_TF_AI_NET=rete)
+        if 'image network %s ready' % nome not in open(os.path.join(c, 'registro.txt'), encoding='utf-8').read():
+            errori.append("l'upscaling AI (%s) non parte" % nome)
     print('Pixel sfumati nel segno: %d, con upscaling %d' % (netti['0'], max(netti['1'], netti['2'])))
     if max(netti['1'], netti['2']) * 2 > netti['0']:
         errori.append("l'upscaling non rende netti i contorni")
+    print('Errore sulla forma del segno: ' + ', '.join('filtro %s %.1f' % v for v in forma.items()))
+    if forma['2'] > 20:
+        errori.append("l'upscaling cambia la forma del segno: errore %.1f" % forma['2'])
 
 
 def main():

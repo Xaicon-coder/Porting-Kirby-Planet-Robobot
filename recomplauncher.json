@@ -61,14 +61,13 @@
       "defaults": { "msaa": "4" }
     },
     {
-      "id": "texture-upscaling", "label": "Texture upscaling", "group": "Graphics",
-      "help": "Redraws the game's small pictures larger.",
+      "id": "texture-graphics", "label": "Graphics style", "group": "Graphics",
+      "help": "AI upscaling redraws the game's pictures while you play. It needs a good graphics card.",
       "choices": [
-        { "label": "Original", "set": { "texture_upscaling": "0" } },
-        { "label": "Sharp pixels", "set": { "texture_upscaling": "1" } },
-        { "label": "Smooth contours", "set": { "texture_upscaling": "2" } }
+        { "label": "Original 3DS", "set": { "texture_graphics": "0" } },
+        { "label": "AI upscaling", "set": { "texture_graphics": "3" } }
       ],
-      "defaults": { "texture_upscaling": "2" }
+      "defaults": { "texture_graphics": "0" }
     },
     {
       "id": "vsync", "label": "Vertical sync", "group": "Graphics",
