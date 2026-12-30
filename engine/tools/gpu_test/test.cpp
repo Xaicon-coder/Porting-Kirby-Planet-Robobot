@@ -1411,8 +1411,16 @@ static int test_texai() {
     int lo = 255, hi = 0;
     for (size_t i = 0; i < g4.size(); i += 4) lo = std::min<int>(lo, g4[i + 2]), hi = std::max<int>(hi, g4[i + 2]);
     printf("grain: original %.2f, 4x %.2f, tones %d..%d\n", grain(g0), grain(g4), lo, hi);
-    CHECK(grain(g4) > (net_light ? 0.6 : 0.8) * grain(g0), "grain: %.2f at 4x, %.2f in the game's texture", grain(g4), grain(g0));
+    CHECK(grain(g4) > (net_light ? 0.7 : 0.96) * grain(g0), "grain: %.2f at 4x, %.2f in the game's texture", grain(g4), grain(g0));
     CHECK(lo >= 90 && hi <= 149, "grain: tones %d..%d, the game's are 100..139", lo, hi);
+    // the outline between two colours: steep at 4x, with no tone outside theirs
+    for (u32 i = 0; i < 256; i++) t[i * 4] = 255, t[i * 4 + 1] = 40, t[i * 4 + 2] = i & 16 ? 170 : 80, t[i * 4 + 3] = 60;
+    invalidate_memory(TEX, 1024);
+    const auto e4 = draw(3, 4);
+    u32 between = 0, beyond = 0;
+    for (size_t i = 0; i < e4.size(); i += 4) between += e4[i + 2] > 95 && e4[i + 2] < 155, beyond += e4[i + 2] < 72 || e4[i + 2] > 178;
+    printf("outline: %.1f%% of the picture in between, %.1f%% beyond\n", between * 100.0 / (FBW * FBH), beyond * 100.0 / (FBW * FBH));
+    CHECK(between < FBW * FBH * 0.14 && beyond < FBW * FBH * 0.08, "outline: %u in between, %u beyond", between, beyond);
     printf("%d/%d checks passed\n", checks - failures, checks);
     fflush(stdout);
     _Exit(failures ? 1 : 0);
