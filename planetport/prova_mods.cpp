@@ -2,11 +2,20 @@
 #include <cstdio>
 #include <string>
 
+#include <chrono>
+#include <thread>
+
 #include "mods.h"
+#include "mods_stato.h"
 
 namespace lang {
 const char *T(const char *it, const char *) { return it; }
 }  // namespace lang
+
+static mods::stato::Vista aspetta() {
+    while (mods::stato::vista().lavora) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return mods::stato::vista();
+}
 
 int main(int argc, char **argv) {
     const std::string c = argc > 1 ? argv[1] : "";
@@ -30,6 +39,25 @@ int main(int argc, char **argv) {
     } else if (c == "stato" && argc > 2) {
         if (argc > 4) mods::attiva(argv[2], argv[3], std::string(argv[4]) == "1");
         for (const mods::Installata &i : mods::installate(argv[2])) std::printf("%s|%d\n", i.cartella.c_str(), i.attiva);
+    } else if (c == "schermata" && argc > 4) {  // schermata <mods> <copia> <archivio da trascinare>
+        namespace s = mods::stato;
+        s::cartelle(argv[2], argv[3]);
+        s::apri();
+        const s::Vista e = aspetta();
+        std::printf("trovate=%zu,%zu,%zu\n", s::cerca(e.elenco.voci, "").size(), s::cerca(e.elenco.voci, "PROVA qualc").size(),
+                    s::cerca(e.elenco.voci, "niente").size());
+        s::scegli(1);
+        const s::Vista d = aspetta();
+        std::printf("scheda=%zu\n", d.scheda.file.size());
+        const bool partita = !d.scheda.file.empty() && s::installa(d.scheda.file[0].id);
+        const s::Vista i = aspetta();
+        std::printf("installa=%d,%d,%d\n", partita, (int)i.esito.esito, i.da_riavviare);
+        s::trascina(argv[4]);
+        const s::Vista t = aspetta();
+        std::printf("trascina=%d,%s,%zu\n", (int)t.esito.esito, t.esito.cartella.c_str(), t.installate.size());
+        const bool spenta = s::accendi(t.esito.cartella, false);
+        for (const mods::Installata &m : s::vista().installate)
+            if (m.cartella == t.esito.cartella) std::printf("spenta=%d,%d\n", spenta, m.attiva);
     } else {
         return 2;
     }

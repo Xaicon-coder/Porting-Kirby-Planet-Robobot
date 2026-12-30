@@ -15,6 +15,18 @@ provato con GameBanana vero, con mod vere, con Kirby, su Linux o su Mac.
   Con `code.ips`, `code.bps` o `code.bin`: "non compatibile".
 - Il file `mods/<nome>/disattivata` spegne una mod senza cancellarla (proposta, da concordare con l'area gioco).
 
+## Launcher e menu F1: la stessa parte
+
+Le due schermate usano solo `mods::stato` (`mods_stato.h`): `apri`, `cerca`, `scegli`, `installa`, `trascina`, `accendi`,
+e `vista()` da rileggere a ogni fotogramma. Non disegna niente. Il menu F1 serve a chi arriva da Recomp Launcher, che il
+nostro launcher non lo vede: ha quindi elenco e installazione, non solo acceso e spento.
+
+Prima versione: elenco, ricerca, installa, trascina, acceso/spento. Dopo: controllo degli aggiornamenti delle mod. Le
+idee vengono dalle note 2.0 di Dusklight, non il codice né la grafica.
+
+In entrambe le schermate, quando `da_riavviare` è vero: "Le mod valgono dal prossimo avvio del gioco." /
+"Mods apply the next time the game starts.". Nel menu F1, sotto, la voce "Riavvia il gioco".
+
 ## Archivi: nessuna libreria nuova, per ora
 
 Si usa il `tar` di libarchive del sistema. Visto su questo PC: Windows 11, bsdtar 3.8.9; lo `.zip` e il `.7z` sono
@@ -38,7 +50,7 @@ pubblicate che io abbia trovato. Prima di pubblicare conviene chiedere a GameBan
 
 ## Dove si aggancia
 
-1. `engine/CMakeLists.txt`: `mods_rete.cpp` e `mods_installa.cpp` accanto ad `aggiorna.cpp`.
+1. `engine/CMakeLists.txt`: `mods_rete.cpp`, `mods_installa.cpp` e `mods_stato.cpp` accanto ad `aggiorna.cpp`.
 2. `launcher_pc.cpp`: scheda **Mods** dopo Launcher, stesso stile (`scena.h`). In alto "Installate" (acceso/spento),
    sotto "Da GameBanana". Aprendola parte `elenco` su un thread; righe nome + autore, miniatura a destra. Scegliendo:
    scheda con licenza e file, riga "Installa (x MB)", "Apri la pagina". Testi:
@@ -48,8 +60,10 @@ pubblicate che io abbia trovato. Prima di pubblicare conviene chiedere a GameBan
      quando la scheda Mods è aperta.
    - Cartelle: `kernel::config_root() + "/mods"` e `"/mods-copia"`.
 3. `menu.cpp`, dopo il lavoro sulle texture: voce **Mod / Mods** nella pagina principale, prima di "Riavvia il gioco".
-   Pagina: una riga per mod installata con "Accesa/Spenta" (`attiva`), "Apri la cartella" (`SDL_OpenURL` con
-   `file:///`), nota "Vale dopo un riavvio." / "Applies after a restart.". Senza mod: "Nessuna mod installata." /
-   "No mods installed.". Nel menu non si scarica niente: serve anche a chi arriva da Recomp Launcher.
+   Pagina con due parti, come nel launcher: "Installate" (una riga per mod, "Accesa/Spenta", "Apri la cartella" con
+   `SDL_OpenURL` e `file:///`) e "Da GameBanana" (riga "Cerca", poi l'elenco; scegliendo, licenza, file e
+   "Installa (x MB)"). Si installa senza uscire dal gioco. L'archivio lasciato sulla finestra va a `trascina` mentre la
+   pagina è aperta. Senza mod: "Nessuna mod installata." / "No mods installed.". Serve una casella di testo per la
+   ricerca (il menu ne ha già il supporto per la tastiera; col solo controller non è verificato come si scrive).
 4. Area gioco (`fs.cpp`): leggere i file di `mods/<nome>/romfs/` al posto di quelli del gioco, saltando le cartelle con
    `disattivata`, e decidere l'ordine quando due mod cambiano lo stesso file.

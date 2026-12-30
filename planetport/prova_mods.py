@@ -32,7 +32,7 @@ def controlla(vero, cosa):
 def compila(cartella):
     exe = os.path.join(cartella, 'prova_mods' + ('.exe' if os.name == 'nt' else ''))
     lib = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'sdl3', 'libcurl', 'libcrypto'], text=True)
-    sorgenti = [os.path.join(QUI, 'prova_mods.cpp')] + [os.path.join(QUI, 'launcher', f) for f in ('mods_rete.cpp', 'mods_installa.cpp')]
+    sorgenti = [os.path.join(QUI, 'prova_mods.cpp')] + [os.path.join(QUI, 'launcher', f) for f in ('mods_rete.cpp', 'mods_installa.cpp', 'mods_stato.cpp')]
     subprocess.run(['clang++', '-std=c++20', '-Wall', '-Wextra', '-Wno-missing-field-initializers', '-o', exe, *sorgenti,
                     '-I', os.path.join(QUI, 'launcher'), '-I', os.path.join(RADICE, 'engine', 'runtime'), *shlex.split(lib)], check=True)
     return exe
@@ -156,6 +156,14 @@ def main():
         lancia('installa', a7, 'Sette', mods)
         controlla('Sette|0' in lancia('stato', mods), 'resta spenta dopo una nuova installazione')
         controlla('Sette|1' in lancia('stato', mods, 'Sette', '1'), 'si riaccende')
+
+        print('Schermata:')
+        trascinato = os.path.join(base, 'Trascinata.zip')
+        with open(trascinato, 'wb') as f:
+            f.write(zip_di(['romfs/z']))
+        u = lancia('schermata', os.path.join(base, 'mods2'), copia, trascinato)
+        controlla(u == ['trovate=1,1,0', 'scheda=4', 'installa=1,0,1', 'trascina=0,Trascinata,2', 'spenta=1,0'],
+                  'elenco, ricerca, installa, trascina, spegni: %s' % u)
         server.shutdown()
     print('%d errori' % len(errori))
     sys.exit(1 if errori else 0)
