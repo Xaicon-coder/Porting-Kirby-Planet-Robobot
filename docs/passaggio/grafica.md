@@ -46,6 +46,11 @@ schermo unico, 3D, schermi larghi.
   e 57,9. Un altro programma usava il PC e i cali ci sono anche da spento: la misura va ripetuta a PC libero.
   Kirby e i nemici hanno una luce loro, vicina ai colori del gioco: si riconoscono perché il gioco li disegna dopo le ombre sotto
   di loro (`scene.who` li ricorda quando l'ombra manca). Le pareti in ombra (grotte, terra sotto il prato) sono schiarite.
+  La luce può solo togliere, mai superare il colore della texture; riflettono solo metallo (al massimo 1,2 volte il colore del
+  gioco) e vetro. Con `GPU_LEVEL` effetti e arrotondamento valgono solo nell'1-1 (`scene_place`: almeno 6 di 8 texture del luogo
+  nello stesso gruppo di disegno); mappa, menu, filmati e altri livelli restano come li disegna il gioco. `GPU_SCENE` e
+  `GPU_ROUND` valgono ovunque, per le prove. Il segnale è giusto in cinque catture dell'1-1; NON provato su mappa, menu, filmati,
+  altre stanze dell'1-1 e livelli vicini, che potrebbero avere le stesse texture.
   Difetti noti: bordo dei paletti ondulato di 1-2 pixel, giunture del terreno appena visibili, grana leggerissima sui piedi di
   Kirby da vicino. Non verificati: gli ultimi ritocchi (personaggi e grotte) in movimento, altri livelli, robot, boss, altre
   schede, telefoni, interpolazione, livello di controllo Vulkan.

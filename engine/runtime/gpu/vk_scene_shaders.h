@@ -144,36 +144,36 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
         const vec3 own = c;
         if ((fx & 4u) != 0u) {
             // a warm sun and the sky's cool light, around what the game's own light gives to a surface facing the camera
-            const float nl = dot(N, SC.light.xyz), sun = smoothstep(-0.15, 1.0, nl) * (1.0 - 0.85 * dark);
-            vec3 e = vec3(1.05, 0.88, 0.60) * sun + mix(vec3(0.36, 0.30, 0.27), sky * 0.46, 0.5 + 0.5 * N.y);
-            if (who) e = mix(vec3(0.76, 0.74, 0.77), vec3(1.16, 1.12, 1.06), sun);
-            c *= mix(vec3(1.0), e, here_);
-            // and its highlight, broad: no surface is taken for a mirror without a material map
-            const vec3 H = normalize(SC.light.xyz + V);
-            c += here_ * (1.0 - flat_) * (1.0 - dark) * max(nl, 0.0) * vec3(1.0, 0.93, 0.8) * 0.03 * sc_ggx(max(dot(N, H), 0.0), 0.32);
+            const float nl = dot(N, SC.light.xyz), sun = smoothstep(-0.3, 0.65, nl) * (1.0 - 0.85 * dark);
+            // (it only takes light away: what faces the sun keeps the texture's own colour, nothing is brighter or shines)
+            const vec3 shade = who ? vec3(0.74, 0.72, 0.76) : mix(vec3(0.62, 0.59, 0.58), vec3(0.66, 0.70, 0.76), 0.5 + 0.5 * N.y);
+            c *= mix(vec3(1.0), mix(shade, vec3(1.0, 0.985, 0.95), sun), here_);
         }
         if ((fx & 16u) != 0u && last) {
             // what the surface looks at, mostly the ground below, lights it with its colour
             const vec3 b = sc_picture(P + N * 1.1 - vec3(0.0, 1.0, 0.0), 3.5);
             c += here_ * (0.15 + 0.85 * sqrt(max(own, 0.0))) * b * (who ? 0.2 : 0.45) * smoothstep(0.55, -0.8, N.y) * (1.0 - 0.6 * dark);
         }
-        c *= f * f;
-        if ((SP.kind & 4u) != 0u && mt.b < 0.99) {
-            // what the material map makes shine: the sun's highlight, and a blurred picture of what is around
-            const float rough = mt.b, shine = (1.0 - rough) * here_;
+        c = min(c, own) * f * f;
+        if ((SP.kind & 4u) != 0u && mt.b < 0.99 && !who) {
+            // what the material map makes shine: the sun's highlight, and a blurred picture of what is around. Metal alone:
+            // stone, earth and cloth keep their relief and show next to nothing of it
+            const float rough = max(mt.b, 0.5), shine = (1.0 - rough) * mix(0.08, 1.2, smoothstep(0.3, 0.8, mt.a)) * here_;
             const float most = max(own.r, max(own.g, own.b));
             const vec3 hue = own / max(most, 0.02), H = normalize(SC.light.xyz + V);
             // (a dark metal reflects little, whatever its hue)
-            const vec3 F0 = mix(vec3(0.04), hue * hue * clamp(3.0 * most, 0.12, 0.95), mt.a);
+            const vec3 F0 = mix(vec3(0.04), hue * clamp(3.0 * most, 0.12, 0.9), mt.a);
             const vec3 F = F0 + (max(vec3(0.35 * shine), F0) - F0) * pow(1.0 - nv, 5.0);
             const float s = sc_ggx(max(dot(N, H), 0.0), max(rough * rough, 0.05)) * max(dot(N, SC.light.xyz), 0.0) * (1.0 - dark);
             const vec3 R = reflect(-V, N);
             const vec3 e = last ? sc_mirror(P, R, max(rough, 0.55)) : vec3(0.3);  // (sharper, the picture's edges show as stripes)
-            c = c * (1.0 - 0.6 * mt.a * shine) + shine * F * (e * 1.6 * mix(1.0, 0.3, dark) + min(s, 6.0) * vec3(1.0, 0.92, 0.78) * 0.5) * f;
+            c = c * (1.0 - 0.6 * mt.a * shine) + shine * F * (e * 1.1 * mix(1.0, 0.3, dark) + min(s, 3.0) * vec3(1.0, 0.95, 0.86) * 0.2) * f;
+            c = min(c, own * 1.2 + 0.02);  // (the game paints its own highlights on pipes: not a second one over them)
         }
         if ((fx & 8u) != 0u) {
-            const float r = pow(1.0 - nv, 3.5) * (0.35 + 0.65 * smoothstep(-0.4, 0.7, N.y)) * (1.0 - flat_) * here_;
-            c += r * (who ? 0.5 * own + 0.12 * sky : sky * (0.08 + 0.92 * sqrt(max(own, 0.0))) * 0.8);
+            // (thin, and in the surface's own colour)
+            const float r = pow(1.0 - nv, 6.0) * smoothstep(-0.2, 0.8, N.y) * (1.0 - flat_) * here_;
+            c += r * own * sky * 0.35;
         }
     }
     if (glass && (fx & 64u) != 0u && last) {
