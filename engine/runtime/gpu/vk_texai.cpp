@@ -315,18 +315,56 @@ void ai_finish(ivec2 e) {
 }
 )";
 
-// the result into the image, 4x or 2x
+// the result into the image, 4x or 2x. On the way its edges get steeper: twice, each texel goes towards the darkest or
+// the lightest of the 9 around it, whichever is nearer, the more the closer it already is. Only colours that are there,
+// so no halos and no new detail; nothing where the 9 are alike, nor in what is grey (masks and shadows stay soft)
 const char *const kStore = R"(
+vec3 ai_e[8][8];
+void ai_steeper(int from, int to) {
+    vec3 r[8][8];
+    for (int y = from; y < to; y++)
+        for (int x = from; x < to; x++) {
+            const vec3 Y = vec3(0.299, 0.587, 0.114);
+            vec3 l = ai_e[y][x], h = l;
+            for (int i = 0; i < 9; i++) {
+                const vec3 c = ai_e[y - 1 + i / 3][x - 1 + i % 3];
+                if (dot(c, Y) < dot(l, Y)) l = c;
+                if (dot(c, Y) > dot(h, Y)) h = c;
+            }
+            const float a = dot(l, Y), b = dot(h, Y), t = clamp((2.0 * dot(ai_e[y][x], Y) - a - b) / max(b - a, 1e-4), -1.0, 1.0);
+            r[y][x] = mix(ai_e[y][x], t < 0.0 ? l : h, abs(t) * smoothstep(4.0 / 255.0, 16.0 / 255.0, b - a));
+        }
+    for (int y = from; y < to; y++)
+        for (int x = from; x < to; x++) ai_e[y][x] = r[y][x];
+}
 void ai_finish(ivec2 e) {
     const uint at = ai_texel(e) * 16u;
+    bool grey = true;
+    for (int i = 0; i < 9; i++) {
+        const vec3 c = ai_in(e + ivec2(i % 3 - 1, i / 3 - 1));
+        grey = grey && c.r == c.g && c.g == c.b;
+    }
+    if (!grey) {
+        for (int i = 0; i < 64; i++) {
+            const ivec2 o = e * 4 + ivec2(i & 7, i >> 3) - 2;
+            const ivec2 p = ivec2(ai_wrap(o.x, int(P.sw) * 4, P.wrap_s), ai_wrap(o.y, int(P.sh) * 4, P.wrap_t));
+            ai_e[i >> 3][i & 7] = unpackUnorm4x8(aux[ai_texel(p >> 2) * 16u + uint((p.y & 3) * 4 + (p.x & 3))]).rgb;
+        }
+        ai_steeper(1, 7);
+        ai_steeper(2, 6);
+    }
+    vec4 r[16];
+    for (int i = 0; i < 16; i++) {
+        r[i] = unpackUnorm4x8(aux[at + uint(i)]);
+        if (!grey) r[i].rgb = ai_e[(i >> 2) + 2][(i & 3) + 2];
+    }
     if (P.base == 4u) {
-        for (int i = 0; i < 16; i++) imageStore(dst, e * 4 + ivec2(i & 3, i >> 2), unpackUnorm4x8(aux[at + uint(i)]));
+        for (int i = 0; i < 16; i++) imageStore(dst, e * 4 + ivec2(i & 3, i >> 2), r[i]);
         return;
     }
     for (int i = 0; i < 4; i++) {
-        const uint k = at + uint((i >> 1) * 8 + (i & 1) * 2);
-        imageStore(dst, e * 2 + ivec2(i & 1, i >> 1), 0.25 * (unpackUnorm4x8(aux[k]) + unpackUnorm4x8(aux[k + 1u]) +
-                                                              unpackUnorm4x8(aux[k + 4u]) + unpackUnorm4x8(aux[k + 5u])));
+        const int k = (i >> 1) * 8 + (i & 1) * 2;
+        imageStore(dst, e * 2 + ivec2(i & 1, i >> 1), 0.25 * (r[k] + r[k + 1] + r[k + 4] + r[k + 5]));
     }
 }
 )";
