@@ -26,11 +26,18 @@ schermo unico, 3D, schermi larghi.
   misura decisi dal gioco, ma sfumata. Provate rigiocando immagini fisse del livello 1-1: circa 0,3 ms le morbide, 0,5 i
   contatti, 0,65 insieme (RTX 5070 Ti, 1080p). Spente, l'immagine è identica a prima. Non verificati: gioco in movimento,
   altri livelli, robot, boss, altre schede, telefoni, scene divise in più gruppi di disegno, livello di controllo Vulkan.
+- **Motore nuovo, prova dei modelli arrotondati:** solo tubi e lampadine dell'inizio dell'1-1, spenta di serie; si accende con
+  `GPU_ROUND=4` (triangoli per lato, da 2 a 8). Codice in `gpu/vk_round.inl` e `gpu/vk_round_shaders.h`. Uno shader di calcolo
+  divide i triangoli dopo i programmi del gioco e li curva seguendo le normali del gioco; ombre e profondità usano la stessa forma.
+  Gli oggetti si riconoscono dall'impronta della texture (`kRoundModels`). Da 2803 a 44848 triangoli, circa 0,55 ms
+  (RTX 5070 Ti, 1080p). Spenta, l'immagine è identica a prima. Con i fotogrammi interpolati questi oggetti restano alla
+  cadenza del gioco. Difetto noto: qualche anello dei tubi leggermente ondulato. Non verificati: gioco in movimento, altre
+  schede, telefoni, pacchetti di texture e livello di controllo Vulkan.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti
 In `engine/runtime/`: `gpu/vulkan.cpp`, `gpu/vk_texai.*`, `gpu/vk_aicache.*`, `gpu/vk_texfilter.*`, `gpu/vk_texnet.*`,
-`gpu/vk_scene*`, `frontend.cpp`, `hud.cpp`, `onescreen.cpp`, `profile.cpp`, `settings.*`. Poi `planetport/texture/`, `planetport/filmati/` e
+`gpu/vk_scene*`, `gpu/vk_round*`, `frontend.cpp`, `hud.cpp`, `onescreen.cpp`, `profile.cpp`, `settings.*`. Poi `planetport/texture/`, `planetport/filmati/` e
 `engine/tools/gpu_test/`. Le voci nei menu si concordano con l'area [launcher](launcher.md).
 
 ## Prossimo passo

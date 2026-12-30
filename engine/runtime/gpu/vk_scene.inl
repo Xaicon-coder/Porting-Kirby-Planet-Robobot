@@ -182,7 +182,7 @@ void scene_stamp(VkCommandBuffer cb, u32 k) {
         if (scene.qn >= 64 && vkGetQueryPoolResults(dev, scene.q, at, 5, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
             for (int i = 0; i < 4; i++) scene.ms[i] += (t[i + 1] - t[i]) * ts_ns * 1e-6;
             if (++scene.nms == 256) {
-                LOG("gpu vulkan: scene, GPU ms a picture: shadow map %.3f, camera pass %.3f, contacts %.3f, the batch %.3f\n",
+                LOG("gpu vulkan: scene, GPU ms a picture: rounding and shadow map %.3f, camera pass %.3f, contacts %.3f, the batch %.3f\n",
                     scene.ms[0] / 256, scene.ms[1] / 256, scene.ms[2] / 256, scene.ms[3] / 256);
                 for (double &m : scene.ms) m = 0;
                 scene.nms = 0;
@@ -241,8 +241,10 @@ void scene_write(VkWriteDescriptorSet *w, u32 &n, u32 binding, VkDescriptorType 
 
 // everything the batch's draws need, before its pass
 void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs &b) {
+    if (scene.timed) scene_stamp(rec(), 0);
+    round_prepare(b.gv, b.cv, b.idx);
     if (!scene.active) {
-        for (u32 k = 0; k < 4 && scene.timed; k++) scene_stamp(rec(), k);
+        for (u32 k = 1; k < 4 && scene.timed; k++) scene_stamp(rec(), k);
         return;
     }
     const DrawState &d0 = *scene.draws[0]->ds;
@@ -271,7 +273,6 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
     }
     VkCommandBuffer cb = rec();
     barrier(cb);
-    scene_stamp(cb, 0);
     const VkDescriptorBufferInfo ib{in.buf->b, in.off, sizeof(SceneIn)}, ub{scene.u->b, 0, sizeof(SceneU)};
     const VkDescriptorBufferInfo last{dummy_buf->b, 0, VK_WHOLE_SIZE};
     VkWriteDescriptorSet w[8];
@@ -313,13 +314,18 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
         vkCmdSetFrontFace(cb, VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdSetCullMode(cb, VK_CULL_MODE_NONE);
         vkCmdSetDepthCompareOp(cb, far == 0 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL);
-        n = 0;
-        scene_write(w, n, 15, SB, &b.gv, nullptr);
-        scene_write(w, n, 16, SB, &b.cv, nullptr);
-        scene_write(w, n, 17, SB, &b.idx, nullptr);
-        scene_write(w, n, 18, SB, &last, nullptr);
-        scene_write(w, n, 19, UB, &ub, nullptr);
-        vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, n, w);
+        auto vertices = [&](bool round) {  // the game's, or the finer ones of its rounded models
+            const VkDescriptorBufferInfo rv = round ? round_verts() : b.gv, ri = round ? round_ids() : b.idx;
+            n = 0;
+            scene_write(w, n, 15, SB, &rv, nullptr);
+            scene_write(w, n, 16, SB, &b.cv, nullptr);
+            scene_write(w, n, 17, SB, &ri, nullptr);
+            scene_write(w, n, 18, SB, &last, nullptr);
+            scene_write(w, n, 19, UB, &ub, nullptr);
+            vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, n, w);
+        };
+        vertices(false);
+        bool rounded = false;
         for (u32 i = 0; i < scene.draws.size(); i++) {
             const DrawState &ds = *scene.draws[i]->ds;
             if (!scene_casts(ds) || !each(ds)) continue;
@@ -330,7 +336,10 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
             const u32 fp[4] = {i, 0, 0, 0};
             vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof vd, &vd);
             vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof vd, sizeof fp, fp);
-            vkCmdDraw(cb, scene.draws[i]->count, 1, scene.draws[i]->first, 0);
+            const RoundPush *rd = round_draw(*scene.draws[i]);
+            if ((rd != nullptr) != rounded) vertices(rounded = rd != nullptr);
+            if (rd) vkCmdDraw(cb, rd->tris * 3 * rd->n * rd->n, 1, rd->to, 0);
+            else vkCmdDraw(cb, scene.draws[i]->count, 1, scene.draws[i]->first, 0);
         }
         vkCmdEndRendering(cb);
     };

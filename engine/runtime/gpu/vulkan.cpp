@@ -48,6 +48,7 @@
 #include "gpu/texpack.h"
 #include "gpu/vk_aicache.h"
 #include "gpu/vk_texai.h"
+#include "gpu/vk_round_shaders.h"
 #include "gpu/vk_scene_shaders.h"
 #include "gpu/vk_texnet.h"
 #include "gpu/vsblob.h"
@@ -2724,6 +2725,7 @@ bool init_device() {
     return true;
 }
 
+#include "gpu/vk_round.inl"
 #include "gpu/vk_scene.inl"
 }  // namespace
 
@@ -2839,6 +2841,7 @@ bool vk_init() {
         has_logic_op ? "" : ", no logic ops", has_local_read ? "" : ", no blending in shaders");
     if (!has_stencil_export && MS > 1) LOG("gpu vulkan: no stencil export: MSAA stencil restored a bit at a time\n");
     pipelines_init();
+    round_init();
     scene_init();
     return true;
 }
@@ -3152,8 +3155,10 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         bool moves = false;         // ... and whether the last picture had this draw, its vertices from `from`
         u32 from = 0;
         s32 scene = -1;             // (scene effects) its place among the scene's draws
+        const RoundPush *round;     // (model rounding) its finer triangles
         VkPipeline ps;              // pipe's, or its variant with the scene effects
     };
+    round_begin(mb);
     scene_begin(mb);
     std::vector<Prep> preps;
     preps.reserve(mb.segs.size());
@@ -3189,6 +3194,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         pr.seg = &seg;
         pr.pipe = pipe;
         pr.ps = pipe->ps;
+        pr.round = round_draw(seg);
         if (scene.active && (pr.scene = scene_index(seg)) >= 0) {
             if (const VkPipeline sp = scene_pipeline(ds)) pr.ps = sp;
             else pr.scene = -1;  // (still compiling: as the game draws it)
@@ -3282,6 +3288,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                 pr.from = pi->second[now.size()] - seg.first;
             }
             now.push_back(hist_base + seg.first);
+            if (pr.round) pr.moves = false;  // (the last picture's vertices are the game's own)
             (pr.moves ? st_moved : st_still)++;
         }
         preps.push_back(pr);
@@ -3498,10 +3505,12 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         for (int k = 0; k < 3; k++) put_img(6 + k, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, pr.sm[k]);
         for (int f = 0; f < 5; f++) put_img(9 + f, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pr.fv[f], VK_NULL_HANDLE);
         if (pr.fetch) put_img(14, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, msaa ? ct.ms->view : ct.tex->view, VK_NULL_HANDLE);
-        if (gbytes) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, gbuf_dev->b, 0, gbytes);  // (kernel-shaded vertices)
+        if (pr.round) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rounding.verts->b, 0, VK_WHOLE_SIZE);
+        else if (gbytes) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, gbuf_dev->b, 0, gbytes);  // (kernel-shaded vertices)
         else put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, dummy_buf->b, 0, VK_WHOLE_SIZE);
         put_buf(16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cbuf.buf->b, cbuf.off, cbytes);
-        put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
+        if (pr.round) put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rounding.ids->b, 0, VK_WHOLE_SIZE);
+        else put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
         put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mid && pr.moves ? hist[1].verts->b : dummy_buf->b, 0, VK_WHOLE_SIZE);
         if (pr.scene >= 0) {
             put_buf(19, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, scene.u->b, 0, sizeof(SceneU));
@@ -3524,7 +3533,8 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
             di.pMemoryBarriers = &mb;
             vkCmdPipelineBarrier2(cb, &di);
         }
-        vkCmdDraw(cb, pr.seg->count, 1, pr.seg->first, 0);
+        if (pr.round) vkCmdDraw(cb, pr.round->tris * 3 * pr.round->n * pr.round->n, 1, pr.round->to, 0);
+        else vkCmdDraw(cb, pr.seg->count, 1, pr.seg->first, 0);
         if (ds.color_write) wrote_color = true;
         if (ds.depth_write || (ds.stencil && ds.st_mask_w)) wrote_depth = true;
     }
