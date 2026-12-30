@@ -29,18 +29,33 @@ int wrap(int v, int n, uint m) {
 }
 vec4 texel(ivec2 p) { return texelFetch(src, ivec2(wrap(p.x, int(P.sw), P.wrap_s), wrap(p.y, int(P.sh), P.wrap_t)), 0); }
 
-// roughness, metal and how much of the relief to keep, for a colour, its shine, and how much around it shines: wear
-// painted on a pipe leaves it metal, and grains that glitter in the soil do not make it one
+vec3 hue(vec3 c) { return c / max(max(c.r, max(c.g, c.b)), 0.05); }
+// how much of what has a texel's colour, up to 7 texels away, shines: a pipe is metal in its shaded side and in its worn
+// spots too, and grains that glitter in the soil do not make it one
+float shines(ivec2 p) {
+    const vec3 own = hue(texel(p).rgb);
+    float sum = 0.0, all = 0.0;
+    for (int y = -7; y <= 7; y++)
+        for (int x = -6 - (y & 1); x <= 7; x += 2) {  // (every other one, as on a chessboard)
+            const vec4 c = texel(p + ivec2(x, y));
+            const vec3 d = hue(c.rgb) - own;
+            const float w = exp(-dot(d, d) * 30.0 - float(x * x + y * y) / 50.0);
+            sum += w * smoothstep(0.02, 0.08, c.a);
+            all += w;
+        }
+    return sum / all;
+}
+// roughness, metal and how much of the relief to keep, for a colour, its shine and that of its surroundings
 vec3 material(vec4 c, float around) {
     if (P.kind == GLASS) return vec3(0.08, 0.0, 0.0);
     const float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b));
     const float green = smoothstep(0.02, 0.12, c.g - max(c.r * 0.92, c.b)), shine = c.a,
-                solid = P.kind == EARTH ? 0.0 : P.kind == GRASS ? smoothstep(0.1, 0.25, shine) : smoothstep(0.4, 0.62, around);
+                solid = P.kind == EARTH ? 0.0 : P.kind == GRASS ? smoothstep(0.1, 0.25, shine) : smoothstep(0.25, 0.5, around);
     // dull: grass, or soil and rust
     const vec3 dull = mix(vec3(0.92, 0.0, 0.8), vec3(0.94, 0.0, 1.0), green);
     // what shines among grass is stone; elsewhere metal, under paint where it is green
     const vec3 bright = P.kind == GRASS ? vec3(0.72 - 0.35 * shine, 0.0, 0.6)
-                                        : vec3(mix(0.58, 0.2, sqrt(shine)), mix(1.0, 0.45, green) * mix(0.7, 1.0, smoothstep(0.0, 0.3, hi - lo)), 0.6);
+                                        : vec3(mix(0.58, 0.2, sqrt(shine)), mix(1.0, 0.45, green) * mix(0.7, 1.0, smoothstep(0.0, 0.3, hi - lo)), 0.15);
     return mix(dull, bright, solid);
 }
 
@@ -51,12 +66,12 @@ void main() {
     const ivec2 b = ivec2(floor(at));
     const vec2 t = at - vec2(b);
     // 8x8 texels around, for the height of the middle 4x4
-    float y[8][8], shines[8][8];
+    float y[8][8], a[8][8];
     for (int j = 0; j < 8; j++)
         for (int i = 0; i < 8; i++) {
             const vec4 c = texel(b + ivec2(i - 3, j - 3));
             y[j][i] = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-            shines[j][i] = smoothstep(0.02, 0.08, c.a);
+            a[j][i] = c.a;
         }
     float h[4][4];
     for (int j = 0; j < 4; j++)
@@ -78,9 +93,13 @@ void main() {
     vec3 m = vec3(0.0);
     for (int q = 0; q < 4; q++) {
         const ivec2 at4 = ivec2(q & 1, q >> 1);
-        float around = 0.0;
-        for (int k = 0; k < 25; k++) around += shines[at4.y + 1 + k / 5][at4.x + 1 + k % 5];
-        m += material(texel(b + at4), around / 25.0) * (at4.x == 1 ? t.x : 1.0 - t.x) * (at4.y == 1 ? t.y : 1.0 - t.y);
+        const float part = (at4.x == 1 ? t.x : 1.0 - t.x) * (at4.y == 1 ? t.y : 1.0 - t.y);
+        if (part <= 0.0) continue;  // (the light map: one texel each)
+        // (single shining grains would draw scribbles in a reflection)
+        float even = 0.0;
+        for (int k = 0; k < 9; k++) even += a[at4.y + 2 + k / 3][at4.x + 2 + k % 3] / 9.0;
+        const vec4 c = texel(b + at4);
+        m += material(vec4(c.rgb, P.kind == GRASS ? c.a : even), P.kind > GRASS ? 0.0 : shines(b + at4)) * part;
     }
     slope *= P.relief * m.z;
     slope /= 1.0 + length(slope) / 0.6;

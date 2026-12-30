@@ -213,6 +213,11 @@ static int test() {
     m = run(kVkMatMake, t, p);
     const Mean pipe = mean(m, 128, 0, 10, 128, 54), glitter = mean(m, 128, 0, 74, 128, 118);
     CHECK(pipe.metal > 0.9 && glitter.metal < 0.05, "worn %.2f, glittering %.2f", pipe.metal, glitter.metal);
+    // the shaded side of a pipe, which the game paints without shine, is metal as the rest; what is beside it is not
+    for (u32 i = 0; i < 4096; i++) t[i] = i % 32 < 10 ? px(190, 100, 40, 60) : i % 32 < 14 ? px(110, 58, 23, 0) : px(60, 80, 20, 0);
+    m = run(kVkMatMake, t, vk_mat_push(t.data(), 64, 64, 0, false));
+    const Mean shaded = mean(m, 128, 22, 0, 27, 128), beside = mean(m, 128, 40, 0, 56, 128);
+    CHECK(shaded.metal > 0.8 && beside.metal < 0.05, "shaded %.2f, beside %.2f", shaded.metal, beside.metal);
     for (u32 i = 0; i < 4096; i++) t[i] = px(90 + grain(), 50 + grain(), 25, grain() > 6 ? 90 : 0);
     CHECK(vk_mat_push(t.data(), 64, 64, 0, false).kind == kVkMatEarth, "moss is %u", vk_mat_push(t.data(), 64, 64, 0, false).kind);
     // a light painted across is no relief; a groove is, and leans the right way
