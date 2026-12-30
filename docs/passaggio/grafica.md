@@ -24,8 +24,8 @@ schermo unico, 3D, schermi larghi.
   variabile `GPU_SCENE` (1 morbide, 2 contatti, 3 entrambe), non dal menu. Codice in `gpu/vk_scene.inl` e
   `gpu/vk_scene_shaders.h`, agganci brevi in `vulkan.cpp` e `fsgen.cpp`. L'ombra sotto i personaggi resta nel punto e della
   misura decisi dal gioco, ma sfumata. Provate rigiocando immagini fisse del livello 1-1: circa 0,3 ms le morbide, 0,5 i
-  contatti, 0,65 insieme (RTX 5070 Ti, 1080p). Spente, l'immagine è identica a prima. Non verificati: gioco in movimento,
-  altri livelli, robot, boss, altre schede, telefoni, scene divise in più gruppi di disegno, livello di controllo Vulkan.
+  contatti, 0,65 insieme (RTX 5070 Ti, 1080p). Spente, l'immagine è identica a prima. Viste in movimento nelle prime due
+  stanze dell'1-1, senza misurare gli fps. Non verificati: altri livelli, robot, boss, altre schede, telefoni, scene divise in più gruppi di disegno, livello di controllo Vulkan.
 - **Motore nuovo, prova dei modelli arrotondati:** tutti gli oggetti illuminati, Kirby compreso; spenta di serie, si accende con
   `GPU_ROUND=4` (triangoli per lato, da 2 a 8). Codice in `gpu/vk_round.inl` e `gpu/vk_round_shaders.h`. Uno shader di calcolo
   divide i triangoli dopo i programmi del gioco e li curva seguendo le normali del gioco; ombre e profondità usano la stessa forma.
@@ -33,8 +33,9 @@ schermo unico, 3D, schermi larghi.
   gli spigoli, le facce che finiscono in uno spigolo (terreno) e l'erba con normali finte. I vicini si cercano una volta per
   oggetto, riconosciuto dai suoi vertici (`MSeg::id`). Provata rigiocando tre immagini fisse dell'1-1: 0,3-0,4 ms in più, circa
   3 ms nell'immagine in cui tutto è nuovo (RTX 5070 Ti, 1080p). Spenta, l'immagine è identica a prima. Difetto noto: bordo dei
-  paletti appena ondulato, primo tratto dei gomiti quasi dritto. Non verificati: gioco in movimento, altri personaggi e livelli, altre schede, telefoni, pacchetti di
-  texture, livello di controllo Vulkan. Attenzione: un `return` dentro cicli annidati dello shader fa chiudere il driver NVIDIA.
+  paletti appena ondulato, primo tratto dei gomiti quasi dritto. Vista in movimento nelle prime due stanze dell'1-1.
+  Non verificati: fps in tempo reale (`RECOMP_DETERMINISTIC` usa un tempo simulato e segna sempre 60: per misurarli va
+  tolto), altri personaggi e livelli, altre schede, telefoni, pacchetti di texture, livello di controllo Vulkan. Attenzione: un `return` dentro cicli annidati dello shader fa chiudere il driver NVIDIA.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti
