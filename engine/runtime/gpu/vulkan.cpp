@@ -2496,6 +2496,7 @@ VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layou
 
 u32 scene_level();   // (vk_scene.inl)
 u32 scene_round();
+bool scene_place(const MBatch &mb);
 bool scene_wanted() { return getenv("GPU_SCENE") || scene_level(); }
 
 bool init_device() {

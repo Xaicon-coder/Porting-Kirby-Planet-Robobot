@@ -67,7 +67,7 @@ void round_begin(const MBatch &mb) {
     rounding.draws.clear();
     rounding.link_of.clear();
     rounding.count = rounding.before = rounding.nears = 0;
-    if (!rounding.n) return;
+    if (!rounding.n || !scene_place(mb)) return;
     for (const MSeg &seg : mb.segs) {
         if (!round_wanted(*seg.ds) || seg.count < kRoundMin * 3) continue;
         rounding.draws[&seg] = {seg.first, seg.count / 3, rounding.count, rounding.n, rounding.nears, ~0u};

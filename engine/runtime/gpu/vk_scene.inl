@@ -371,13 +371,43 @@ void scene_stamp(VkCommandBuffer cb, u32 k) {
     if (k == 4) scene.qn++;
 }
 
+// GPU_LEVEL is for the places the effects were tuned for, and only level 1-1 is so far. The world map, menus, movies and
+// the other levels stay as the game draws them. The place is told by what it is built of: textures of 1-1's ground,
+// pipes and towers (hashes of the game's data, as texture packs name them; none of a character, they go anywhere). All
+// eight are in every picture of 1-1 looked at; a few alone may be elsewhere too, as the map's small models of the place.
+// GPU_SCENE and GPU_ROUND, for tests, hold everywhere.
+constexpr u64 kPlace11[] = {0x9430540f07f90ebe, 0x81381a65c82b28dd, 0xa786cc0adb99e46d, 0x80ee85714f881df4,
+                            0x93e25592fa923615, 0x585d5265903c41b8, 0x2ed5e37247bef4eb, 0x40beb156d6f95126};
+constexpr int kPlaceMin = 6;
+bool scene_place(const MBatch &mb) {
+    static const bool anywhere = !scene_level() || getenv("GPU_SCENE") || getenv("GPU_ROUND");
+    if (anywhere) return true;
+    static bool was = false;
+    u32 found = 0;
+    size_t tris = 0;
+    for (const MSeg &seg : mb.segs) {
+        if (!seg.ds->lighting) continue;
+        tris += seg.count / 3;
+        for (int k = 0; k < 3; k++) {
+            const TexUnitState &t = seg.ds->tex[k];
+            if (!seg.ds->need_tex[k] || t.null_tex || !t.face[0]) continue;
+            for (size_t i = 0; i < std::size(kPlace11); i++)
+                if (t.face[0]->hash == kPlace11[i]) found |= 1u << i;
+        }
+    }
+    if (tris < 200) return false;  // (not a scene: interface, or the other screen)
+    const bool is = std::popcount(found) >= kPlaceMin;
+    if (is != was) LOG("gpu vulkan: scene effects %s (%d of %zu textures of level 1-1)\n", is ? "on: level 1-1" : "off: another place", std::popcount(found), std::size(kPlace11));
+    return was = is;
+}
+
 // which draws of the batch the effects are for
 void scene_begin(const MBatch &mb) {
     scene.draws.clear();
     scene.balls.clear();
     scene.active = false;
     scene.timed = scene.q && mb.idx.size() >= 1000 * 3;
-    if (!scene.ok || !scene.fx) return;
+    if (!scene.ok || !scene.fx || !scene_place(mb)) return;
     u32 tris = 0;
     for (const MSeg &seg : mb.segs)
         if (scene_wants(*seg.ds) && scene.draws.size() < kSceneMax) scene.draws.push_back(&seg), tris += seg.count / 3;
