@@ -44,9 +44,11 @@ schermo unico, 3D, schermi larghi.
   (RTX 5070 Ti, risoluzione 5x, MSAA 4x), prima degli ultimi ritocchi: spento 0,19 ms, livelli da 1 a 5: 0,70, 0,85, 1,15,
   1,56, 2,36 ms. In tempo reale, prime due stanze: tutto acceso (livello 4) 56,5, 59,5 e 59,8 fps medi in tre corse, spento 59,2
   e 57,9. Un altro programma usava il PC e i cali ci sono anche da spento: la misura va ripetuta a PC libero.
-  Difetti noti: bordo dei paletti ondulato di 1-2 pixel, grana delle ombre sui piedi di Kirby da vicino, giunture del terreno
-  appena visibili, parti in grotta scure, Kirby un po' meno acceso. Non verificati: altri livelli, robot, boss, altre schede,
-  telefoni, interpolazione, livello di controllo Vulkan.
+  Kirby e i nemici hanno una luce loro, vicina ai colori del gioco: si riconoscono perché il gioco li disegna dopo le ombre sotto
+  di loro (`scene.who` li ricorda quando l'ombra manca). Le pareti in ombra (grotte, terra sotto il prato) sono schiarite.
+  Difetti noti: bordo dei paletti ondulato di 1-2 pixel, giunture del terreno appena visibili, grana leggerissima sui piedi di
+  Kirby da vicino. Non verificati: gli ultimi ritocchi (personaggi e grotte) in movimento, altri livelli, robot, boss, altre
+  schede, telefoni, interpolazione, livello di controllo Vulkan.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti

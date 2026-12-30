@@ -15,7 +15,7 @@ namespace gpu {
     vec4 view;         // viewport half width, half height, x, y
     vec4 opt;          // target pixels per game pixel, soft shadows on, contact shadows on, shadow map texels
     vec4 target;       // the target's height in game pixels
-    uvec4 on[128];     // x: is this draw of the scene (seen by the game's main camera)? y: its place in the batch
+    uvec4 on[128];     // x: is this draw of the scene (seen by the game's main camera)? y: its place in the batch; z: is it a character?
     uvec4 nballs;      // the characters' shadows: how many
     vec4 ball[16];     // ... centre and size
     uvec4 under[16];   // ... x: place in the batch (what is drawn later is above it: the character itself)
@@ -42,7 +42,7 @@ vec2 sc_disc(int i, int n, float rot) {
     return r * vec2(cos(a), sin(a));
 }
 // flat_: 1 on leaves, 0 elsewhere; calm: 1 also on what hardly curves, as ground and pipes; G: the way the surface faces
-float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_, float calm) {
+float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_, float calm, bool who) {
     const float texel = SC.size.x / SC.opt.w;
     // (what is closer than this makes none: leaves and flowers are flat pictures a hair apart. Contacts see to it)
     P += N * (0.04 + 2.0 * texel) + SC.light.xyz * 0.2;
@@ -66,7 +66,7 @@ float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_, float calm) {
     }
     if (n == 0.0) return 0.0;
     const float gap = (q.z - sum / n) * SC.size.y;
-    const float rad = clamp(gap * 0.16, 0.05, 0.45) / SC.size.x;
+    const float rad = clamp(gap * 0.16, who ? 0.18 : 0.05, 0.45) / SC.size.x;
     float s = 0.0;
     for (int i = 0; i < fine; i++) {
         const vec2 d = sc_disc(i, fine, rot) * rad;
@@ -76,6 +76,8 @@ float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_, float calm) {
     // some pixels and missed by others: it fades out. The edge of anything larger covers half of what is around (not on a
     // character: an arm's shadow on the body is as small)
     const float thin = calm * (1.0 - smoothstep(0.6, 1.4, gap));
+    // (on a character, what covers it is a part of itself: the fewer samples find it, the lighter, so that its edge is soft)
+    if (who) return (1.0 - s / float(fine)) * smoothstep(0.0, 0.8, n / float(few));
     return (1.0 - s / float(fine)) * mix(1.0, smoothstep(2.0, 6.5, n * 16.0 / float(few)), thin);
 }
 // Under the characters. The game marks what a ball around the spot below them touches and darkens it: the same place
@@ -124,7 +126,8 @@ vec3 sc_mirror(vec3 P, vec3 R, float rough) {
     const vec3 near_ = sc_picture(P + vec3(R.xy, 0.0) * (-P.z) * 0.22, mix(1.0, 5.0, rough));
     return mix(near_, sky, 0.45);
 }
-uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark) {
+// who: a character. They keep the game's own bright colours: the light only models them
+uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark, bool who) {
     const uint fx = SC.fx.x;
     const float w = -P.z;
     const vec3 V = normalize(-P);
@@ -141,7 +144,8 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
         if ((fx & 4u) != 0u) {
             // a warm sun and the sky's cool light, around what the game's own light gives to a surface facing the camera
             const float nl = dot(N, SC.light.xyz), sun = smoothstep(-0.15, 1.0, nl) * (1.0 - 0.85 * dark);
-            const vec3 e = vec3(1.05, 0.88, 0.60) * sun + mix(vec3(0.36, 0.30, 0.27), sky * 0.46, 0.5 + 0.5 * N.y);
+            vec3 e = vec3(1.05, 0.88, 0.60) * sun + mix(vec3(0.36, 0.30, 0.27), sky * 0.46, 0.5 + 0.5 * N.y);
+            if (who) e = mix(vec3(0.76, 0.74, 0.77), vec3(1.16, 1.12, 1.06), sun);
             c *= mix(vec3(1.0), e, here_);
             // and its highlight, broad: no surface is taken for a mirror without a material map
             const vec3 H = normalize(SC.light.xyz + V);
@@ -150,7 +154,7 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
         if ((fx & 16u) != 0u && last) {
             // what the surface looks at, mostly the ground below, lights it with its colour
             const vec3 b = sc_picture(P + N * 1.1 - vec3(0.0, 1.0, 0.0), 3.5);
-            c += here_ * (0.15 + 0.85 * sqrt(max(own, 0.0))) * b * 0.45 * smoothstep(0.55, -0.8, N.y) * (1.0 - 0.6 * dark);
+            c += here_ * (0.15 + 0.85 * sqrt(max(own, 0.0))) * b * (who ? 0.2 : 0.45) * smoothstep(0.55, -0.8, N.y) * (1.0 - 0.6 * dark);
         }
         c *= f * f;
         if ((SP.kind & 4u) != 0u && mt.b < 0.99) {
@@ -166,7 +170,7 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
         }
         if ((fx & 8u) != 0u) {
             const float r = pow(1.0 - nv, 3.5) * (0.35 + 0.65 * smoothstep(-0.4, 0.7, N.y)) * (1.0 - flat_) * here_;
-            c += r * sky * (0.08 + 0.92 * sqrt(max(own, 0.0))) * 0.8;
+            c += r * (who ? 0.5 * own + 0.12 * sky : sky * (0.08 + 0.92 * sqrt(max(own, 0.0))) * 0.8);
         }
     }
     if (glass && (fx & 64u) != 0u && last) {
@@ -187,7 +191,8 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
         c = adds ? c * (1.0 - h) : mix(c, SC.horizon.rgb, h);
     }
     // bright colours bend towards white instead of being cut
-    c = mix(c, 0.7 + 0.3 * (1.0 - exp(-(c - 0.7) / 0.3)), greaterThan(c, vec3(0.7)));
+    if (!who) c = mix(c, 0.7 + 0.3 * (1.0 - exp(-(c - 0.7) / 0.3)), greaterThan(c, vec3(0.7)));
+    c = min(c, vec3(1.0));
     return uvec4(vec4(sqrt(max(c, 0.0)), a) * 255.0 + 0.5);
 }
 // bent: the surface's normal with the material map's relief
@@ -203,11 +208,17 @@ uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
     const float nl = dot(N, SC.lamp.xyz);
     vec3 f = vec3(1.0);
     float dark = 0.0;
+    const bool who = SC.on[SP.seg].z != 0u && (SP.kind & 1u) == 0u;
     // a surface turned away from the light is in the shade already, as the game draws it
     const float lit = smoothstep(0.0, 0.45, nl);
     if (SC.opt.y > 0.0) {
-        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), dark = lit * sc_shadow(P, N, G, flat_, max(flat_, 1.0 - smoothstep(0.5, 0.8, turn))));
-        const float u = sc_under(P);
+        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), dark = lit * sc_shadow(P, N, G, flat_, max(flat_, 1.0 - smoothstep(0.5, 0.8, turn)), who));
+        if ((SC.fx.x & 4u) != 0u) {
+            // the new light darkens the shade by itself: walls in it (caves, the earth under the grass) must stay readable
+            const float less = who ? 0.45 : 0.7 * (1.0 - smoothstep(0.3, 0.75, N.y));
+            f = mix(f, vec3(who ? 1.0 : 1.0 + 0.22 * dark), less), dark *= 1.0 - less;
+        }
+        const float u = who ? 0.0 : sc_under(P);
         f = min(f, mix(vec3(1.0), vec3(0.42, 0.43, 0.46), u));
         dark = max(dark, u);
     }
@@ -218,7 +229,7 @@ uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
         const vec3 Ng = G * (dot(G, P) > 0.0 ? -1.0 : 1.0) / max(length(G), 1e-20);
         // (models left angular lean theirs more: up to half a side of a pipe)
         const float off = (SC.fx.w != 0u ? smoothstep(0.015, 0.06, 1.0 - dot(N, Ng)) : smoothstep(0.08, 0.25, 1.0 - dot(N, Ng)));
-        return sc_rich(c4, mt, normalize(mix(N, Ng, off) + bent - N), Ng, P, flat_, f, dark);
+        return sc_rich(c4, mt, normalize(mix(N, Ng, off) + bent - N), Ng, P, flat_, f, dark, who);
     }
     return uvec4(uvec3(vec3(c) * f + 0.5), c4.a);
 }
@@ -290,7 +301,7 @@ void main() {
         bool ok = true;
         for (uint k = 0u; k < kS && ok; k++) ok = here(pick(s, k));
         if (!ok) continue;
-        O.on[s] = uvec4(1u, I.seg[s].z, 0u, 0u);
+        O.on[s] = uvec4(1u, I.seg[s].z, I.seg[s].w, 0u);
         for (uint k = 0u; k < kS; k++) {
             const float w = V(pick(s, k), 3u);
             if (w > 0.0) lo = min(lo, w), hi = max(hi, w);

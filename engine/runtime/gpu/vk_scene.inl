@@ -65,6 +65,8 @@ struct {
     std::vector<const MSeg *> draws;  // the batch's lit opaque draws, in the order of Scene::on
     bool active = false;              // ...and it has enough of them for a scene
     std::vector<std::array<u32, 3>> balls;  // the game's shadow volumes: first index, count, place in the batch
+    std::map<u64, u64> who;           // characters, by their vertices (MSeg::id): the last batch that showed them to be some
+    u64 batches = 0;
     BufP found;                       // was the last one a scene? (written by the GPU: a picture or two late)
     VkPipeline mat[kVkMatKernels] = {};
     bool mats = false;                // the material maps' shaders are there
@@ -430,6 +432,8 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
     I.fx[0] = scene.fx, I.fx[1] = scene.samples, I.fx[2] = scene.last != nullptr, I.fx[3] = rounding.n >= 2;
     I.n[0] = (u32)scene.draws.size();
     I.n[1] = (u32)scene.balls.size();
+    scene.batches++;
+    if (scene.batches % 256 == 0) std::erase_if(scene.who, [](const auto &k) { return k.second + 1800 < scene.batches; });
     for (size_t i = 0; i < scene.balls.size(); i++)
         for (int k = 0; k < 3; k++) I.ball[i][k] = scene.balls[i][k];
     for (size_t i = 0; i < scene.draws.size(); i++) {
@@ -437,6 +441,13 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
         I.seg[i][0] = s.first;
         I.seg[i][1] = s.count;
         I.seg[i][2] = (u32)(&s - mb.segs.data());
+        // The game draws its characters after the shadows under them, everything else before. Where one has no shadow (over
+        // a hole) it is still the same one
+        bool who = false;
+        for (const auto &b : scene.balls) who |= I.seg[i][2] > b[2];
+        if (who && s.id) scene.who[s.id] = scene.batches;
+        if (!who && s.id) who = scene.who.count(s.id) != 0;
+        I.seg[i][3] = who;
         const auto &l = s.ds->light.lights[0];
         for (int k = 0; k < 3; k++) I.dir[i][k] = l.pos[k];
         if (!l.directional) I.dir[i][0] = 0, I.dir[i][1] = 0.87f, I.dir[i][2] = 0.49f;  // (a lamp: from above)
