@@ -11,13 +11,15 @@ using namespace std::chrono;
 
 namespace lag {
 namespace {
-constexpr auto kHeld = milliseconds(200), kApart = milliseconds(400), kLost = milliseconds(1000);
+constexpr auto kHeld = milliseconds(200), kLost = milliseconds(1000);
 constexpr int kOtherColour = 24;  // (sum over the channels)
 struct Press { double read, picture, shown; int vblanks; };  // ms from the press; VBlanks from the reading to the picture
 struct State {
     bool on = false, exits = false;
     u32 button = 0;
     int x = 0, y = 0, wanted = 60, lost = 0, n = 0;
+    u64 from = 0;  // the first VBlank with a press
+    milliseconds apart{400};
     steady_clock::time_point at;       // the press
     bool read = false, seen = false, done = true;
     steady_clock::time_point read_at, seen_at;
@@ -38,6 +40,8 @@ State &state() {
             if (!strcmp(name, b.name)) s.button = b.bit;
         s.on = s.button && s.x >= 0 && s.x < 400 && s.y >= 0 && s.y < 240 && s.wanted > 0;
         s.exits = getenv("RECOMP_LAG_EXIT") != nullptr;
+        if (const char *v = getenv("RECOMP_LAG_FROM")) s.from = strtoull(v, nullptr, 10);
+        if (const char *v = getenv("RECOMP_LAG_APART")) s.apart = milliseconds(std::max(atoi(v), 50));
         s.at = steady_clock::now() + seconds(5);  // (the game starts)
         return s;
     }();
@@ -67,7 +71,7 @@ void report(const State &s) {
 void next(State &s) {
     s.n++;
     const double part = s.n * 0.6180339887498949;
-    s.at = steady_clock::now() + kApart + duration_cast<steady_clock::duration>(duration<double, std::milli>((part - (int)part) * 33.43));
+    s.at = steady_clock::now() + s.apart + duration_cast<steady_clock::duration>(duration<double, std::milli>((part - (int)part) * 33.43));
     s.read = s.seen = false;
     s.done = true;
     if ((int)s.presses.size() + s.lost < s.wanted) return;
@@ -83,8 +87,9 @@ void poll(u32 &buttons) {
     State &s = state();
     if (!s.on) return;
     const auto now = steady_clock::now();
-    if (now < s.at) return;
+    if (now < s.at || s.vblank < s.from) return;
     if (!s.read) {
+        if (s.at + kHeld < now) s.at = now;  // (the first one, with RECOMP_LAG_FROM)
         s.read = true;
         s.done = false;
         s.read_at = now;
@@ -94,6 +99,7 @@ void poll(u32 &buttons) {
     if (now < s.at + kHeld) buttons |= s.button;
     if (!s.done && now > s.at + kLost) {
         s.lost++;
+        LOG("[lag] press %d: no answer, colour %06x\n", s.n, s.before & 0xFFFFFF);
         next(s);
     }
 }
@@ -116,6 +122,7 @@ void presented(u64 vblank) {
     s.vblank = vblank;
     if (!s.seen || s.done) return;
     s.presses.push_back({ms(s.read_at - s.at), ms(s.seen_at - s.at), ms(steady_clock::now() - s.at), (int)(vblank - s.read_vblank)});
+    LOG("[lag] press %d: %.1f ms, colour %06x then %06x\n", s.n, s.presses.back().shown, s.before & 0xFFFFFF, s.colour & 0xFFFFFF);
     next(s);
 }
 }  // namespace lag
