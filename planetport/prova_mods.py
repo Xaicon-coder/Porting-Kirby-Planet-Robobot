@@ -147,9 +147,9 @@ def main():
             f.write(originale)
         assert Gioco(originale).leggi('/dati/b.bin') == GIOCO['/dati/b.bin']
 
-        def lancia(cartella, *accese):
+        def lancia(cartella, *spente):
             fuori = os.path.join(t, 'immagine.bin')
-            r = subprocess.run([programma, base, cartella, TITOLO, fuori, *accese], stdout=subprocess.PIPE, check=True)
+            r = subprocess.run([programma, base, cartella, TITOLO, fuori, *spente], stdout=subprocess.PIPE, check=True)
             righe = r.stdout.decode('utf-8', 'replace').splitlines()
             with open(fuori, 'rb') as f:
                 return righe, f.read()
@@ -173,18 +173,20 @@ def main():
 
         print('Accese e spente:')
         righe, img = lancia(m)
-        controlla(img == originale, 'una mod nuova è spenta e non cambia niente')
+        controlla(mod(righe, 'alfa') == ['1', '2'] and Gioco(img).leggi('/a.bin') == grande, 'una mod messa nella cartella è accesa')
+        controlla(dice(righe, 'log', 'alfa', 'mod.alfa=0'), 'il log dice come spegnerla')
+        righe, img = lancia(m, 'alfa', 'beta')
+        controlla(img == originale, 'spente non cambiano niente')
         controlla(mod(righe, 'alfa') == ['0', '2'] and mod(righe, 'beta') == ['0', '2'], "l'elenco dice nome, spento e quanti file")
-        controlla(dice(righe, 'log', 'alfa', 'mod.alfa=1'), 'il log dice come accenderla')
 
         print('Sostituzioni:')
-        righe, img = lancia(m, 'alfa')
+        righe, img = lancia(m, 'beta')
         g = Gioco(img)
         controlla(g.leggi('/a.bin') == grande, 'un file più grande dell\'originale arriva intero')
         controlla(g.leggi('/dati/b.bin') == b'alfa' and g.leggi('/dati/c.bin') == GIOCO['/dati/c.bin'], 'solo i file della mod cambiano')
 
         print('Due mod:')
-        righe, img = lancia(m, 'beta', 'alfa')
+        righe, img = lancia(m)
         g = Gioco(img)
         controlla(g.leggi('/dati/b.bin') == b'beta', "sullo stesso file vince l'ultima in ordine alfabetico")
         controlla(dice(righe, 'log', '/dati/b.bin', 'alfa', 'beta'), 'il conflitto è scritto nel log')
@@ -197,7 +199,7 @@ def main():
             scrivi(m, 'gamma/luma/titles/%s/romfs%s' % (TITOLO, p), d)
         for i in range(300):
             scrivi(m, 'gamma/luma/titles/%s/romfs/tanti/%03d.bin' % (TITOLO, i), b'%03d' % i)
-        righe, img = lancia(m, 'alfa', 'gamma')
+        righe, img = lancia(m, 'beta')
         g = Gioco(img)
         controlla(all(g.leggi(p) == d for p, d in nuovi.items()), 'file e cartelle nuovi si trovano per nome')
         controlla(all(g.leggi('/tanti/%03d.bin' % i) == b'%03d' % i for i in range(300)), 'anche a centinaia')
@@ -212,18 +214,17 @@ def main():
         scrivi(m, 'codice/romfs/a.bin', b'codice')
         scrivi(m, 'vuota/leggimi.txt')
         scrivi(m, 'altro_gioco/0004000000055D00/romfs/a.bin')
-        scrivi(m, 'x=y/romfs/a.bin')
+        scrivi(m, 'x=y/romfs/x.bin', b'uguale')
         scrivi(m, 'muro/romfs/dati')
-        righe, img = lancia(m, 'codice', 'vuota', 'altro_gioco', 'x=y', 'muro', 'assente')
+        righe, img = lancia(m, 'alfa', 'beta', 'gamma')
         controlla(dice(righe, 'warning codice', 'code.ips') and dice(righe, 'warning codice', 'code.bin') and dice(righe, 'log', 'code.ips'),
                   'code.ips e code.bin sono segnalati')
         controlla(Gioco(img).leggi('/a.bin') == b'codice', 'il resto di quella mod funziona')
         controlla(dice(righe, 'warning vuota', 'romfs'), 'una mod senza romfs è segnalata')
         controlla(dice(righe, 'warning altro_gioco', 'another game') and mod(righe, 'altro_gioco') == ['1', '0'], 'una mod per un altro gioco non si applica')
-        controlla(dice(righe, 'warning x=y', 'rename'), 'un nome con = va cambiato')
+        controlla(Gioco(img).leggi('/x.bin') == b'uguale' and Gioco(lancia(m, 'x=y')[1]).leggi('/x.bin') is None, 'anche un nome con = si accende e si spegne')
         controlla(dice(righe, 'log', '/dati', 'folder') and Gioco(img).leggi('/dati/b.bin') == GIOCO['/dati/b.bin'],
                   'un file non può prendere il posto di una cartella')
-        controlla(dice(righe, 'log', 'assente', 'not found'), 'una mod accesa che non c\'è è nel log')
 
         print('Percorsi che escono:')
         fuori = os.path.join(t, 'fuori')
@@ -234,7 +235,7 @@ def main():
             subprocess.run(['cmd', '/c', 'mklink', '/J', collegamento.replace('/', '\\'), fuori.replace('/', '\\')], check=True, stdout=subprocess.DEVNULL)
         else:
             os.symlink(fuori, collegamento)
-        righe, img = lancia(m, 'scappa')
+        righe, img = lancia(m)
         controlla(Gioco(img).leggi('/via/segreto.bin') is None and b'segreto' not in img, 'un collegamento verso fuori è rifiutato')
         controlla(dice(righe, 'warning scappa', 'outside'), 'e segnalato')
         if os.name == 'nt':

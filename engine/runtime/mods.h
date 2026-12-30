@@ -1,6 +1,6 @@
 // The player's mods: <save dir>/<title id>/mods/<name>/romfs/<the game's path> (or <name>/<title id>/romfs, or
 // <name>/luma/titles/<title id>/romfs, as mods for Luma3DS and emulators are packed). A mod replaces or adds RomFS
-// files; it is off until settings.ini says mod.<name>=1, and a change applies at the next launch. Where two mods
+// files; it is on unless settings.ini says mod.<name>=0, and a change applies at the next launch. Where two mods
 // change the same file, the last one in alphabetical order wins. Code patches (code.ips, code.bin, ...) cannot
 // work: the game's code is recompiled.
 //
@@ -34,8 +34,8 @@ struct Scan {
     std::vector<File> files;  // what the mods that are on change, one entry per path
     std::vector<std::string> log;
 };
-// `on`: the names of the mods turned on
-Scan scan(const std::string &folder, uint64_t title, const std::vector<std::string> &on);
+// `off`: the names of the mods turned off
+Scan scan(const std::string &folder, uint64_t title, const std::vector<std::string> &off);
 
 // The RomFS image the game reads with the files in: the original one, plus what was changed. Replaced files keep the
 // original tables, patched; new files or folders need new tables, placed past the end and named by the header. The

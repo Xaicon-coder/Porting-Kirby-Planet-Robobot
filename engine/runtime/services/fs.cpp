@@ -208,7 +208,7 @@ static std::vector<RomfsPatch> romfs_patches;
 // every read of the RomFS goes through this image of it.
 static mods::Image romfs_image;
 static void open_romfs_image() {
-    mods::Scan scan = mods::scan(mods_folder(), g_game.program_id, g_settings.mods_on);
+    mods::Scan scan = mods::scan(mods_folder(), g_game.program_id, g_settings.mods_off);
     if (const char *rp = getenv("RECOMP_ROMFS_REPLACE")) {
         std::string spec = rp;
         for (size_t pos = 0; pos < spec.size();) {

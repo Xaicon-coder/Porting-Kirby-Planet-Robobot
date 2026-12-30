@@ -21,13 +21,18 @@ Mods packed for Luma3DS or for emulators work as they are: `my-mod/0004000000183
 
 ## Turning them on
 
-A new mod is off. Add a line to `settings.ini` with the folder's name, then restart the game:
+A mod in the folder is on. To turn it off, add a line to `settings.ini` with the folder's name, then restart the game:
 
 ```
-mod.my-mod=1
+mod.my-mod=0
 ```
 
-Remove the line (or write `=0`) to turn it off. A folder name cannot contain `=`.
+Remove the line to turn it on again.
+
+## From Recomp Launcher
+
+The game's page has a Mods tab with the mods on GameBanana: they are installed into the same `mods` folder. Not yet
+tried, and how Recomp Launcher turns a mod off is not verified.
 
 ## Rules and limits
 
@@ -64,13 +69,19 @@ Le mod preparate per Luma3DS o per gli emulatori vanno bene così come sono: val
 
 ## Accenderle
 
-Una mod nuova è spenta. Aggiungi a `settings.ini` una riga con il nome della cartella e riavvia il gioco:
+Una mod nella cartella è accesa. Per spegnerla aggiungi a `settings.ini` una riga con il nome della cartella e riavvia il
+gioco:
 
 ```
-mod.la-mia-mod=1
+mod.la-mia-mod=0
 ```
 
-Togli la riga (o scrivi `=0`) per spegnerla. Il nome della cartella non può contenere `=`.
+Togli la riga per riaccenderla.
+
+## Da Recomp Launcher
+
+La pagina del gioco ha una scheda Mods con le mod di GameBanana: si installano nella stessa cartella `mods`. Non ancora
+provato, e non è verificato come Recomp Launcher spegne una mod.
 
 ## Regole e limiti
 

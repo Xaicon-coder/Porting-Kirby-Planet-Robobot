@@ -44,19 +44,22 @@ static std::string settings_path() { return kernel::config_root() + "/settings.i
 void settings_load() {
     std::ifstream f(settings_path());
     std::map<std::string, std::string> kv;
-    g_settings.mods_on.clear();
+    g_settings.mods_off.clear();
     for (std::string line; std::getline(f, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        size_t eq = line.find('=');
-        if (eq != std::string::npos && line[0] != '#') kv[line.substr(0, eq)] = line.substr(eq + 1);
+        // a mod's folder may have = in its name: its value is what follows the last one
+        size_t eq = line.rfind("mod.", 0) == 0 ? line.rfind('=') : line.find('=');
+        if (eq == std::string::npos || line[0] == '#') continue;
+        if (line.rfind("mod.", 0) == 0) {
+            if (line.substr(eq + 1) == "0") g_settings.mods_off.push_back(line.substr(4, eq - 4));
+        } else
+            kv[line.substr(0, eq)] = line.substr(eq + 1);
     }
     auto num = [&](const char *k, auto &v) {
         auto it = kv.find(k);
         if (it != kv.end()) v = (std::remove_reference_t<decltype(v)>)strtoll(it->second.c_str(), nullptr, 10);
     };
     Settings &s = g_settings;
-    for (const auto &[k, v] : kv)
-        if (k.rfind("mod.", 0) == 0 && atoi(v.c_str())) s.mods_on.push_back(k.substr(4));
     num("scale", s.scale);
     num("fps", s.fps);
     num("vsync", s.vsync);
@@ -151,18 +154,18 @@ void settings_save() {
       << "\ngoal_notices=" << s.goal_notices << "\nstory=" << s.story << "\nstory_choice=" << s.story_choice << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
-    for (const std::string &m : s.mods_on) f << "mod." << m << "=1\n";
+    for (const std::string &m : s.mods_off) f << "mod." << m << "=0\n";
 }
 
 // ---- mods
 std::string mods_folder() { return kernel::config_root() + "/mods"; }
 
-std::vector<mods::Mod> mods_list() { return mods::scan(mods_folder(), g_game.program_id, g_settings.mods_on).mods; }
+std::vector<mods::Mod> mods_list() { return mods::scan(mods_folder(), g_game.program_id, g_settings.mods_off).mods; }
 
 void mods_turn(const std::string &name, bool on) {
-    auto &v = g_settings.mods_on;
-    v.erase(std::remove(v.begin(), v.end(), name), v.end());
-    if (on) v.push_back(name);
+    auto &off = g_settings.mods_off;
+    off.erase(std::remove(off.begin(), off.end(), name), off.end());
+    if (!on) off.push_back(name);
     settings_save();
 }
 

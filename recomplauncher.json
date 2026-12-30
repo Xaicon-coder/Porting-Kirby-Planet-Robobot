@@ -24,7 +24,11 @@
     "env": { "RECOMP_SAVE_DIR": "{data}" },
     "opens": "game"
   },
-  "folders": { "game": [{ "path": "{install}/resources/game" }] },
+  "folders": {
+    "game": [{ "path": "{install}/resources/game" }],
+    "mods": [{ "path": "{data}/0004000000183600/mods" }]
+  },
+  "mods": { "stores": { "gamebanana": 6912 }, "loader": "folder", "starts_with": ["romfs", "exefs"] },
   "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{data}/0004000000183600/settings.ini" }] }],
   "settings": [
     {

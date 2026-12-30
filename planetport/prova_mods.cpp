@@ -1,5 +1,5 @@
 // Apre un RomFS con le mod come fa il motore e scrive l'immagine che vedrebbe il gioco (per prova_mods.py).
-//   prova_mods <romfs.bin> <cartella mods> <title id> <immagine da scrivere> [mod accese...]
+//   prova_mods <romfs.bin> <cartella mods> <title id> <immagine da scrivere> [mod spente...]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -13,8 +13,8 @@ int main(int argc, char **argv) {
     if (argc < 5) return 2;
     std::ifstream f(argv[1], std::ios::binary);
     const std::string base((std::istreambuf_iterator<char>(f)), {});
-    const std::vector<std::string> on(argv + 5, argv + argc);
-    mods::Scan s = mods::scan(argv[2], strtoull(argv[3], nullptr, 16), on);
+    const std::vector<std::string> off(argv + 5, argv + argc);
+    mods::Scan s = mods::scan(argv[2], strtoull(argv[3], nullptr, 16), off);
     for (const auto &m : s.mods) {
         printf("mod %s %d %d\n", m.name.c_str(), (int)m.on, m.files);
         for (const auto &w : m.warnings) printf("warning %s %s\n", m.name.c_str(), w.en.c_str());

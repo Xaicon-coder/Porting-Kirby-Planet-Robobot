@@ -55,7 +55,7 @@ struct Settings {
     bool launcher_sounds = true;
     bool launcher_motion = true;  // its background moves
     int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
-    std::vector<std::string> mods_on;  // the mods turned on, "mod.<name>=1" (mods.h; applies at launch)
+    std::vector<std::string> mods_off;  // the mods turned off, "mod.<name>=0" (mods.h; applies at launch)
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
     bool goal_notices = true;      // achievements show a notice (goals.h)

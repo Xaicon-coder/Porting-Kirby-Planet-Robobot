@@ -7,7 +7,6 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
-#include <set>
 
 namespace fs = std::filesystem;
 
@@ -100,21 +99,19 @@ void walk(Mod &m, const fs::path &romfs, const fs::path &mod_root, std::map<std:
 
 }  // namespace
 
-Scan scan(const std::string &folder, uint64_t title, const std::vector<std::string> &on) {
+Scan scan(const std::string &folder, uint64_t title, const std::vector<std::string> &off) {
     Scan s;
     char tid[17];
     snprintf(tid, sizeof tid, "%016" PRIx64, title);
     std::map<std::string, File> all;  // folded path -> the file that wins
     std::map<std::string, std::string> conflicts;
-    std::set<std::string> found;
     std::error_code ec;
 
     for (const fs::path &dir : entries(host_path(folder))) {
         if (!fs::is_directory(dir, ec)) continue;
         Mod m;
         m.name = utf8(dir.filename());
-        m.on = std::find(on.begin(), on.end(), m.name) != on.end();
-        found.insert(m.name);
+        m.on = std::find(off.begin(), off.end(), m.name) == off.end();
         const fs::path root = fs::canonical(dir, ec);
         if (ec) continue;
 
@@ -140,10 +137,6 @@ Scan scan(const std::string &folder, uint64_t title, const std::vector<std::stri
                     other = true;
                 }
         if (!m.files && !other) warn(m, "no files in a romfs folder", "nessun file in una cartella romfs");
-        if (m.name.find('=') != std::string::npos) {
-            warn(m, "rename the folder: its name cannot contain =", "rinomina la cartella: il nome non può contenere =");
-            m.on = false;
-        }
 
         if (m.on)
             for (auto &[key, f] : files) {
@@ -160,13 +153,12 @@ Scan scan(const std::string &folder, uint64_t title, const std::vector<std::stri
     }
 
     for (const Mod &m : s.mods) {
-        s.log.push_back("[mods] " + m.name + (m.on ? ": on, " + std::to_string(m.files) + " files"
-                                                   : ": off (add mod." + m.name + "=1 to settings.ini to turn it on)"));
+        s.log.push_back("[mods] " + m.name + (m.on ? ": on, " + std::to_string(m.files) + " files (mod." + m.name +
+                                                          "=0 in settings.ini turns it off)"
+                                                   : ": off (mod." + m.name + "=0 in settings.ini)"));
         for (const Warning &w : m.warnings) s.log.push_back("[mods] " + m.name + ": " + w.en);
     }
     for (const auto &[key, line] : conflicts) s.log.push_back(line);
-    for (const std::string &name : on)
-        if (!found.count(name)) s.log.push_back("[mods] " + name + ": turned on in settings.ini but not found in " + folder);
     for (auto &[key, f] : all) s.files.push_back(std::move(f));
     return s;
 }
