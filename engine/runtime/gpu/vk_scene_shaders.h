@@ -33,29 +33,41 @@ vec2 sc_disc(int i, int n, float rot) {
     const float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.3999632 + rot;
     return r * vec2(cos(a), sin(a));
 }
-float sc_shadow(vec3 P, vec3 N) {
+// flat_: 1 on leaves, 0 elsewhere; G: the way the surface faces
+float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_) {
     const float texel = SC.size.x / SC.opt.w;
     // (what is closer than this makes none: leaves and flowers are flat pictures a hair apart. Contacts see to it)
     P += N * (0.04 + 2.0 * texel) + SC.light.xyz * 0.2;
     const vec4 p = vec4(P, 1.0);
     const vec3 q = vec3(dot(SC.s0, p), dot(SC.s1, p), dot(SC.s2, p));
     if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 0.0;
+    // how a flat piece's depth changes across the map, so that its samples do not find the piece itself
+    const vec3 g = vec3(dot(G, SC.s0.xyz) / dot(SC.s0.xyz, SC.s0.xyz), dot(G, SC.s1.xyz) / dot(SC.s1.xyz, SC.s1.xyz),
+                        dot(G, SC.s2.xyz) / dot(SC.s2.xyz, SC.s2.xyz));
+    const vec2 slope = -flat_ * g.xy / (abs(g.z) > 1e-9 ? g.z : 1e-9);
+    const float most = 0.9 / SC.size.y;
     const float rot = sc_noise() * 6.2831853;
     // the farther what covers the light, the softer the shadow
     const float reach = 0.45 / SC.size.x;
     float sum = 0.0, n = 0.0;
     for (int i = 0; i < 16; i++) {
-        const vec2 uv = q.xy + sc_disc(i, 16, rot) * reach;
+        const vec2 d = sc_disc(i, 16, rot) * reach, uv = q.xy + d;
         const float z = texelFetch(sc_map, ivec2(clamp(uv, 0.0, 0.9999) * SC.opt.w), 0).r;
-        if (z < q.z) sum += z, n += 1.0;
+        if (z < q.z + clamp(dot(slope, d), -most, 0.0)) sum += z, n += 1.0;
     }
     if (n == 0.0) return 0.0;
     const float gap = (q.z - sum / n) * SC.size.y;
     const float rad = clamp(gap * 0.16, 0.05, 0.45) / SC.size.x;
     float s = 0.0;
-    for (int i = 0; i < 32; i++)
-        s += textureLod(sampler2DShadow(sc_map, sc_cmp), vec3(q.xy + sc_disc(i, 32, rot) * rad, q.z), 0.0);
-    return 1.0 - s / 32.0;
+    for (int i = 0; i < 32; i++) {
+        const vec2 d = sc_disc(i, 32, rot) * rad;
+        s += textureLod(sampler2DShadow(sc_map, sc_cmp), vec3(q.xy + d, q.z + clamp(dot(slope, d), -most, 0.0)), 0.0);
+    }
+    // on what stands along the light, as leaves do, whatever is close and covers next to nothing (another leaf, seen
+    // edge on) is found by some pixels and missed by others: it fades out
+    const float steep = 1.0 - smoothstep(0.35, 0.6, abs(dot(G, SC.light.xyz)) / max(length(G), 1e-20));
+    const float thin = flat_ * steep * (1.0 - smoothstep(0.4, 1.0, gap));
+    return (1.0 - s / 32.0) * mix(1.0, smoothstep(0.0, 6.0, n), thin);
 }
 // Under the characters. The game marks what a ball around the spot below them touches and darkens it: the same place
 // and size here, fading out instead of ending in a few straight edges.
@@ -91,13 +103,16 @@ uvec3 sc_light(uvec3 c) {
     if (SC.light.w == 0.0 || SC.on[SP.seg].x == 0u) return c;
     const vec4 q = normalize(v_quat);
     const vec3 N = vec3(2.0 * (q.x * q.z + q.w * q.y), 2.0 * (q.y * q.z - q.w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
-    const vec3 P = -v_view.xyz;
+    const vec3 P = -v_view.xyz, dx = dFdx(P), dy = dFdy(P), G = cross(dx, dy);
+    // leaves are flat pieces: their normals stay the same, or turn (for the light's sake) faster than any pipe's
+    const float turn = (length(dFdx(N)) + length(dFdy(N))) / max(length(dx) + length(dy), 1e-9);
+    const float flat_ = 1.0 - smoothstep(0.02, 0.1, turn) * (1.0 - smoothstep(3.0, 4.5, turn));
     const float nl = dot(N, SC.lamp.xyz);
     vec3 f = vec3(1.0);
     // a surface turned away from the light is in the shade already, as the game draws it
     const float lit = smoothstep(0.0, 0.45, nl);
     if (SC.opt.y > 0.0) {
-        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), lit * sc_shadow(P, N));
+        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), lit * sc_shadow(P, N, G, flat_));
         f = min(f, mix(vec3(1.0), vec3(0.42, 0.43, 0.46), sc_under(P)));
     }
     if (SC.opt.z > 0.0) f *= mix(vec3(1.0), vec3(0.38, 0.40, 0.50), SC.opt.z * sc_near(P));

@@ -187,8 +187,9 @@ uvec2 corner_link(uint t, uint k) {
         }
     return held ? uvec2(0u) : r;
 }
-// Beyond one of its ends, does the surface go on with a much shorter side that turns too, or bend sharply? Then the normal there leans
-// because of that, not because the side is part of a curve.
+// Beyond one of its ends, does the surface go on with a much shorter side that turns too, or bend sharply? Then the
+// normal there leans because of that, not because the side is part of a curve. So it does when only that end's leans
+// (the ground, long and flat up to its brink) unless the surface goes on turning there, as after a pipe's first piece.
 bool flat_side(uint t, uint k) {
     const uint k1 = (k + 1u) % 3u;
     bool r = false;
@@ -197,7 +198,8 @@ bool flat_side(uint t, uint k) {
         const float eps = slack(v), len = distance(v, a);
         const vec3 d = (v - a) / len;
         float best = 0.45, on = len;
-        bool bent = false;
+        bool bent = false, on_turning = false;
+        const bool alone = abs(dot(d, nv)) > 4.0 * abs(dot(d, normal(corner(t, e == 0 ? k : k1))));
         for (uint g = 0u; g * 32u < D.tris; g++) {
             if (group_apart(g, v - eps, v + eps)) continue;
             for (uint j = g * 32u; j < min(D.tris, g * 32u + 32u); j++)
@@ -207,12 +209,16 @@ bool flat_side(uint t, uint k) {
                         const uint o1 = (l + m) % 3u;
                         const vec3 w = at(j, o1) - v;
                         const float lw = length(w), c = dot(w, d) / max(lw, 1e-9);
-                        if (c > best + 1e-3) best = c, on = dot(normal(corner(j, o1)), nv) < 0.966 ? lw : len;
+                        if (c > best + 1e-3) {
+                            best = c;
+                            on_turning = dot(normal(corner(j, o1)), nv) < 0.966;
+                            on = on_turning ? lw : len;
+                        }
                         bent = bent || (c > -0.5 && abs(dot(w, nv)) > 0.65 * lw);
                     }
                 }
         }
-        r = r || on < 0.4 * len || (bent && best == 0.45);
+        r = r || on < 0.4 * len || (bent && best == 0.45) || (alone && !on_turning);
     }
     return r;
 }
