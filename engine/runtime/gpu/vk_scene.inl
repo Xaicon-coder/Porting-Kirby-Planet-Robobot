@@ -1,0 +1,421 @@
+// Scene effects (PlanetPort): soft shadows and contact shadows added to the game's own picture. Part of vulkan.cpp,
+// which includes it in its anonymous namespace; the shaders are in vk_scene_shaders.h.
+//
+// Before a batch is drawn, a small compute shader fits the game's camera from the vertices of its lit draws and marks
+// those that belong to the scene. They are drawn again from the light (the shadow map) and from the camera (distance
+// and normal, for the contact shadows); then the batch is drawn as always, the lit opaque draws with a fragment
+// shader that also takes away the light they do not get. Models, textures, transparency and the pictures over the
+// scene stay the game's. Off (the default), nothing here runs and the shaders are the same as without it.
+constexpr u32 kSceneSoft = 1, kSceneContact = 2, kSceneMax = 128, kSceneBalls = 16, kSceneMapSize = 2048;
+
+struct SceneU {  // VK_SCENE_BLOCK
+    float m[3][4], inv[4], light[4], lamp[4], s[3][4], size[4], view[4], opt[4], target[4];
+    u32 on[kSceneMax][4], nballs[4];
+    float ball[kSceneBalls][4];
+    u32 under[kSceneBalls][4];
+};
+struct SceneIn {  // the setup shader's
+    float view[4], opt[4], target[4];
+    u32 n[4];
+    u32 seg[kSceneMax][4];
+    float dir[kSceneMax][4];
+    u32 ball[kSceneBalls][4];
+};
+struct {
+    u32 fx = 0;       // kScene* wanted
+    bool ok = false;  // everything below was made
+    VkPipelineLayout setup_layout, contact_layout;
+    VkPipeline setup, contact, smooth, map = VK_NULL_HANDLE, near = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setup_dsl, contact_dsl;
+    VkSampler cmp;
+    BufP u;
+    ImgP map_img, near_img, near_depth, ao, ao2;
+    std::vector<const MSeg *> draws;  // the batch's lit opaque draws, in the order of Scene::on
+    bool active = false;              // ...and it has enough of them for a scene
+    std::vector<std::array<u32, 3>> balls;  // the game's shadow volumes: first index, count, place in the batch
+    BufP found;                       // was the last one a scene? (written by the GPU: a picture or two late)
+    // GPU time (GPU_STATS): setup and shadow map, camera pass and contacts, the batch itself
+    VkQueryPool q = VK_NULL_HANDLE;
+    u64 qn = 0;
+    bool timed = false;  // this batch
+    double ms[4] = {};
+    u32 nms = 0;
+} scene;
+
+bool scene_opaque(const DrawState &ds) {
+    return ds.depth_write && (ds.blend ? ds.sf_rgb == 1 && ds.df_rgb == 0 && ds.eq_rgb == 0 : ds.logic_op == 3);
+}
+// lit and with depth: gets the shadows. Also what is laid over the ground with its transparency (paths, stains).
+bool scene_draw(const DrawState &ds) {
+    const bool over = ds.blend && ds.sf_rgb == 6 && ds.df_rgb == 7 && ds.eq_rgb == 0;
+    return ds.lighting && ds.need_shade && ds.color_write && ds.depth_test && (scene_opaque(ds) || over) && !ds.skip &&
+           !ds.shadow_mode && !ds.gas;
+}
+// ...and makes them (cut-out textures do not: their holes would too)
+bool scene_casts(const DrawState &ds) { return scene_opaque(ds) && !ds.alpha_test; }
+// the last pass of the game's own shadow under the characters: a dark shape where a volume marked the target's alpha
+bool scene_old_shadow(const DrawState &ds) {
+    return !ds.lighting && ds.blend && ds.sf_rgb == 8 && ds.df_rgb == 9 && ds.depth_test && !ds.depth_write &&
+           !ds.need_tex[0] && !ds.need_tex[1] && !ds.need_tex[2];
+}
+
+VkPipeline scene_gfx(const char *vs_src, const char *fs_src, VkFormat color, bool bias) {
+    VkShaderModule vs = vs_src ? make_module(compile_glsl(vs_src, shaderc_vertex_shader, "scene vertex shader")) : vs_module;
+    VkShaderModule fs = make_module(compile_glsl(fs_src, shaderc_fragment_shader, "scene fragment shader"));
+    VkPipeline p = VK_NULL_HANDLE;
+    if (vs && fs) {
+        VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
+                                                 {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
+        st[0].stage = VK_SHADER_STAGE_VERTEX_BIT, st[0].module = vs, st[0].pName = "main";
+        st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT, st[1].module = fs, st[1].pName = "main";
+        VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        vp.viewportCount = vp.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rs.depthClampEnable = VK_TRUE;
+        rs.polygonMode = VK_POLYGON_MODE_FILL;
+        rs.lineWidth = 1.0f;
+        rs.depthBiasEnable = bias;
+        rs.depthBiasConstantFactor = 2.0f;
+        rs.depthBiasSlopeFactor = 2.0f;
+        VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo dss{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+        dss.depthTestEnable = dss.depthWriteEnable = VK_TRUE;
+        VkPipelineColorBlendAttachmentState ca{};
+        ca.colorWriteMask = 0xf;
+        VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        cb.attachmentCount = color ? 1 : 0;
+        cb.pAttachments = &ca;
+        const VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE,
+                                      VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP};
+        VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dy.dynamicStateCount = 5;
+        dy.pDynamicStates = dyn;
+        VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+        ri.colorAttachmentCount = cb.attachmentCount;
+        ri.pColorAttachmentFormats = &color;
+        ri.depthAttachmentFormat = depth_format;
+        VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        pi.pNext = &ri;
+        pi.stageCount = 2;
+        pi.pStages = st;
+        pi.pVertexInputState = &vi;
+        pi.pInputAssemblyState = &ia;
+        pi.pViewportState = &vp;
+        pi.pRasterizationState = &rs;
+        pi.pMultisampleState = &ms;
+        pi.pDepthStencilState = &dss;
+        pi.pColorBlendState = &cb;
+        pi.pDynamicState = &dy;
+        pi.layout = g_layout;
+        if (vkCreateGraphicsPipelines(dev, pcache, 1, &pi, nullptr, &p) != VK_SUCCESS) p = VK_NULL_HANDLE;
+    }
+    if (vs_src && vs) vkDestroyShaderModule(dev, vs, nullptr);
+    if (fs) vkDestroyShaderModule(dev, fs, nullptr);
+    return p;
+}
+
+void scene_init() {
+    // GPU_SCENE: 1 soft shadows, 2 contact shadows, 3 both; 0 none, but with GPU_STATS the batch is timed all the same
+    const char *e = getenv("GPU_SCENE");
+    if (!e) return;
+    scene.fx = (u32)atoi(e) & (kSceneSoft | kSceneContact);
+    if (g_stats && ts_ok) {
+        VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qi.queryCount = 5 * 64;
+        VK_CHECK(vkCreateQueryPool(dev, &qi, nullptr, &scene.q));
+    }
+    if (!scene.fx) return;
+    auto layout = [&](std::initializer_list<VkDescriptorSetLayoutBinding> b, VkDescriptorSetLayout &dsl, VkPipelineLayout &pl) {
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        ci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+        ci.bindingCount = (u32)b.size();
+        ci.pBindings = b.begin();
+        VK_CHECK(vkCreateDescriptorSetLayout(dev, &ci, nullptr, &dsl));
+        VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        li.setLayoutCount = 1;
+        li.pSetLayouts = &dsl;
+        VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &pl));
+    };
+    constexpr VkShaderStageFlags C = VK_SHADER_STAGE_COMPUTE_BIT;
+    layout({{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, C, nullptr},
+            {15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, C, nullptr},
+            {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, C, nullptr},
+            {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, C, nullptr},
+            {18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, C, nullptr}},
+           scene.setup_dsl, scene.setup_layout);
+    layout({{3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, C, nullptr},
+            {4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, C, nullptr},
+            {19, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, C, nullptr},
+            {23, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, C, nullptr}},
+           scene.contact_dsl, scene.contact_layout);
+    scene.setup = make_kernel(kVkSceneSetup, "scene setup", scene.setup_layout);
+    scene.contact = make_kernel(kVkSceneContact, "contact shadows", scene.contact_layout);
+    scene.smooth = make_kernel(kVkSceneSmooth, "contact shadows (smoothing)", scene.contact_layout);
+    scene.map = scene_gfx(kVkSceneMapVS, kVkSceneMapFS, VK_FORMAT_UNDEFINED, true);
+    scene.near = scene_gfx(nullptr, kVkSceneNearFS, VK_FORMAT_R32G32_UINT, false);
+    VkSamplerCreateInfo ci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    ci.magFilter = ci.minFilter = VK_FILTER_LINEAR;
+    ci.addressModeU = ci.addressModeV = ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    ci.compareEnable = VK_TRUE;
+    ci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    VK_CHECK(vkCreateSampler(dev, &ci, nullptr, &scene.cmp));
+    scene.u = make_buf(sizeof(SceneU), Mem::Device);
+    scene.found = make_buf(16, Mem::Readback);
+    memset(scene.found->p, 0, 16);
+    scene.map_img = make_img(kSceneMapSize, kSceneMapSize, depth_format, 1, kDepthUsage);
+    scene.ok = scene.setup && scene.contact && scene.smooth && scene.map && scene.near;
+    LOG("gpu vulkan: scene effects %s:%s%s\n", scene.ok ? "on" : "unavailable", scene.fx & kSceneSoft ? " soft shadows" : "",
+        scene.fx & kSceneContact ? " contact shadows" : "");
+}
+
+// GPU times: k = 0 starts a batch's, 4 ends it
+void scene_stamp(VkCommandBuffer cb, u32 k) {
+    if (!scene.timed) return;
+    const u32 at = (u32)(scene.qn % 64) * 5;
+    if (!k) {
+        u64 t[5];
+        if (scene.qn >= 64 && vkGetQueryPoolResults(dev, scene.q, at, 5, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+            for (int i = 0; i < 4; i++) scene.ms[i] += (t[i + 1] - t[i]) * ts_ns * 1e-6;
+            if (++scene.nms == 256) {
+                LOG("gpu vulkan: scene, GPU ms a picture: shadow map %.3f, camera pass %.3f, contacts %.3f, the batch %.3f\n",
+                    scene.ms[0] / 256, scene.ms[1] / 256, scene.ms[2] / 256, scene.ms[3] / 256);
+                for (double &m : scene.ms) m = 0;
+                scene.nms = 0;
+            }
+        }
+        vkCmdResetQueryPool(cb, scene.q, at, 5);
+    }
+    vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, scene.q, at + k);
+    if (k == 4) scene.qn++;
+}
+
+// which draws of the batch the effects are for
+void scene_begin(const MBatch &mb) {
+    scene.draws.clear();
+    scene.balls.clear();
+    scene.active = false;
+    scene.timed = scene.q && mb.idx.size() >= 1000 * 3;
+    if (!scene.ok || !scene.fx) return;
+    u32 tris = 0;
+    for (const MSeg &seg : mb.segs)
+        if (scene_draw(*seg.ds) && scene.draws.size() < kSceneMax) scene.draws.push_back(&seg), tris += seg.count / 3;
+    for (const MSeg &seg : mb.segs)
+        if (scene_old_shadow(*seg.ds)) {
+            // several characters' volumes may have come together in one: kBall indices each
+            constexpr u32 kBall = 144 * 3;
+            const u32 each = seg.count % kBall ? seg.count : kBall;
+            for (u32 i = 0; i < seg.count && scene.balls.size() < kSceneBalls; i += each)
+                scene.balls.push_back({seg.first + i, each, (u32)(&seg - mb.segs.data())});
+        }
+    scene.active = tris >= 200;
+    if (!scene.active) scene.draws.clear();
+}
+// is the game's own shadow under the characters replaced?
+bool scene_skips(const DrawState &ds) {
+    return scene.active && (scene.fx & kSceneSoft) && scene_old_shadow(ds) && *(volatile float *)scene.found->p != 0;
+}
+// a draw's place in Scene::on, or -1
+s32 scene_index(const MSeg &seg) {
+    for (size_t i = 0; i < scene.draws.size(); i++)
+        if (scene.draws[i] == &seg) return (s32)i;
+    return -1;
+}
+
+struct SceneBufs {
+    VkDescriptorBufferInfo gv, cv, idx;
+};
+void scene_write(VkWriteDescriptorSet *w, u32 &n, u32 binding, VkDescriptorType t, const VkDescriptorBufferInfo *b,
+                 const VkDescriptorImageInfo *i) {
+    w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w[n].dstBinding = binding;
+    w[n].descriptorCount = 1;
+    w[n].descriptorType = t;
+    w[n].pBufferInfo = b;
+    w[n++].pImageInfo = i;
+}
+
+// everything the batch's draws need, before its pass
+void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs &b) {
+    if (!scene.active) {
+        for (u32 k = 0; k < 4 && scene.timed; k++) scene_stamp(rec(), k);
+        return;
+    }
+    const DrawState &d0 = *scene.draws[0]->ds;
+    const u32 W = rt.w * S, HH = H * S;
+    const Slice in = arena(sizeof(SceneIn));
+    SceneIn &I = *(SceneIn *)in.p;
+    memset(&I, 0, sizeof I);
+    I.view[0] = d0.vp_hw, I.view[1] = d0.vp_hh, I.view[2] = d0.vp_x, I.view[3] = d0.vp_y;
+    I.opt[0] = (float)S;
+    I.opt[1] = scene.fx & kSceneSoft ? 1.0f : 0.0f;
+    I.opt[2] = scene.fx & kSceneContact ? 1.0f : 0.0f;
+    I.opt[3] = (float)kSceneMapSize;
+    I.target[0] = (float)rt.h;
+    I.n[0] = (u32)scene.draws.size();
+    I.n[1] = (u32)scene.balls.size();
+    for (size_t i = 0; i < scene.balls.size(); i++)
+        for (int k = 0; k < 3; k++) I.ball[i][k] = scene.balls[i][k];
+    for (size_t i = 0; i < scene.draws.size(); i++) {
+        const MSeg &s = *scene.draws[i];
+        I.seg[i][0] = s.first;
+        I.seg[i][1] = s.count;
+        I.seg[i][2] = (u32)(&s - mb.segs.data());
+        const auto &l = s.ds->light.lights[0];
+        for (int k = 0; k < 3; k++) I.dir[i][k] = l.pos[k];
+        if (!l.directional) I.dir[i][0] = 0, I.dir[i][1] = 0.87f, I.dir[i][2] = 0.49f;  // (a lamp: from above)
+    }
+    VkCommandBuffer cb = rec();
+    barrier(cb);
+    scene_stamp(cb, 0);
+    const VkDescriptorBufferInfo ib{in.buf->b, in.off, sizeof(SceneIn)}, ub{scene.u->b, 0, sizeof(SceneU)};
+    const VkDescriptorBufferInfo last{dummy_buf->b, 0, VK_WHOLE_SIZE};
+    VkWriteDescriptorSet w[8];
+    u32 n = 0;
+    constexpr VkDescriptorType SB = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, UB = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    scene_write(w, n, 0, UB, &ib, nullptr);
+    scene_write(w, n, 15, SB, &b.gv, nullptr);
+    scene_write(w, n, 16, SB, &b.cv, nullptr);
+    scene_write(w, n, 17, SB, &b.idx, nullptr);
+    scene_write(w, n, 18, SB, &ub, nullptr);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, scene.setup);
+    vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_COMPUTE, scene.setup_layout, 0, n, w);
+    vkCmdDispatch(cb, 1, 1, 1);
+    barrier(cb);
+    const VkBufferCopy fc{offsetof(SceneU, light) + 12, 0, 4};
+    vkCmdCopyBuffer(cb, scene.u->b, scene.found->b, 1, &fc);
+
+    auto pass = [&](VkPipeline p, u32 pw, u32 ph, const Img *color, const Img &depth, float far, bool flip, auto &&each) {
+        VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}, da = ca;
+        ca.imageView = color ? color->view : VK_NULL_HANDLE;
+        ca.imageLayout = da.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        ca.loadOp = da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        ca.storeOp = da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        da.imageView = depth.view;
+        da.clearValue.depthStencil = {far, 0};
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, {pw, ph}};
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = color ? 1 : 0;
+        ri.pColorAttachments = &ca;
+        ri.pDepthAttachment = &da;
+        vkCmdBeginRendering(cb, &ri);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+        VkViewport v = {0, 0, (float)pw, (float)ph, 0, 1};
+        if (flip) v.y = (float)(rt.h * S), v.height = -v.y;  // (as the batch's own pass: PICA y up)
+        const VkRect2D full = {{0, 0}, {pw, ph}};
+        vkCmdSetViewport(cb, 0, 1, &v);
+        vkCmdSetScissor(cb, 0, 1, &full);
+        vkCmdSetFrontFace(cb, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+        vkCmdSetCullMode(cb, VK_CULL_MODE_NONE);
+        vkCmdSetDepthCompareOp(cb, far == 0 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL);
+        n = 0;
+        scene_write(w, n, 15, SB, &b.gv, nullptr);
+        scene_write(w, n, 16, SB, &b.cv, nullptr);
+        scene_write(w, n, 17, SB, &b.idx, nullptr);
+        scene_write(w, n, 18, SB, &last, nullptr);
+        scene_write(w, n, 19, UB, &ub, nullptr);
+        vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, n, w);
+        for (u32 i = 0; i < scene.draws.size(); i++) {
+            const DrawState &ds = *scene.draws[i]->ds;
+            if (!scene_casts(ds) || !each(ds)) continue;
+            const VsDraw vd = {{(float)rt.w, (float)rt.h, ds.depth_scale, ds.depth_offset},
+                               {ds.vp_hw, ds.vp_hh, ds.vp_x, ds.vp_y},
+                               {ds.clip[0], ds.clip[1], ds.clip[2], ds.clip[3]},
+                               {(u32)ds.clip_enable, 0, 0, i}};
+            const u32 fp[4] = {i, 0, 0, 0};
+            vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof vd, &vd);
+            vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof vd, sizeof fp, fp);
+            vkCmdDraw(cb, scene.draws[i]->count, 1, scene.draws[i]->first, 0);
+        }
+        vkCmdEndRendering(cb);
+    };
+    if (scene.fx & kSceneSoft)
+        pass(scene.map, kSceneMapSize, kSceneMapSize, nullptr, *scene.map_img, 1.0f, false, [](const DrawState &) { return true; });
+    scene_stamp(cb, 1);
+    if (!scene.near_img || scene.near_img->w != W || scene.near_img->h != HH) {
+        scene.near_img = make_img(W, HH, VK_FORMAT_R32G32_UINT, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+        scene.near_depth = make_img(W, HH, depth_format, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+        for (ImgP *i : {&scene.ao, &scene.ao2})
+            *i = make_img(W, HH, VK_FORMAT_R16G16B16A16_SFLOAT, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+    }
+    if (scene.fx & kSceneContact) {
+        const bool rev = d0.depth_func == 6 || d0.depth_func == 7;  // (depth growing towards the camera)
+        pass(scene.near, W, HH, scene.near_img.get(), *scene.near_depth, rev ? 0.0f : 1.0f, true, [&](const DrawState &ds) {
+            u32 sc[4];
+            if (!scissor_rect(ds, rt, S, sc)) return false;
+            const VkRect2D r = {{(s32)sc[0], (s32)sc[1]}, {sc[2], sc[3]}};
+            vkCmdSetScissor(cb, 0, 1, &r);
+            vkCmdSetCullMode(cb, ds.cull == 1 ? VK_CULL_MODE_FRONT_BIT : ds.cull == 2 ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
+            return true;
+        });
+        barrier(cb);
+    }
+    scene_stamp(cb, 2);
+    if (scene.fx & kSceneContact) {
+        auto run = [&](VkPipeline p, const Img &from, const Img &to) {
+            const VkDescriptorImageInfo a{VK_NULL_HANDLE, scene.near_img->view, VK_IMAGE_LAYOUT_GENERAL},
+                f{VK_NULL_HANDLE, from.view, VK_IMAGE_LAYOUT_GENERAL}, t{VK_NULL_HANDLE, to.view, VK_IMAGE_LAYOUT_GENERAL};
+            n = 0;
+            scene_write(w, n, 3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, nullptr, &a);
+            scene_write(w, n, 4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, nullptr, &f);
+            scene_write(w, n, 19, UB, &ub, nullptr);
+            scene_write(w, n, 23, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &t);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+            vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_COMPUTE, scene.contact_layout, 0, n, w);
+            vkCmdDispatch(cb, (W + 7) / 8, (HH + 7) / 8, 1);
+            barrier(cb);
+        };
+        run(scene.contact, *scene.ao2, *scene.ao);
+        run(scene.smooth, *scene.ao, *scene.ao2);
+    }
+    scene_stamp(cb, 3);
+}
+void scene_end() {
+    if (scene.timed) scene_stamp(rec(), 4);
+}
+
+// The fragment shaders with the effects, beside the game's own (which draw meanwhile, while these compile).
+VkPipeline build_pipeline(const DrawState &ds, bool with_scene);
+std::unordered_map<std::string, std::unique_ptr<Pipe>> &scene_pipes = *new std::unordered_map<std::string, std::unique_ptr<Pipe>>;
+std::deque<std::pair<Pipe *, std::string>> &scene_queue = *new std::deque<std::pair<Pipe *, std::string>>;
+void scene_worker() {
+    name_thread("vk-scene-progs");
+    std::unique_lock<std::mutex> lk(pipe_mtx);
+    for (;;) {
+        pipe_cv.wait(lk, [] { return !scene_queue.empty(); });
+        auto job = std::move(scene_queue.front());
+        scene_queue.pop_front();
+        lk.unlock();
+        const VkPipeline ps = build_pipeline(decode_key(job.second), true);
+        lk.lock();
+        job.first->ps = ps;
+        job.first->state = 2;
+    }
+}
+VkPipeline scene_pipeline(const DrawState &ds) {
+    const std::string key = fs_key(ds);
+    std::unique_lock<std::mutex> lk(pipe_mtx);
+    auto &p = scene_pipes[key];
+    if (!p) {
+        p = std::make_unique<Pipe>();
+        if (sync_shaders) {
+            lk.unlock();
+            const VkPipeline ps = build_pipeline(ds, true);
+            lk.lock();
+            p->ps = ps;
+            p->state = 2;
+        } else {
+            static bool started = false;
+            if (!started) std::thread(scene_worker).detach();
+            started = true;
+            scene_queue.emplace_back(p.get(), key);
+            pipe_cv.notify_all();
+        }
+    }
+    return p->state == 2 ? p->ps : VK_NULL_HANDLE;
+}

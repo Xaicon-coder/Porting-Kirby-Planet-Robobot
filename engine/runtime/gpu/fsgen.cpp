@@ -3,6 +3,7 @@
 // unit of the pipeline lists games/<title id>/pipelines.bin), the state back from a key (decode_key) and the shader's
 // source (gen_fs). Shared by the Metal (metal.mm) and Vulkan (vulkan.cpp) backends.
 #include "gpu/fsgen.h"
+#include "gpu/vk_scene_shaders.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -400,6 +401,7 @@ void glsl_resources(Gen &g, const DrawState &ds, const FsOptions &o, bool fetch)
     if (fetch)
         g.f(o.samples > 1 ? "layout(input_attachment_index = 0, set = 0, binding = 14) uniform subpassInputMS dst_in;\n"
                           : "layout(input_attachment_index = 0, set = 0, binding = 14) uniform subpassInput dst_in;\n");
+    if (o.scene) g.f("%s", kVkSceneFS);
 }
 
 // GLSL: main() runs the generated fs_main with the inputs in `vin` (and the destination colour in dstc)
@@ -438,6 +440,7 @@ std::string gen_fs(const DrawState &ds, const FsOptions &opt) {
     g.glsl = true;
     g.s = std::move(body);
     glsl_main(g, frag_depth(ds), fetch, opt);
+    if (opt.scene) g.s.insert(g.s.find('\n') + 1, "#extension GL_EXT_samplerless_texture_functions : require\n");
     return glsl_inputs(g.s);
 }
 
@@ -604,6 +607,7 @@ std::string gen_fs_body(const DrawState &ds, const FsOptions &opt, bool &hwb_out
         g.f("    }\n");
     }
     if (ds.alpha_test) g.f("    { const uint A = outc.a, B = u.misc.z; if (!(%s)) discard_fragment(); }\n", cmp_expr(ds.alpha_func));
+    if (opt.scene) g.f("    outc.rgb = sc_light(outc.rgb);\n");
     if (ds.fog)
         g.f("    { const float fi = (%s) * 128.0; const float fl = clamp(floor(fi), 0.0, 127.0); const uint ii = uint(fl);\n"
             "      const float2 fe = fogl[ii]; const float ff = clamp(fe.x + fe.y * (fi - fl), 0.0, 1.0);\n"

@@ -48,6 +48,7 @@
 #include "gpu/texpack.h"
 #include "gpu/vk_aicache.h"
 #include "gpu/vk_texai.h"
+#include "gpu/vk_scene_shaders.h"
 #include "gpu/vk_texnet.h"
 #include "gpu/vsblob.h"
 #include "loader.h"
@@ -1843,9 +1844,9 @@ struct {
     double ms = 0, max_ms = 0, wait_ms = 0;
 } pstats;
 
-VkPipeline build_pipeline(const DrawState &ds) {
+VkPipeline build_pipeline(const DrawState &ds, bool with_scene = false) {
     const double t0 = now_ms();
-    const FsOptions fo{ShaderLang::GLSL, has_logic_op, MS};
+    const FsOptions fo{ShaderLang::GLSL, has_logic_op, MS, with_scene};
     const std::string src = gen_fs(ds, fo);
     if (dump_shaders) LOG("gpu vulkan: new fragment shader:\n%s\n", src.c_str());
     VkShaderModule fs = make_module(compile_glsl(src, shaderc_fragment_shader, "fragment shader"));
@@ -2433,6 +2434,8 @@ VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layou
     return p;
 }
 
+bool scene_wanted() { return getenv("GPU_SCENE") != nullptr; }  // (vk_scene.inl)
+
 bool init_device() {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "3dsrecomp";
@@ -2693,18 +2696,20 @@ bool init_device() {
         VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &v_layout));
     }
     {
-        VkDescriptorSetLayoutBinding b[19];
-        for (u32 i = 0; i < 19; i++) {
+        VkDescriptorSetLayoutBinding b[23];
+        const u32 nb = scene_wanted() ? 23 : 19;  // (19 to 22: the scene effects, vk_scene.inl)
+        for (u32 i = 0; i < nb; i++) {
             VkDescriptorType t = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            if (i == 0) t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            else if (i <= 2 || i >= 15) t = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            else if (i >= 6 && i <= 8) t = VK_DESCRIPTOR_TYPE_SAMPLER;
+            if (i == 0 || i == 19) t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            else if (i <= 2 || (i >= 15 && i <= 18)) t = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            else if ((i >= 6 && i <= 8) || i == 21) t = VK_DESCRIPTOR_TYPE_SAMPLER;
             else if (i == 14) t = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-            b[i] = {i, t, 1, (VkShaderStageFlags)(i >= 15 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            b[i] = {i, t, 1, (VkShaderStageFlags)(i >= 15 && i <= 18 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            if (i == 19) b[i].stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
         }
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         ci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        ci.bindingCount = 19;
+        ci.bindingCount = nb;
         ci.pBindings = b;
         VK_CHECK(vkCreateDescriptorSetLayout(dev, &ci, nullptr, &g_dsl));
         const VkPushConstantRange pr[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(VsDraw)},
@@ -2719,6 +2724,7 @@ bool init_device() {
     return true;
 }
 
+#include "gpu/vk_scene.inl"
 }  // namespace
 
 // the backend's hooks (pica.h's HwBackend; the table is at the end of this file)
@@ -2833,6 +2839,7 @@ bool vk_init() {
         has_logic_op ? "" : ", no logic ops", has_local_read ? "" : ", no blending in shaders");
     if (!has_stencil_export && MS > 1) LOG("gpu vulkan: no stencil export: MSAA stencil restored a bit at a time\n");
     pipelines_init();
+    scene_init();
     return true;
 }
 
@@ -3144,7 +3151,10 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         VkImageView mtv[3];         // (interpolation) the halfway copies' textures
         bool moves = false;         // ... and whether the last picture had this draw, its vertices from `from`
         u32 from = 0;
+        s32 scene = -1;             // (scene effects) its place among the scene's draws
+        VkPipeline ps;              // pipe's, or its variant with the scene effects
     };
+    scene_begin(mb);
     std::vector<Prep> preps;
     preps.reserve(mb.segs.size());
     size_t uoff = 0;
@@ -3159,6 +3169,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     for (const MSeg &seg : mb.segs) {
         const DrawState &ds = *seg.ds;
         if (ds.skip || ds.shadow_mode || ds.gas) continue;
+        if (scene_skips(ds)) continue;
         Pipe *pipe = get_pipeline(ds);
         if (!pipe || !pipe->ps) {
             col.skipped++;
@@ -3177,6 +3188,11 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         Prep pr{};
         pr.seg = &seg;
         pr.pipe = pipe;
+        pr.ps = pipe->ps;
+        if (scene.active && (pr.scene = scene_index(seg)) >= 0) {
+            if (const VkPipeline sp = scene_pipeline(ds)) pr.ps = sp;
+            else pr.scene = -1;  // (still compiling: as the game draws it)
+        }
         pr.fetch = fetch;
         st_fetch += fetch;
         if (fetch && g_stats) LOG("gpu vulkan: draw blending in the shader (logic op %u, blend %u)\n", ds.logic_op, ds.blend);
@@ -3424,9 +3440,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     VkPipeline bound = VK_NULL_HANDLE;
     for (const Prep &pr : preps) {
         const DrawState &ds = *pr.seg->ds;
-        if (pr.pipe->ps != bound) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pr.pipe->ps);
-            bound = pr.pipe->ps;
+        if (pr.ps != bound) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pr.ps);
+            bound = pr.ps;
         }
         vkCmdSetDepthTestEnable(cb, VK_TRUE);
         vkCmdSetDepthCompareOp(cb, ds.depth_test ? cmp_op(ds.depth_func) : VK_COMPARE_OP_ALWAYS);
@@ -3451,9 +3467,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                            {(u32)ds.clip_enable, mid && pr.moves ? 1u : 0u, pr.from, 0}};
         vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof vd, &vd);
         // the draw's resources
-        VkWriteDescriptorSet w[19];
-        VkDescriptorBufferInfo bi[7];
-        VkDescriptorImageInfo ii[12];
+        VkWriteDescriptorSet w[23];
+        VkDescriptorBufferInfo bi[8];
+        VkDescriptorImageInfo ii[15];
         u32 nw = 0, nb = 0, nim = 0;
         auto put_buf = [&](u32 binding, VkDescriptorType t, VkBuffer b, VkDeviceSize off, VkDeviceSize range) {
             bi[nb] = {b, off, range};
@@ -3487,6 +3503,14 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         put_buf(16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cbuf.buf->b, cbuf.off, cbytes);
         put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
         put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mid && pr.moves ? hist[1].verts->b : dummy_buf->b, 0, VK_WHOLE_SIZE);
+        if (pr.scene >= 0) {
+            put_buf(19, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, scene.u->b, 0, sizeof(SceneU));
+            put_img(20, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.map_img->vdepth, VK_NULL_HANDLE);
+            put_img(21, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, scene.cmp);
+            put_img(22, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.ao2->view, VK_NULL_HANDLE);
+            const u32 fp[4] = {(u32)pr.scene, 0, 0, 0};
+            vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(VsDraw), sizeof fp, fp);
+        }
         vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, nw, w);
         if (pr.fetch) {  // the destination as earlier draws left it (draws overlapping themselves: not exact)
             VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -3506,11 +3530,14 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     }
     vkCmdEndRendering(cb);
     };
+    const VkDescriptorBufferInfo sc_gv = gbytes ? VkDescriptorBufferInfo{gbuf_dev->b, 0, gbytes} : VkDescriptorBufferInfo{dummy_buf->b, 0, VK_WHOLE_SIZE};
+    scene_prepare(rt, H, mb, {sc_gv, {cbuf.buf->b, cbuf.off, cbytes}, {ibuf.buf->b, ibuf.off, ibytes}});
     draw_pass({col.tex.get(), col.ms.get(), &col.ms_valid},
               dep ? PassTarget{dep->tex.get(), dep->ms.get(), &dep->ms_valid} : PassTarget{}, false);
     if (interp)
         draw_pass({col.mid.get(), col.mid_ms.get(), &col.mid_ms_valid},
                   dep ? PassTarget{dep->mid.get(), dep->mid_ms.get(), &dep->mid_ms_valid} : PassTarget{}, true);
+    scene_end();
     if (wrote_color) col.gpu_newer = true;
     col.version++;
     if (dep && wrote_depth) dep->gpu_newer = true;

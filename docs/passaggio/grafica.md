@@ -20,11 +20,17 @@ schermo unico, 3D, schermi larghi.
   sovrapposizione e informazioni sopra l'immagine; per Kirby manca il profilo.
 - **3D stereoscopico (issue 31):** non iniziato. La seconda patch aggiunge solo strumenti di prova. Non si sa se il gioco
   disegni l'occhio destro.
+- **Motore nuovo, prova delle ombre:** ombre morbide e ombre di contatto, spente di serie; per ora si accendono solo con la
+  variabile `GPU_SCENE` (1 morbide, 2 contatti, 3 entrambe), non dal menu. Codice in `gpu/vk_scene.inl` e
+  `gpu/vk_scene_shaders.h`, agganci brevi in `vulkan.cpp` e `fsgen.cpp`. L'ombra sotto i personaggi resta nel punto e della
+  misura decisi dal gioco, ma sfumata. Provate rigiocando immagini fisse del livello 1-1: circa 0,3 ms le morbide, 0,5 i
+  contatti, 0,65 insieme (RTX 5070 Ti, 1080p). Spente, l'immagine è identica a prima. Non verificati: gioco in movimento,
+  altri livelli, robot, boss, altre schede, telefoni, scene divise in più gruppi di disegno, livello di controllo Vulkan.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti
 In `engine/runtime/`: `gpu/vulkan.cpp`, `gpu/vk_texai.*`, `gpu/vk_aicache.*`, `gpu/vk_texfilter.*`, `gpu/vk_texnet.*`,
-`frontend.cpp`, `hud.cpp`, `onescreen.cpp`, `profile.cpp`, `settings.*`. Poi `planetport/texture/`, `planetport/filmati/` e
+`gpu/vk_scene*`, `frontend.cpp`, `hud.cpp`, `onescreen.cpp`, `profile.cpp`, `settings.*`. Poi `planetport/texture/`, `planetport/filmati/` e
 `engine/tools/gpu_test/`. Le voci nei menu si concordano con l'area [launcher](launcher.md).
 
 ## Prossimo passo

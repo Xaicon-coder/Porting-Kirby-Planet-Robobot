@@ -26,6 +26,7 @@ struct FsOptions {
     ShaderLang lang = ShaderLang::MSL;
     bool hw_logic_op = false;  // the blender does logic ops (Vulkan's logicOp; Metal has none)
     u32 samples = 1;           // (GLSL) multisampled targets: the destination read per sample
+    bool scene = false;        // (GLSL) the scene effects: shadows over the lit colour (vk_scene_shaders.h)
 };
 // the fragment shader: Metal's fs_main, or (GLSL) a Vulkan fragment shader. Its resources in GLSL (set 0): the
 // Uni block at binding 0, the LUT and fog LUT buffers at 1 and 2, textures t0-t2 at 3-5 with samplers s0-s2 at
