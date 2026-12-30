@@ -444,6 +444,7 @@ constexpr u32 MIDX_CPU = 0x80000000u;  // index flag: MBatch::cverts, else the c
 struct MSeg {
     const DrawState *ds;
     u32 first, count;  // in MBatch::idx (three per triangle)
+    u64 id;            // which vertices of the game these are, the same in every picture (0: not known)
 };
 // a std::allocator whose resize() leaves new elements uninitialised (buffers filled right after)
 template <class T> struct NoInitAlloc : std::allocator<T> {
@@ -474,13 +475,13 @@ struct MBatch {
         segs.clear();
     }
     // the triangles just appended to idx (from `first`) are drawn with ds
-    void add_seg(const DrawState *ds, u32 first) {
+    void add_seg(const DrawState *ds, u32 first, u64 id = 0) {
         const u32 count = (u32)idx.size() - first;
         if (!count) return;
         if (!segs.empty() && segs.back().ds == ds && segs.back().first + segs.back().count == first)
-            segs.back().count += count;
+            segs.back().count += count, segs.back().id = id && segs.back().id ? segs.back().id * 0x9e3779b97f4a7c15ull + id : 0;
         else
-            segs.push_back({ds, first, count});
+            segs.push_back({ds, first, count, id});
     }
 };
 MBatch &raster_mbatch();  // the current batch's Metal data

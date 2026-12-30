@@ -26,15 +26,15 @@ schermo unico, 3D, schermi larghi.
   misura decisi dal gioco, ma sfumata. Provate rigiocando immagini fisse del livello 1-1: circa 0,3 ms le morbide, 0,5 i
   contatti, 0,65 insieme (RTX 5070 Ti, 1080p). Spente, l'immagine è identica a prima. Non verificati: gioco in movimento,
   altri livelli, robot, boss, altre schede, telefoni, scene divise in più gruppi di disegno, livello di controllo Vulkan.
-- **Motore nuovo, prova dei modelli arrotondati:** solo tubi e lampadine dell'inizio dell'1-1, spenta di serie; si accende con
+- **Motore nuovo, prova dei modelli arrotondati:** tutti gli oggetti illuminati, Kirby compreso; spenta di serie, si accende con
   `GPU_ROUND=4` (triangoli per lato, da 2 a 8). Codice in `gpu/vk_round.inl` e `gpu/vk_round_shaders.h`. Uno shader di calcolo
   divide i triangoli dopo i programmi del gioco e li curva seguendo le normali del gioco; ombre e profondità usano la stessa forma.
-  Gli oggetti si riconoscono dall'impronta della texture (`kRoundModels`). Da 2803 a 44848 triangoli, circa 0,85 ms
-  (RTX 5070 Ti, 1080p), quasi tutti nella ricerca dei vicini (passaggio 1): da ridurre. Spenta, l'immagine è identica a prima.
-  I vicini si conservano da un fotogramma all'altro e se ne ricontrolla un ottavo per volta: se due disegni con lo stesso
-  numero di triangoli si scambiano, per 8 fotogrammi la forma può essere sbagliata. Con i fotogrammi interpolati gli oggetti si
-  muovono a metà strada come gli altri: codice scritto, mai provato. Non verificati: gioco in movimento, altre schede,
-  telefoni, pacchetti di texture e livello di controllo Vulkan.
+  Nessun elenco di texture: un lato si curva se le normali girano a entrambi i capi, per meno di circa 70 gradi; restano dritti
+  gli spigoli, le facce che finiscono in uno spigolo (terreno) e l'erba con normali finte. I vicini si cercano una volta per
+  oggetto, riconosciuto dai suoi vertici (`MSeg::id`). Provata rigiocando tre immagini fisse dell'1-1: 0,3-0,4 ms in più, circa
+  3 ms nell'immagine in cui tutto è nuovo (RTX 5070 Ti, 1080p). Spenta, l'immagine è identica a prima. Difetto noto: bordo dei
+  paletti appena ondulato. Non verificati: gioco in movimento, altri personaggi e livelli, altre schede, telefoni, pacchetti di
+  texture, livello di controllo Vulkan. Attenzione: un `return` dentro cicli annidati dello shader fa chiudere il driver NVIDIA.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti

@@ -1,26 +1,18 @@
-// Model rounding (PlanetPort, a trial): the pipes and the light bulbs of Kirby: Planet Robobot's first level drawn with
-// more triangles, along the curve their own normals describe. Part of vulkan.cpp, which includes it before vk_scene.inl;
-// the shader is in vk_round_shaders.h.
+// Model rounding (PlanetPort, a trial): the scene's lit models drawn with more triangles, along the curve their own normals
+// describe. Part of vulkan.cpp, which includes it before vk_scene.inl; the shader, and what it rounds, is in
+// vk_round_shaders.h.
 //
 // Nothing of the game is replaced: after its vertex programs ran, a compute shader makes the finer triangles from their
 // output, in the same layout. The draw, the shadow map and the camera pass then all read those instead, so outline,
 // shadows and depth agree. Off (the default: GPU_ROUND unset or below 2), nothing here runs.
-struct RoundModel {
-    u64 tex;        // hash of the draw's first texture
-    u32 sf, df;     // its blending
-    float umin;     // the part of the texture the models use (others share the draw)
-    float reach;    // sides longer than this run along a straight pipe
-};
-constexpr RoundModel kRoundModels[] = {
-    {0x93e25592fa923615ull, 1, 0, 0.62f, 2.5f},  // pipes (not the biscuits and sprouts drawn with them)
-    {0xe97c5d3bffcf9638ull, 6, 7, -1e9f, 1e9f},  // light bulbs: the glass of the big ones...
-    {0x2ed5e37247bef4ebull, 1, 1, -1e9f, 1e9f},  // ...its reflections...
-    {0x2ed5e37247bef4ebull, 6, 7, -1e9f, 1e9f},  // ...and the small ones
-};
+constexpr u32 kRoundMin = 8;              // triangles: fewer are cards and glows
+constexpr u32 kRoundHist = 1u << 20;      // (interpolation) vertices kept per picture
+bool round_wanted(const DrawState &ds) {
+    return ds.lighting && ds.need_shade && ds.depth_test && !ds.skip && !ds.shadow_mode && !ds.gas;
+}
 struct RoundPush {
     u32 first, tris, to, n;
-    float umin, reach;
-    u32 tables, keep, phase;
+    u32 tables, keep;
 };
 struct {
     u32 n = 0;  // triangles a side
@@ -32,13 +24,14 @@ struct {
     std::map<const MSeg *, RoundPush> draws;  // the batch's
     u32 count = 0, before = 0;       // vertices
     u32 nears = 0;
-    // what touches what, kept from picture to picture: a model's k-th draw of a picture
+    // what touches what in each draw, by which vertices it is (MSeg::id): found once
     struct Links {
         BufP b;
-        u32 tris = 0, seen = 0;
+        u64 used = 0;  // the last batch that had it
     };
     std::map<std::pair<u64, u32>, Links> links;
-    std::map<const MSeg *, Links *> link_of;  // the batch's
+    std::map<const MSeg *, std::pair<Links *, bool>> link_of;  // the batch's, and whether they are still to be found
+    u64 batches = 0;
     Hist past[2];                    // (interpolation) the finer vertices of the picture being drawn, and of the last one
 } rounding;
 
@@ -70,25 +63,17 @@ void round_init() {
 }
 
 // which draws of the batch it is for
-void round_begin(const RTConfig &rt, const MBatch &mb) {
+void round_begin(const MBatch &mb) {
     rounding.draws.clear();
     rounding.link_of.clear();
     rounding.count = rounding.before = rounding.nears = 0;
     if (!rounding.n) return;
-    std::map<u64, u32> nth;
     for (const MSeg &seg : mb.segs) {
-        const DrawState &ds = *seg.ds;
-        if (!ds.lighting || !ds.blend || !ds.need_tex[0] || ds.tex[0].surf || !ds.tex[0].face[0] || ds.skip) continue;
-        for (const RoundModel &r : kRoundModels) {
-            if (ds.tex[0].face[0]->hash != r.tex || ds.sf_rgb != r.sf || ds.df_rgb != r.df) continue;
-            rounding.draws[&seg] = {seg.first, seg.count / 3, rounding.count, rounding.n, r.umin, r.reach, rounding.nears, ~0u, 8};
-            const u64 model = &r - kRoundModels;
-            rounding.link_of[&seg] = &rounding.links[{model << 32 | (rt.w << 16 | rt.h), nth[model]++}];
-            rounding.nears += 3 + (seg.count / 3 + 31) / 32 * 2 + seg.count;
-            rounding.count += seg.count * rounding.n * rounding.n;
-            rounding.before += seg.count;
-            break;
-        }
+        if (!round_wanted(*seg.ds) || seg.count < kRoundMin * 3) continue;
+        rounding.draws[&seg] = {seg.first, seg.count / 3, rounding.count, rounding.n, rounding.nears, ~0u};
+        rounding.nears += 3 + (seg.count / 3 + 31) / 32 * 2 + seg.count;
+        rounding.count += seg.count * rounding.n * rounding.n;
+        rounding.before += seg.count;
     }
     if (rounding.count && (!rounding.ids || rounding.ids->size < (size_t)rounding.count * 4)) {
         ensure_buffer(rounding.ids, (size_t)rounding.count * 4, Mem::Upload);
@@ -106,8 +91,8 @@ bool round_moves(const MSeg &seg, const HistKey &key, u32 &from) {
     RoundPush &d = rounding.draws.at(&seg);
     Hist &now = rounding.past[0], &last = rounding.past[1];
     const u32 n = d.tris * 3 * d.n * d.n;
-    if (now.used + n > kHistVerts) return false;
-    if (!now.verts) now.verts = make_buf((size_t)kHistVerts * 16, Mem::Device);
+    if (now.used + n > kRoundHist) return false;
+    if (!now.verts) now.verts = make_buf((size_t)kRoundHist * 16, Mem::Device);
     d.keep = now.used;
     now.used += n;
     std::vector<u32> &k = now.draws[key];
@@ -147,16 +132,27 @@ void round_prepare(const VkDescriptorBufferInfo &gv, const VkDescriptorBufferInf
         w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         if (i < 6) w[i].pBufferInfo = bi[i];
     }
-    for (auto &d : rounding.draws) {
-        auto &l = *rounding.link_of[d.first];
-        d.second.phase = l.b && l.tris == d.second.tris ? l.seen++ % 8 : 8;
-        l.tris = d.second.tris;
-        ensure_buffer(l.b, (size_t)l.tris * 36, Mem::Device);
+    rounding.batches++;
+    u32 looked = 0;
+    u64 unknown = 0;
+    for (const auto &d : rounding.draws) {
+        // (one not known has its own place and is looked at every time; a model drawn twice needs it once)
+        const u64 id = d.first->id;
+        auto &l = id ? rounding.links[{id, d.first->count}] : rounding.links[{++unknown, d.first->count | 1u << 31}];
+        const bool fresh = !l.b || !id;
+        if (!l.b) l.b = make_buf((size_t)d.second.tris * 40, Mem::Device);
+        l.used = rounding.batches;
+        rounding.link_of[d.first] = {&l, fresh};
+        looked += fresh;
     }
+    if (rounding.batches % 256 == 0)
+        std::erase_if(rounding.links, [](const auto &l) { return l.second.used + 1024 < rounding.batches; });
     for (u32 pass = 0; pass < 3; pass++) {
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, rounding.pipe[pass]);
         for (const auto &d : rounding.draws) {
-            const VkDescriptorBufferInfo lk{rounding.link_of[d.first]->b->b, 0, VK_WHOLE_SIZE};
+            const auto &[links, fresh] = rounding.link_of[d.first];
+            if (pass == 1 && !fresh) continue;
+            const VkDescriptorBufferInfo lk{links->b->b, 0, VK_WHOLE_SIZE};
             w[6].pBufferInfo = &lk;
             vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_COMPUTE, rounding.layout, 0, 7, w);
             vkCmdPushConstants(cb, rounding.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(RoundPush), &d.second);
@@ -164,8 +160,9 @@ void round_prepare(const VkDescriptorBufferInfo &gv, const VkDescriptorBufferInf
         }
         barrier(cb);
     }
-    if (static bool said = false; g_stats && !said) {
-        said = true;
-        LOG("gpu vulkan: model rounding: %u triangles become %u in this picture\n", rounding.before / 3, rounding.count / 3);
+    if (static u32 said = 0; g_stats && looked && said < 64) {
+        said++;
+        LOG("gpu vulkan: model rounding: %u triangles become %u in this picture, %u of %zu draws new\n", rounding.before / 3,
+            rounding.count / 3, looked, rounding.draws.size());
     }
 }

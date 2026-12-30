@@ -3159,7 +3159,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         const RoundPush *round;     // (model rounding) its finer triangles
         VkPipeline ps;              // pipe's, or its variant with the scene effects
     };
-    round_begin(rt, mb);
+    round_begin(mb);
     scene_begin(mb);
     std::vector<Prep> preps;
     preps.reserve(mb.segs.size());
