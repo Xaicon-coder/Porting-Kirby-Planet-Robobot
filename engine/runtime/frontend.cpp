@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "alarm.h"
 #include "freecam.h"
 #include "goals.h"
 #include "rdoc_capture.h"
@@ -1630,9 +1631,11 @@ static void update_aim(float &rsx, float &rsy) {
 }
 
 static void poll_input_devices(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16 &ty);
+static struct { u32 buttons; s16 cx, cy; bool valid; } devices_now;  // as last read (see refresh_input)
 // sx, sy: the right stick as the second circle pad (Circle Pad Pro), unless one-screen play uses it
 static void poll_input(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16 &ty, s16 &sx, s16 &sy) {
     poll_input_devices(buttons, cx, cy, touch, tx, ty);
+    devices_now = {buttons, cx, cy, true};
     float rsx, rsy;
     const u32 host = host_input(rsx, rsy);
     update_aim(rsx, rsy);
@@ -1838,13 +1841,40 @@ struct InputSnapshot { u32 buttons; s16 cx, cy; bool touch; u16 tx, ty; s16 sx, 
 static std::mutex input_m;
 static InputSnapshot input_now{};
 
-static void hid_tick() {
+static std::mutex hid_m;  // (one update at a time, with the newest snapshot)
+static void hid_publish(bool extra) {
+    std::lock_guard<std::mutex> one(hid_m);
     InputSnapshot s;
     {
         std::lock_guard<std::mutex> lk(input_m);
         s = input_now;
     }
-    kernel::hid_update(s.buttons, s.cx, s.cy, s.touch, s.tx, s.ty, s.sx, s.sy);
+    kernel::hid_update(s.buttons, s.cx, s.cy, s.touch, s.tx, s.ty, s.sx, s.sy, extra);
+}
+static void hid_tick() { hid_publish(false); }
+// Between VBlanks: a button or the circle pad that changed reaches the game at once, not at the next VBlank, since a
+// game may read them later in its frame. Only what plain play uses; the rest is read once per VBlank.
+static void refresh_input() {
+#ifndef __APPLE__  // (pumping the macOS event loop is not free)
+    if (!devices_now.valid || paused || aiming || typing || touch::enabled() || onescreen::active() ||
+        menu::keyboard_open() || story::asking())
+        return;
+    SDL_PumpEvents();  // (the events themselves wait for the main loop)
+    u32 b;
+    s16 cx, cy;
+    bool touch;
+    u16 tx = 0, ty = 0;
+    poll_input_devices(b, cx, cy, touch, tx, ty);
+    const u32 changed = b ^ devices_now.buttons;
+    if (!changed && cx == devices_now.cx && cy == devices_now.cy) return;
+    {
+        std::lock_guard<std::mutex> lk(input_m);
+        input_now.buttons ^= changed & (input_now.buttons ^ b);
+        if (cx != devices_now.cx || cy != devices_now.cy) input_now.cx = cx, input_now.cy = cy;
+    }
+    devices_now = {b, cx, cy, true};
+    hid_publish(true);
+#endif
 }
 static void hid_thread() {
     platform::set_thread_name("hid");
@@ -1914,6 +1944,12 @@ void frontend_run() {
     auto next_time = steady_clock::now();
     u64 max_frames = 0;
     bool between_done = true;  // this VBlank's second present
+    Alarm alarm;  // (the system's own sleep is up to 2 ms late on Windows)
+    const auto sleep_until = [&](steady_clock::time_point t) {
+        const auto now = steady_clock::now();
+        if (t > now) alarm.wait((u64)duration_cast<nanoseconds>(t - now).count());
+    };
+    constexpr auto kInputPeriod = nanoseconds(1000000000ll / 234);  // (as often as the console reads its buttons)
     if (const char *s = getenv("RECOMP_FRAMES")) max_frames = strtoull(s, nullptr, 10);
     for (;;) {
         auto now = steady_clock::now();
@@ -1924,14 +1960,16 @@ void frontend_run() {
                 if (doubling && !between_done) {
                     const auto half = next_vblank - frame / 2;
                     if (now < half) {
-                        std::this_thread::sleep_until(half);
+                        refresh_input();
+                        sleep_until(std::min(half, now + kInputPeriod));
                         continue;
                     }
                     between_done = true;
                     if (!in_background) present(true);
                     continue;
                 }
-                std::this_thread::sleep_until(next_vblank);
+                refresh_input();
+                sleep_until(std::min(next_vblank, now + kInputPeriod));
                 continue;
             }
             // faster than the 3DS: the next VBlank waits until the game has finished its frame (for up to one 3DS
@@ -2165,6 +2203,7 @@ void frontend_run() {
                 std::lock_guard<std::mutex> lk(input_m);
                 input_now = {b, cx, cy, touch, tx, ty, sx, sy};
             }
+            if (!det) hid_publish(true);  // (before the VBlank: a game that reads its buttons right after it finds these)
             if (!paused) kernel::gsp_vblank();  // the game waits for VBlank, so it stops while the menu is open
             profile::update();
             if (!paused) goals::frame();
