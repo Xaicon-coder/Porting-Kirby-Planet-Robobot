@@ -210,7 +210,9 @@ void sfondo(SDL_Renderer *r, const Vista &v, SDL_Texture *immagine) {
 }
 
 void campo(SDL_Renderer *r, const Vista &v, float gradi, float dentro) {
-    const float k = v.k, x = (180 - (1 - dentro) * 900) * k, y = v.cy, g = gradi * (float)M_PI / 180;
+    const float k = v.k, x = (180 - (1 - dentro) * 900) * k, y = v.cy;
+    // agli scatti di chi sceglie si somma un giro lento, di un dente ogni tre secondi (fermo se v.tempo non scorre)
+    const float g = (gradi + std::fmod(v.tempo * 1.5f, 360.0f)) * (float)M_PI / 180;
     const SDL_FColor notte = colore(0x08204A), verde = colore(0x2BA7AF);
     // (con finestre alte il cerchio cresce, per non lasciare scoperte le righe)
     const float R = std::max(1.0f, v.H / k / 1000) * k, passo = 2 * (float)M_PI / 80;

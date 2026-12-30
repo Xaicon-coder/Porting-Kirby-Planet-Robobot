@@ -23,7 +23,8 @@ void carattere(bool nostro);  // le scritte di text.h: il nostro carattere, o di
 void disegna(SDL_Renderer *r, Disegno d, const Vista &v, float x, float y, float grande = 1, SDL_FColor tinta = {1, 1, 1, 1}, bool specchio = false);
 // immagine: quella scelta da chi gioca, al posto degli ingranaggi (nullptr: nessuna)
 void sfondo(SDL_Renderer *r, const Vista &v, SDL_Texture *immagine = nullptr);
-// il campo delle pagine, bordato da un ingranaggio girato di tanti gradi; esce da sinistra: 0 fuori, 1 al suo posto
+// il campo delle pagine, bordato da un ingranaggio girato di tanti gradi (più il giro lento di v.tempo); esce da sinistra:
+// 0 fuori, 1 al suo posto
 void campo(SDL_Renderer *r, const Vista &v, float gradi, float dentro);
 // un disco con le righe da monitor; bordo: il suo anello
 void disco(SDL_Renderer *r, const Vista &v, float x, float y, SDL_FColor bordo, float spesso);

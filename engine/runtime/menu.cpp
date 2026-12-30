@@ -1113,7 +1113,7 @@ static void draw_page() {
     if (scritte::ren != menu::ren || W != (float)ow || H != (float)oh || k != l.k) svuota_testi();
     scritte::ren = menu::ren, W = (float)ow, H = (float)oh, k = l.k;
     scena::carattere(true);
-    static const bool still = getenv("RECOMP_DETERMINISTIC") != nullptr;
+    static const bool still = getenv("RECOMP_DETERMINISTIC") || (getenv("PLANETPORT_PROVA_LAUNCHER") && !getenv("PLANETPORT_PROVA_ANIMAZIONI"));  // (tests: the same pictures)
     const bool moving = g_settings.launcher_motion && !still;
     static Uint64 last;
     const Uint64 now = SDL_GetTicks();
@@ -1121,7 +1121,8 @@ static void draw_page() {
     last = now;
     gear = !moving || std::abs(gear_to - gear) <= 90 * step ? gear_to : gear + (gear_to > gear ? 90 : -90) * step;
     fill(0, 0, W, H, {8, 20, 48, (Uint8)(120 * t)});  // the game, further back
-    scena::campo(menu::ren, {W, H, k, H / 2, 0}, gear, 1 - (1 - t) * (1 - t));
+    const float turning = moving ? (float)std::fmod(SDL_GetTicksNS() / 1e9, 240.0) : 0;  // (240 s: one whole turn)
+    scena::campo(menu::ren, {W, H, k, H / 2, turning}, gear, 1 - (1 - t) * (1 - t));
     if (t < 0.6f) return;
 
     const Page p = stack.back().page;
