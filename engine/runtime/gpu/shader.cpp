@@ -1033,6 +1033,97 @@ u32 shader_static_uniforms(const ShaderProgram *P, u32 *loops) {
     return bmask;
 }
 
+namespace {
+struct Reach {
+    const ShaderProgram *P;
+    u32 b, bools = 0, loops = 0, end = 0;
+    std::vector<bool> seen;
+    std::vector<u32> ends;  // of the active regions
+    u32 steps = 0;
+    static bool plain(const DInst &I) { return I.op <= OP_MAD || I.op == OP_NOP; }
+    // [s, e) as structured code (see SpecGen's rules below); false: it is not, or it jumps
+    bool region(u32 s, u32 e) {
+        const u32 n = (u32)P->ins.size();
+        if (e < s || std::find(ends.begin(), ends.end(), e) != ends.end()) return false;
+        if (e > s && e - 1 < n && !plain(P->ins[e - 1]) && P->ins[e - 1].op != OP_END) return false;
+        ends.push_back(e);
+        end = std::max(end, std::min(e, n));
+        const bool ok = block(s, e);
+        ends.pop_back();
+        return ok;
+    }
+    bool block(u32 s, u32 e) {
+        const u32 n = (u32)P->ins.size();
+        for (u32 i = s; i < e && i < n;) {
+            if (++steps > 20000) return false;
+            const DInst &I = P->ins[i];
+            seen[i] = true;
+            end = std::max(end, i + 1);
+            const u32 to = I.fdst, past = (u32)I.fdst + I.fnum;
+            switch (I.op) {
+            case OP_END: return true;
+            case OP_JMPC: case OP_JMPU: return false;
+            case OP_BREAK: return true;
+            case OP_CALLU: bools |= 1u << I.bid; [[fallthrough]];
+            case OP_CALL: case OP_CALLC:
+                if ((I.op != OP_CALLU || (b >> I.bid & 1)) && !region(to, past)) return false;
+                i++;
+                break;
+            case OP_IFU: case OP_IFC: {
+                if (to < i + 1 || past > e) return false;
+                if (I.op == OP_IFU) bools |= 1u << I.bid;
+                const bool yes = I.op == OP_IFC || (b >> I.bid & 1), no = I.op == OP_IFC || !yes;
+                if (yes && !region(i + 1, to)) return false;
+                if (no && past > to && !region(to, past)) return false;
+                end = std::max(end, std::min(past, n));
+                i = past;
+                break;
+            }
+            case OP_LOOP:
+                if (to < i + 1 || to + 1 > e) return false;
+                loops |= 1u << I.iid;
+                if (!region(i + 1, to + 1)) return false;
+                i = to + 1;
+                break;
+            default: i++;
+            }
+        }
+        return true;
+    }
+    // any other program: every place that the program counter can be sent to
+    void flood(u32 entry) {
+        const u32 n = (u32)P->ins.size();
+        std::vector<u32> todo{entry};
+        while (!todo.empty()) {
+            const u32 i = todo.back();
+            todo.pop_back();
+            if (i >= n || seen[i]) continue;
+            seen[i] = true;
+            const DInst &I = P->ins[i];
+            if (I.op == OP_END) continue;
+            todo.push_back(i + 1);
+            if (I.op == OP_IFU || I.op == OP_CALLU || I.op == OP_JMPU) bools |= 1u << I.bid;
+            if (I.op == OP_LOOP) loops |= 1u << I.iid;
+            if (I.op != OP_NOP && !plain(I)) todo.push_back(I.fdst), todo.push_back(I.fdst + 1), todo.push_back((u32)I.fdst + I.fnum);
+        }
+        end = n;
+    }
+};
+}  // namespace
+
+std::vector<bool> shader_reachable(const ShaderProgram *P, u32 entry, u32 b, u32 *bools, u32 *loops, u32 *end) {
+    const u32 n = (u32)P->ins.size();
+    Reach r{P, b};
+    r.seen.assign(n, false);
+    if (!r.block(entry, n)) {
+        r = Reach{P, b};
+        r.seen.assign(n, false);
+        r.flood(entry);
+    }
+    *bools = r.bools, *loops = r.loops, *end = r.end;
+    return r.seen;
+}
+
 // The same program specialized for one set of bool and int uniforms: their if/call/jump decisions and
 // loop counts are resolved here, so the kernel is plain structured code (if/else, for, break) with only
 // the per-vertex conditions left, which the GPU runs far faster than the program-counter loop. Programs

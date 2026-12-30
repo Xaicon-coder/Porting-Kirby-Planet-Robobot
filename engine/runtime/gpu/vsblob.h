@@ -23,6 +23,10 @@ struct VsBlob {
     bool spec = false;
     VsSpec sp;
 };
+// The same blob with only what the program can execute from its entry with its uniforms: the PICA's program memory keeps
+// the instructions of earlier programs, so the same program comes with many different leftovers. Same kernel either way.
+// ("": not a specialized blob)
+std::string vs_blob_reduced(const std::string &blob);
 u64 vk_hash(const u32 *code, u32 code_size, const u32 *swz, u32 swz_size);  // a program's hash
 u64 vk_key(u64 prog_hash, u32 entry);                                        // ... with its entry point
 u64 spec_key(u64 key, const VsSpec &sp);                                     // ... and a specialization

@@ -128,6 +128,9 @@ std::string shader_glsl(const ShaderProgram *p, u32 entry);
 std::string shader_glsl_spec(const ShaderProgram *p, u32 entry, u32 b, const u8 (*iu)[4]);
 // the bool uniforms (bit mask) and int uniforms (*loops, bit mask) the program's flow control reads
 u32 shader_static_uniforms(const ShaderProgram *p, u32 *loops);
+// What a run from `entry` can execute with these bool and int uniforms: which instructions, and which of the uniforms its
+// flow control reads. *end: the program's size with only those (its regions' ends included).
+std::vector<bool> shader_reachable(const ShaderProgram *p, u32 entry, u32 b, u32 *bools, u32 *loops, u32 *end);
 bool shader_run4(const ShaderProgram *p, ShaderUnit4 &u, const V4 *uniforms, const bool *b,
                  const u8 (*i)[4], u32 entry, const V4 (*in)[16], u32 inmask, V4 (*out)[16],
                  u32 outmask);

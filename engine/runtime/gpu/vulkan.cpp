@@ -1832,6 +1832,7 @@ struct Pipe {
     VkPipeline ps = VK_NULL_HANDLE;
     int state = 0;       // 0 queued, 1 compiling, 2 done (ps is null if it failed)
     bool known = false;  // from a pipeline list: wait for it rather than skipping its draws
+    std::vector<Pipe *> followers;  // keys that make the same pipeline, waiting for this one (see link_pipe)
 };
 // (never destroyed: the workers wait on them until the process ends, and glibc's condition variables cannot be
 // destroyed while waited on)
@@ -1842,7 +1843,7 @@ ShaderList pipe_list;  // known pipelines (hwshared.h)
 std::deque<std::string> &pipe_queue = *new std::deque<std::string>;
 int pipe_workers = 0;
 struct {
-    u32 built = 0, fresh = 0, waited = 0, skipped = 0;
+    u32 built = 0, shared = 0, fresh = 0, waited = 0, skipped = 0;
     double ms = 0, max_ms = 0, wait_ms = 0;
 } pstats;
 
@@ -1861,6 +1862,60 @@ VkPipeline build_pipeline(const DrawState &ds, bool with_scene = false) {
     pstats.ms += dt;
     pstats.max_ms = std::max(pstats.max_ms, dt);
     return p;
+}
+
+// Many keys differ only in state that neither the shader nor the blender reads: what a pipeline is really made of is its
+// source and its fixed state (all that make_pipeline() reads), and keys equal in those share one. Each key keeps its own
+// Pipe, which the interpolation tells draws apart by.
+std::unordered_map<std::string, Pipe *> &pipe_by_id = *new std::unordered_map<std::string, Pipe *>;  // (pipe_mtx)
+std::string pipeline_id(const DrawState &ds) {
+    const FsOptions fo{ShaderLang::GLSL, has_logic_op, MS};
+    std::string id = gen_fs(ds, fo);
+    u8 st[9] = {};
+    if (ds.color_write && ds.need_shade) {
+        st[0] = 1;
+        if (fs_hw_blend(ds, fo))
+            for (int i = 0; i < 4; i++) st[1] |= ((ds.color_mask >> (8 * i)) & 0xff) ? 1 << i : 0;
+        else st[1] = 0xf;
+    }
+    if (ds.need_shade && ds.blend && hw_blend(ds)) {
+        const u32 b[6] = {ds.eq_rgb, ds.eq_a, ds.sf_rgb, ds.df_rgb, ds.sf_a, ds.df_a};
+        st[2] = 1;
+        for (int i = 0; i < 6; i++) st[3 + i] = (u8)b[i];
+    } else if (ds.need_shade && !ds.blend && ds.logic_op != 3 && has_logic_op) {
+        st[2] = 2;
+        st[3] = ds.logic_op & 15;
+    }
+    id.append((const char *)st, sizeof st);
+    return id;
+}
+// (pipe_mtx held) True: another key makes this very pipeline, and p has it or will when that one is done.
+bool link_pipe(Pipe &p, const std::string &id) {
+    Pipe *o = pipe_by_id.emplace(id, &p).first->second;
+    if (o == &p) return false;
+    pstats.shared++;
+    p.state = o->state == 2 ? 2 : 1;
+    p.ps = o->ps;
+    if (p.state != 2) o->followers.push_back(&p);
+    return true;
+}
+void finish_pipe(Pipe &p, VkPipeline ps) {  // (pipe_mtx held)
+    p.ps = ps;
+    p.state = 2;
+    for (Pipe *f : p.followers) f->ps = ps, f->state = 2;
+    p.followers.clear();
+    pipe_cv.notify_all();
+}
+void make_pipe_now(Pipe &p, const DrawState &ds, std::unique_lock<std::mutex> &lk) {
+    p.state = 1;
+    if (link_pipe(p, pipeline_id(ds))) {
+        pipe_cv.wait(lk, [&] { return p.state == 2; });
+        return;
+    }
+    lk.unlock();
+    VkPipeline ps = build_pipeline(ds);
+    lk.lock();
+    finish_pipe(p, ps);
 }
 
 // (as platform::set_thread_name, which the gpu_test tools do not link)
@@ -1882,15 +1937,19 @@ void pipe_worker() {
         if (p.state != 0) continue;
         p.state = 1;
         lk.unlock();
-        VkPipeline ps = build_pipeline(decode_key(key));
+        const DrawState ds = decode_key(key);
+        const std::string id = pipeline_id(ds);
         lk.lock();
-        p.ps = ps;
-        p.state = 2;
-        pipe_cv.notify_all();
+        if (!link_pipe(p, id)) {
+            lk.unlock();
+            VkPipeline ps = build_pipeline(ds);
+            lk.lock();
+            finish_pipe(p, ps);
+        }
         static bool reported = false;
-        if (!reported && pipe_queue.empty() && pstats.built == pipe_cache.size() && (reported = true)) {
-            LOG("gpu vulkan: %zu pipelines ready (%.1f ms avg, slowest %.1f ms; draws waited %u times, %.1f ms in all)\n",
-                pipe_cache.size(), pstats.built ? pstats.ms / pstats.built : 0.0, pstats.max_ms, pstats.waited,
+        if (!reported && pipe_queue.empty() && pstats.built + pstats.shared == pipe_cache.size() && (reported = true)) {
+            LOG("gpu vulkan: %zu pipelines ready, %u of them shared (%.1f ms avg, slowest %.1f ms; draws waited %u times, %.1f ms in all)\n",
+                pipe_cache.size(), pstats.shared, pstats.built ? pstats.ms / pstats.built : 0.0, pstats.max_ms, pstats.waited,
                 pstats.wait_ms);
             lk.unlock();
             save_pipeline_cache();
@@ -1923,6 +1982,8 @@ struct VsKern {
 };
 std::recursive_mutex &vk_mtx = *new std::recursive_mutex;
 std::unordered_map<u64, std::unique_ptr<VsKern>> &vk_cache = *new std::unordered_map<u64, std::unique_ptr<VsKern>>;
+// what vk_vs_kernel() looks up (the program memory as it is) -> the kernel of what of it can run (vs_blob_reduced)
+std::unordered_map<u64, VsKern *> &vk_same = *new std::unordered_map<u64, VsKern *>;
 ShaderList vs_list;  // known vertex programs (hwshared.h)
 struct {
     u32 built = 0, fail = 0, cpu_draws = 0;
@@ -1972,12 +2033,15 @@ void vs_compile_async(VsKern *k, std::string blob) {
     vs_queue.emplace_back(k, std::move(blob));
     vs_queue_cv.notify_one();
 }
-VsKern *vs_add(const std::string &blob) {  // (vk_mtx held)
+// the kernel of a blob, new if there was none (*fresh)
+VsKern *vs_add(const std::string &full, bool *fresh = nullptr) {  // (vk_mtx held)
+    const std::string reduced = vs_blob_reduced(full), &blob = reduced.empty() ? full : reduced;
     VsBlob v;
     if (!parse_vs_blob(blob, v)) return nullptr;
     const u64 key = vk_key(vk_hash(v.code.data(), v.code_size, v.swz.data(), v.swz_size), v.entry);
     auto &k = vk_cache[v.spec ? spec_key(key, v.sp) : key];
-    if (k) return nullptr;
+    if (k) return k.get();
+    if (fresh) *fresh = true;
     k = std::make_unique<VsKern>();
     vs_compile_async(k.get(), blob);
     return k.get();
@@ -2047,8 +2111,14 @@ Pipe *get_pipeline(const DrawState &ds) {
     auto it = pipe_cache.find(key);
     if (it == pipe_cache.end()) {
         if (verify_keys) verify_key(key, ds);
-        record_key(key);
         Pipe &p = *(pipe_cache[key] = std::make_unique<Pipe>());
+        if (link_pipe(p, pipeline_id(ds))) {  // (not listed: the one it shares is)
+            if (p.state != 2 && sync_shaders) pipe_cv.wait(lk, [&] { return p.state == 2; });
+            if (p.state == 2) return &p;
+            pstats.skipped++;
+            return nullptr;
+        }
+        record_key(key);
         pstats.fresh++;
         LOG("gpu vulkan: new pipeline %016llx (%u this session)%s\n", (unsigned long long)fnv64(key), pstats.fresh,
             sync_shaders ? "" : ", compiling in the background");
@@ -2059,13 +2129,7 @@ Pipe *get_pipeline(const DrawState &ds) {
             pstats.skipped++;
             return nullptr;
         }
-        p.state = 1;
-        lk.unlock();
-        VkPipeline ps = build_pipeline(ds);
-        lk.lock();
-        p.ps = ps;
-        p.state = 2;
-        pipe_cv.notify_all();
+        make_pipe_now(p, ds, lk);
         return &p;
     }
     Pipe &p = *it->second;
@@ -2076,13 +2140,7 @@ Pipe *get_pipeline(const DrawState &ds) {
     }
     const double t0 = now_ms();
     if (p.state == 0) {
-        p.state = 1;
-        lk.unlock();
-        VkPipeline ps = build_pipeline(ds);
-        lk.lock();
-        p.ps = ps;
-        p.state = 2;
-        pipe_cv.notify_all();
+        make_pipe_now(p, ds, lk);
     } else {
         pipe_cv.wait(lk, [&] { return p.state == 2; });
     }
@@ -2920,16 +2978,20 @@ const void *vk_vs_kernel(const ShaderProgram *p, u32 entry, const ShaderSetup &s
     const u64 ph = shader_program_hash(p);
     const VsSpec sp = vs_spec(p, s);
     const u64 key = vk_key(ph, entry);
-    auto it = vk_cache.find(spec_key(key, sp));
-    if (it == vk_cache.end()) {
+    auto it = vk_same.find(spec_key(key, sp));
+    if (it == vk_same.end()) {
         const std::string blob = vs_blob(s, entry, &sp);
-        VsKern *k = vs_add(blob);
-        if (k) vs_list.record(blob);
-        LOG("gpu vulkan: new vertex program %016llx entry %u%s\n", (unsigned long long)ph, entry,
+        bool fresh = false;
+        VsKern *k = vk_same[spec_key(key, sp)] = vs_add(blob, &fresh);
+        if (fresh) {
+            const std::string reduced = vs_blob_reduced(blob);
+            vs_list.record(reduced.empty() ? blob : reduced);
+        }
+        if (fresh) LOG("gpu vulkan: new vertex program %016llx entry %u%s\n", (unsigned long long)ph, entry,
             sync_shaders ? "" : ", compiling in the background");
         if (k && k->done && k->ps) return k;
-    } else if (it->second->done && it->second->ps) {
-        return it->second.get();
+    } else if (it->second && it->second->done && it->second->ps) {
+        return it->second;
     }
     auto g = vk_cache.find(key);
     if (g != vk_cache.end() && g->second->done && g->second->ps) return g->second.get();
