@@ -19,7 +19,7 @@ namespace gpu {
     uvec4 nballs;      // the characters' shadows: how many
     vec4 ball[16];     // ... centre and size
     uvec4 under[16];   // ... x: place in the batch (what is drawn later is above it: the character itself)
-    uvec4 fx;          // x: the effects on (kScene*), y: samples of the soft shadows, z: is there a last picture?
+    uvec4 fx;          // x: the effects on (kScene*), y: samples of the soft shadows, z: is there a last picture? w: are models rounded?
     vec4 sky;          // the sky's own colour (linear), high up and near the horizon, as the last picture had it:
     vec4 horizon;      // ... w: how much of the picture it was
 )"
@@ -41,8 +41,8 @@ vec2 sc_disc(int i, int n, float rot) {
     const float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.3999632 + rot;
     return r * vec2(cos(a), sin(a));
 }
-// flat_: 1 on leaves, 0 elsewhere; G: the way the surface faces
-float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_) {
+// flat_: 1 on leaves, 0 elsewhere; calm: 1 also on what hardly curves, as ground and pipes; G: the way the surface faces
+float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_, float calm) {
     const float texel = SC.size.x / SC.opt.w;
     // (what is closer than this makes none: leaves and flowers are flat pictures a hair apart. Contacts see to it)
     P += N * (0.04 + 2.0 * texel) + SC.light.xyz * 0.2;
@@ -73,8 +73,9 @@ float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_) {
         s += textureLod(sampler2DShadow(sc_map, sc_cmp), vec3(q.xy + d, q.z + clamp(dot(slope, d), -most, 0.0)), 0.0);
     }
     // whatever is close and covers next to nothing (a leaf seen edge on, the hidden rim of a piece of ground) is found by
-    // some pixels and missed by others: it fades out. The edge of anything larger covers half of what is around
-    const float thin = 1.0 - smoothstep(0.6, 1.4, gap);
+    // some pixels and missed by others: it fades out. The edge of anything larger covers half of what is around (not on a
+    // character: an arm's shadow on the body is as small)
+    const float thin = calm * (1.0 - smoothstep(0.6, 1.4, gap));
     return (1.0 - s / float(fine)) * mix(1.0, smoothstep(2.0, 6.5, n * 16.0 / float(few)), thin);
 }
 // Under the characters. The game marks what a ball around the spot below them touches and darkens it: the same place
@@ -205,7 +206,7 @@ uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
     // a surface turned away from the light is in the shade already, as the game draws it
     const float lit = smoothstep(0.0, 0.45, nl);
     if (SC.opt.y > 0.0) {
-        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), dark = lit * sc_shadow(P, N, G, flat_));
+        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), dark = lit * sc_shadow(P, N, G, flat_, max(flat_, 1.0 - smoothstep(0.5, 0.8, turn))));
         const float u = sc_under(P);
         f = min(f, mix(vec3(1.0), vec3(0.42, 0.43, 0.46), u));
         dark = max(dark, u);
@@ -215,8 +216,9 @@ uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
         // The game leans some normals far from the surface they are on, one piece of ground unlike the next: its own
         // light hardly shows it, this one would. There the surface itself counts
         const vec3 Ng = G * (dot(G, P) > 0.0 ? -1.0 : 1.0) / max(length(G), 1e-20);
-        const float off = smoothstep(0.06, 0.25, 1.0 - dot(N, Ng));
-        return sc_rich(c4, mt, normalize(mix(N, Ng, 0.9 * off) + bent - N), Ng, P, flat_, f, dark);
+        // (models left angular lean theirs more: up to half a side of a pipe)
+        const float off = (SC.fx.w != 0u ? smoothstep(0.015, 0.06, 1.0 - dot(N, Ng)) : smoothstep(0.08, 0.25, 1.0 - dot(N, Ng)));
+        return sc_rich(c4, mt, normalize(mix(N, Ng, off) + bent - N), Ng, P, flat_, f, dark);
     }
     return uvec4(uvec3(vec3(c) * f + 0.5), c4.a);
 }

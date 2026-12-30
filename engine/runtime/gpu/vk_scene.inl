@@ -427,7 +427,7 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
     I.opt[2] = scene.fx & kSceneContact ? 1.0f : 0.0f;
     I.opt[3] = (float)scene.map_size;
     I.target[0] = (float)rt.h, I.target[1] = (float)rt.w;
-    I.fx[0] = scene.fx, I.fx[1] = scene.samples, I.fx[2] = scene.last != nullptr;
+    I.fx[0] = scene.fx, I.fx[1] = scene.samples, I.fx[2] = scene.last != nullptr, I.fx[3] = rounding.n >= 2;
     I.n[0] = (u32)scene.draws.size();
     I.n[1] = (u32)scene.balls.size();
     for (size_t i = 0; i < scene.balls.size(); i++)
