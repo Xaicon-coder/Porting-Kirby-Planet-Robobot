@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "aggiorna.h"
+#include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "scena.h"
 #include "scritte.h"
@@ -48,6 +49,7 @@ bool italiano() { return lang::italian(); }
 
 // ---- finestra e disegno
 SDL_Window *fin;
+bool in_gioco = false;  // le righe sono per il menu del gioco (voci)
 std::vector<SDL_Gamepad *> pad;
 using namespace scritte;  // (ren, k, W, H e tutte le lettere)
 
@@ -548,6 +550,11 @@ void righe_aggiornamenti(std::vector<Riga> &r) {
 
 // ---- l'immagine di sfondo scelta da chi gioca: una copia PNG accanto alle impostazioni, solo su questo computer
 SDL_Texture *immagine_sfondo;
+// (la stessa di open_texture_pack in frontend.cpp)
+std::string cartella_texture() {
+    const char *altra = getenv("PLANETPORT_TEXTURES");
+    return altra ? altra : kernel::config_root() + "/textures";
+}
 std::string file_sfondo() { return kernel::config_root() + "/launcher-background.png"; }
 void carica_sfondo() {
     SDL_DestroyTexture(immagine_sfondo);
@@ -670,18 +677,32 @@ std::vector<Riga> righe(int scheda) {
         const int modi = gpu::texture_filter_count();
         const bool ai = modi == 1 || modi > 3;
         Riga tf;
+        // (in gioco vale il pacchetto letto all'avvio; nel launcher si guarda la cartella, ogni due secondi)
+        static bool c_e = false;
+        static Uint64 guardata = 0;
+        if (in_gioco) {
+            c_e = gpu::texpack_count() > 0;
+        } else if (!guardata || SDL_GetTicks() - guardata > 2000) {
+            c_e = gpu::texpack_there(cartella_texture());
+            guardata = SDL_GetTicks();
+        }
+        const bool pacchetto = c_e;
+        const int scelta = shown_texture_choice(s, pacchetto);
         const char *const scelte[] = {T("Originali", "Original"), "Full HD", "4K", T("Pacchetto", "Pack")};
         tf.nome = T("Texture", "Textures");
-        tf.valore = scelte[texture_choice(s)];
-        tf.nota = texture_choice(s) && !ai
+        tf.valore = scelte[scelta];
+        tf.nota = scelta && !ai
                       ? T("Questa scheda video non regge l'upscaling AI: al suo posto c'è un filtro più semplice.",
                           "This graphics card can't do AI upscaling: a simpler filter takes its place.")
-                  : texture_choice(s) == 3
+                  : scelta == 3
                       ? T("Usa i file PNG che metti nella cartella textures; quelli che mancano sono ridisegnati in 4K. PlanetPort non ne include.",
                           "Uses the PNG files you put in the textures folder; what is missing is redrawn in 4K. PlanetPort includes none.")
-                      : T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.",
-                          "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card.");
-        tf.cambia = [](int d) { set_texture_choice(g_settings, (texture_choice(g_settings) + d + 4) % 4); };
+                  : pacchetto
+                      ? T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.",
+                          "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card.")
+                      : T("Full HD e 4K ridisegnano le immagini del gioco. Pacchetto è spento: nessun file PNG nella cartella textures.",
+                          "Full HD and 4K redraw the game's pictures. Pack is off: no PNG files in the textures folder.");
+        tf.cambia = [pacchetto](int d) { turn_texture_choice(g_settings, d, pacchetto); };
         r.push_back(tf);
         if (s.tex_filter || filmati_convertiti()) {
             r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
@@ -1472,6 +1493,7 @@ std::string nome_del_bottone(int b) {
 
 std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
     fin = finestra;
+    in_gioco = true;
     controller_del_gioco();
     assegna_in_corso();
     std::vector<Voce> v;
@@ -1483,6 +1505,7 @@ std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
         v.push_back({r.nome, r.valore, r.nota, r.cambia, r.attiva, r.titolo, r.riavvio});
     }
     fin = nullptr;
+    in_gioco = false;
     pad.clear();
     return v;
 }

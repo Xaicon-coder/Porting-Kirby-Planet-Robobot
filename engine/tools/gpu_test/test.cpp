@@ -1263,6 +1263,16 @@ static int test_texpack(bool new_hash) {
         reads++;
         return ok;
     };
+    // a pack to choose: a picture with a texture's name in the folder or below, or any one that a pack.json can name
+    const fs::path none = dir / "none";
+    CHECK(!texpack_there(none.string()), "a pack in a folder that is not there");
+    fs::create_directories(none);
+    file(none / "cover.png", "32 32");
+    CHECK(!texpack_there(none.string()), "a pack without a texture's picture");
+    file(none / "pack.json", "{}");
+    CHECK(texpack_there(none.string()), "no pack with pack.json and a picture");
+    fs::remove_all(none);
+    CHECK(texpack_there(dir.string()), "the pack is not seen");
     CHECK(texpack_open(dir.string()) == 2, "textures in the pack: %u", texpack_count());
 
     const auto draw = [&](u32 &top, u32 &bottom) {
@@ -1323,6 +1333,18 @@ static int test_texai() {
         CHECK(s.tex_filter == (c ? 3 : 0) && s.texture_size == (c == 1 ? 2 : 4) && s.texture_packs == (c == 3),
               "choice %d: %d %d %d", c, s.tex_filter, s.texture_size, (int)s.texture_packs);
     }
+    // without a pack its choice is off: skipped both ways, and shown as the 4K it draws
+    for (int pack = 0; pack < 2; pack++)
+        for (int d : {1, -1}) {
+            Settings s;
+            std::string seen;
+            for (int i = 0; i < 4; i++) turn_texture_choice(s, d, pack), seen += (char)('0' + shown_texture_choice(s, pack));
+            const char *want = pack ? (d > 0 ? "1230" : "3210") : d > 0 ? "1201" : "2102";
+            CHECK(seen == want, "choices %s, not %s", seen.c_str(), want);
+        }
+    Settings kept;
+    set_texture_choice(kept, 3);
+    CHECK(shown_texture_choice(kept, false) == 2 && shown_texture_choice(kept, true) == 3, "a pack that went away");
     CHECK(texture_choice(Settings()) == 0, "not the game's own textures by default");
     const u32 TEX = 0x18200000, OUT = 0x20300000;
     u8 *t = mem::paddr_ptr(TEX);
@@ -1365,6 +1387,32 @@ static int test_texai() {
     CHECK(four != plain, "4K draws the game's texture unchanged");
     CHECK(four != full, "4K and Full HD are the same picture");
     CHECK(again == full, "back to Full HD: another picture");
+    // faint grain on a coloured surface (grass, rust), which the networks wipe: it comes back crisp, not interpolated
+    // from the game's texels, and in the game's tones
+    u32 seed = 1;
+    for (u32 i = 0; i < 256; i++) {
+        seed = seed * 1103515245 + 12345;
+        const u32 v = 100 + (seed >> 16) % 40;
+        t[i * 4] = 255; t[i * 4 + 1] = 40; t[i * 4 + 2] = v; t[i * 4 + 3] = 60;
+    }
+    invalidate_memory(TEX, 1024);
+    const auto grain = [](const std::vector<u8> &p) {  // how much the green changes from pixel to pixel
+        double sum = 0;
+        for (u32 y = 0; y + 1 < FBH; y++)
+            for (u32 x = 0; x + 1 < FBW; x++) {
+                const size_t i = (size_t)(y * FBW + x) * 4 + 2;
+                sum += abs(p[i] - p[i + 4]) + abs(p[i] - p[i + FBW * 4]);
+            }
+        return sum / (2.0 * FBW * FBH);
+    };
+    const auto g0 = draw(0, 4), g4 = draw(3, 4);
+    const char *network = getenv("GPU_TF_AI_NET");
+    const bool net_light = network && !strcmp(network, "light");  // (it gives less back)
+    int lo = 255, hi = 0;
+    for (size_t i = 0; i < g4.size(); i += 4) lo = std::min<int>(lo, g4[i + 2]), hi = std::max<int>(hi, g4[i + 2]);
+    printf("grain: original %.2f, 4x %.2f, tones %d..%d\n", grain(g0), grain(g4), lo, hi);
+    CHECK(grain(g4) > (net_light ? 0.6 : 0.8) * grain(g0), "grain: %.2f at 4x, %.2f in the game's texture", grain(g4), grain(g0));
+    CHECK(lo >= 90 && hi <= 149, "grain: tones %d..%d, the game's are 100..139", lo, hi);
     printf("%d/%d checks passed\n", checks - failures, checks);
     fflush(stdout);
     _Exit(failures ? 1 : 0);

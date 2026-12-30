@@ -151,6 +151,26 @@ bool option(const std::string &json, const char *name, bool otherwise) {
 }
 }  // namespace
 
+bool texpack_there(const std::string &dir) {
+    bool json = false, png = false;
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(fs::path(std::u8string(dir.begin(), dir.end())), fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        std::error_code e;
+        if (!it->is_regular_file(e)) continue;
+        const fs::path &p = it->path();
+        json = json || lower(utf8(p.filename())) == "pack.json";
+        if (lower(utf8(p.extension())) == ".png") {
+            u32 w, h, fmt;
+            u64 hash;
+            if (parse_name(utf8(p.stem()), w, h, hash, fmt) && hash) return true;
+            png = true;
+        }
+        if (json && png) return true;
+    }
+    return false;
+}
+
 u32 texpack_open(const std::string &dir) {
     if (count) return count;
     const fs::path root(std::u8string(dir.begin(), dir.end()));

@@ -18,6 +18,8 @@ extern bool (*g_read_png)(const std::string &path, u32 &w, u32 &h, std::vector<u
 // reads the names of the files in dir (and the folders in it) and its pack.json; returns how many textures it has. Once,
 // before the game starts
 u32 texpack_open(const std::string &dir);
+// whether dir has pictures a pack could be made of, without opening it (menus)
+bool texpack_there(const std::string &dir);
 // how many textures the open pack has (0: no pack)
 u32 texpack_count();
 void texpack_enable(bool on);  // (any thread) the pack is drawn: true by default

@@ -71,6 +71,13 @@ inline void set_texture_choice(Settings &s, int c) {
     s.texture_size = c == 1 ? 2 : 4;
     s.texture_packs = c == 3;
 }
+// The same in a menu, where the pack can be chosen only if there is one: without, a pack chosen before shows as the 4K
+// it is drawn as, and is back with its files
+inline int shown_texture_choice(const Settings &s, bool pack) { return texture_choice(s) == 3 && !pack ? 2 : texture_choice(s); }
+inline void turn_texture_choice(Settings &s, int d, bool pack) {
+    const int n = pack ? 4 : 3;
+    set_texture_choice(s, (shown_texture_choice(s, pack) + d + n) % n);
+}
 
 extern Settings g_settings;
 

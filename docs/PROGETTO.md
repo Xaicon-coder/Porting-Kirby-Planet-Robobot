@@ -119,7 +119,8 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 - **Grafica.** Di serie i disegni del gioco restano quelli del 3DS (`texture_graphics=0`). "Upscaling AI" (3, solo Vulkan)
   li rifà 4 volte più grandi sulla scheda video di chi gioca con Real-ESRGAN (`engine/runtime/gpu/vk_texai.cpp`):
   x4plus-anime sulle schede con più di 3 GB di memoria propria, animevideov3 sulle altre. Dove la rete si allontana dal
-  disegno del gioco resta il disegno interpolato. Il lavoro usa metà del tempo che il gioco lascia libero: intanto si vede
+  disegno del gioco resta il disegno interpolato; l'ultimo passaggio rende nitida la grana, senza uscire dai colori dei
+  texel vicini. Il lavoro usa metà del tempo che il gioco lascia libero: intanto si vede
   un filtro che raddrizza i contorni. I disegni pronti restano nella cartella dei salvataggi, in `texturecache` (al
   massimo 1 GB), e non si distribuiscono. Le scritte passano per una piccola rete nostra (`vk_texnet.cpp`), che tiene
   aperti i vuoti e interi i tratti sottili: ha imparato da caratteri liberi, mai da un gioco, con gli strumenti di
@@ -127,7 +128,7 @@ controller. Si può spegnere, e si riapre con `--launcher` o dal menu in gioco; 
 - **Pacchetti di texture.** Chi ha un pacchetto fatto per gli emulatori (file `tex1_<misure>_<codice>_<formato>.png`, con
   il suo `pack.json`) lo mette nella cartella `textures`, accanto a `settings.ini`: scegliendo «Pacchetto» alla voce Texture quei disegni prendono il posto di
   quelli del gioco, e il resto è ridisegnato in 4K. Solo Vulkan e solo PNG; il codice è in
-  `engine/runtime/gpu/texpack.cpp`. PlanetPort non contiene e non distribuisce pacchetti.
+  `engine/runtime/gpu/texpack.cpp`. Senza file PNG nella cartella la scelta è spenta e la nota dice perché. PlanetPort non contiene e non distribuisce pacchetti.
 - **Filmati in Full HD.** `planetport/filmati/converti.py` crea una copia dei filmati con Real-ESRGAN, sul computer di
   chi gioca e dal suo dump; il gioco la mostra al posto dell'originale (solo Vulkan) e serve ffmpeg. Le copie non si
   distribuiscono.

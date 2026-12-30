@@ -444,12 +444,13 @@ std::vector<Row> rows(Page p) {
                      [&s](int d) { cycle(s.aniso, {1, 2, 4, 8, 16}, d); }});
         if (gpu::texture_filter_count() > 1) {
             static const char *const names[4] = {"Original", "Full HD", "4K", "Pack"};
-            const int c = texture_choice(s);
+            const bool pack = gpu::texpack_count() > 0;
+            const int c = shown_texture_choice(s, pack);
             r.push_back({T("Texture", "Textures"), c == 0 ? T("Originali", "Original") : c == 3 ? T("Pacchetto", "Pack") : names[c],
-                         c == 3 ? (gpu::texpack_count() ? T("Le immagini del tuo pacchetto; quelle che mancano sono ridisegnate in 4K.", "Your pack's pictures; what it lacks is redrawn in 4K.")
-                                                        : T("Nessun pacchetto: metti i file PNG nella cartella textures e riavvia.", "No pack found: put its PNG files in the textures folder and restart."))
-                                : T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.", "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card."),
-                         [&s](int d) { set_texture_choice(s, (texture_choice(s) + d + 4) % 4); }});
+                         c == 3 ? T("Le immagini del tuo pacchetto; quelle che mancano sono ridisegnate in 4K.", "Your pack's pictures; what it lacks is redrawn in 4K.")
+                         : pack ? T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.", "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card.")
+                                : T("Full HD e 4K ridisegnano le immagini del gioco. Pacchetto è spento: nessun file PNG nella cartella textures.", "Full HD and 4K redraw the game's pictures. Pack is off: no PNG files in the textures folder."),
+                         [&s, pack](int d) { turn_texture_choice(s, d, pack); }});
         }
 #if !HOST_MOBILE
         r.push_back({T("Finestre separate", "Separate windows"), s.split ? T("Una per schermo", "One per screen") : T("Spento", "Off"),

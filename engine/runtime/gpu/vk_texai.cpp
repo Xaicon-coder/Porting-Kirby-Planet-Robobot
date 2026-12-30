@@ -7,7 +7,8 @@
 // What a network draws is not taken as it is. Where its image, reduced again, is not the game's, it made something up
 // (it hardens soft shadows and lights): there the interpolated texture stays. No texel may leave the range of the 9
 // game texels around it (no new outlines or specks). Then part of the difference is given back, so that colours and
-// grain are the game's: in x4plus-anime all of it where the 9 texels are flat, for thin lines to stay regular.
+// grain are the game's: in x4plus-anime all of it where the 9 texels are flat, for thin lines to stay regular. Last, the
+// fine contrast is raised within the same range: what is given back would be as blurred as the game's texture.
 #include "gpu/vk_texai.h"
 
 #include <cstring>
@@ -269,6 +270,7 @@ void ai_finish(ivec2 e) {
         for (int x = 0; x < 3; x++) n[y][x] = ai_half4(fi[ai_texel(e + ivec2(x - 1, y - 1)) * uint(PER) + 8u]);
     const uint at = ai_texel(e);
     const vec4 own = texelFetch(src, e, 0);
+    vec3 sum = vec3(0.0);
     for (int i = 0; i < 16; i++) {
         ivec2 q;
         const vec2 t = ai_bilinear(ivec2(i & 3, i >> 2), q);
@@ -279,6 +281,36 @@ void ai_finish(ivec2 e) {
         if ((P.plane & 3u) == 1u) r.a = c.r;
         else r.rgb = c;
         aux[at * 16u + uint(i)] = packUnorm4x8(r);
+        sum += c;
+    }
+    fo[at * uint(PER) + 8u] = ai_pack4(vec4(sum / 16.0, 0.0));
+}
+)";
+
+// the fine contrast. The networks wipe the grain of a surface (grass, rust, metal) and what was given back came from the
+// game's texels interpolated, as blurred as without a network: the picture's difference from its own blur is raised,
+// between the darkest and the lightest of the 9 game texels around, so without halos. Not in masks, shadows and grey
+// images, which have to stay soft
+const char *const kCrisp = R"(
+void ai_finish(ivec2 e) {
+    if ((P.plane & 3u) != 0u) return;
+    vec3 n[5][5], m[3][3], l[3][3], h[3][3];
+    for (int y = 0; y < 5; y++)
+        for (int x = 0; x < 5; x++) n[y][x] = ai_in(e + ivec2(x - 2, y - 2));
+    for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 3; x++) {
+            m[y][x] = ai_half4(fi[ai_texel(e + ivec2(x - 1, y - 1)) * uint(PER) + 8u]).rgb;
+            l[y][x] = h[y][x] = n[y][x];
+            for (int i = 1; i < 9; i++) l[y][x] = min(l[y][x], n[y + i / 3][x + i % 3]), h[y][x] = max(h[y][x], n[y + i / 3][x + i % 3]);
+        }
+    const uint at = ai_texel(e) * 16u;
+#define AI_MIX(v) mix(mix(v[q.y + 1][q.x + 1], v[q.y + 1][q.x + 2], t.x), mix(v[q.y + 2][q.x + 1], v[q.y + 2][q.x + 2], t.x), t.y)
+    for (int i = 0; i < 16; i++) {
+        ivec2 q;
+        const vec2 t = ai_bilinear(ivec2(i & 3, i >> 2), q);
+        vec4 r = unpackUnorm4x8(aux[at + uint(i)]);
+        r.rgb = clamp(r.rgb + float(CRISP) * (r.rgb - AI_MIX(m)), min(AI_MIX(l), r.rgb), max(AI_MIX(h), r.rgb));
+        aux[at + uint(i)] = packUnorm4x8(r);
     }
 }
 )";
@@ -318,7 +350,7 @@ struct Builder {
     u32 shader(const std::string &defines, const std::string &body) {
         const std::string s = "#version 450\n#extension GL_EXT_samplerless_texture_functions : require\n" + defines +
                               define("PER", per) + define("GIVE_BACK", give_back) +
-                              define("GIVE_FLAT", give_flat) + kHead + body;
+                              define("GIVE_FLAT", give_flat) + define("CRISP", 1.5) + kHead + body;
         for (u32 i = 0; i < net.shaders.size(); i++)
             if (net.shaders[i] == s) return i;
         net.shaders.push_back(s);
@@ -371,6 +403,7 @@ struct Builder {
         add(kError, drawn, other);
         add(kMix, drawn, other);
         add(kBack, other, drawn);
+        add(kCrisp, drawn, other);
         shader(define("ZS", 1), std::string(kFinish) + kStore);
         net.bytes[kVkAiResult] = 64;
         net.bytes[kVkAiFeatA] = net.bytes[kVkAiFeatB] = per * 8;
