@@ -58,8 +58,9 @@ float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_) {
     // the farther what covers the light, the softer the shadow
     const float reach = 0.45 / SC.size.x;
     float sum = 0.0, n = 0.0;
-    for (int i = 0; i < 16; i++) {
-        const vec2 d = sc_disc(i, 16, rot) * reach, uv = q.xy + d;
+    const int fine = int(SC.fx.y), few = clamp(fine / 2, 8, 16);
+    for (int i = 0; i < few; i++) {
+        const vec2 d = sc_disc(i, few, rot) * reach, uv = q.xy + d;
         const float z = texelFetch(sc_map, ivec2(clamp(uv, 0.0, 0.9999) * SC.opt.w), 0).r;
         if (z < q.z + clamp(dot(slope, d), -most, 0.0)) sum += z, n += 1.0;
     }
@@ -67,14 +68,14 @@ float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_) {
     const float gap = (q.z - sum / n) * SC.size.y;
     const float rad = clamp(gap * 0.16, 0.05, 0.45) / SC.size.x;
     float s = 0.0;
-    for (int i = 0; i < 32; i++) {
-        const vec2 d = sc_disc(i, 32, rot) * rad;
+    for (int i = 0; i < fine; i++) {
+        const vec2 d = sc_disc(i, fine, rot) * rad;
         s += textureLod(sampler2DShadow(sc_map, sc_cmp), vec3(q.xy + d, q.z + clamp(dot(slope, d), -most, 0.0)), 0.0);
     }
     // whatever is close and covers next to nothing (a leaf seen edge on, the hidden rim of a piece of ground) is found by
     // some pixels and missed by others: it fades out. The edge of anything larger covers half of what is around
     const float thin = 1.0 - smoothstep(0.6, 1.4, gap);
-    return (1.0 - s / 32.0) * mix(1.0, smoothstep(2.0, 6.5, n), thin);
+    return (1.0 - s / float(fine)) * mix(1.0, smoothstep(2.0, 6.5, n * 16.0 / float(few)), thin);
 }
 // Under the characters. The game marks what a ball around the spot below them touches and darkens it: the same place
 // and size here, fading out instead of ending in a few straight edges.

@@ -2436,7 +2436,9 @@ VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layou
     return p;
 }
 
-bool scene_wanted() { return getenv("GPU_SCENE") != nullptr; }  // (vk_scene.inl)
+u32 scene_level();   // (vk_scene.inl)
+u32 scene_round();
+bool scene_wanted() { return getenv("GPU_SCENE") || scene_level(); }
 
 bool init_device() {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};

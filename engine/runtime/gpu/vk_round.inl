@@ -4,7 +4,7 @@
 //
 // Nothing of the game is replaced: after its vertex programs ran, a compute shader makes the finer triangles from their
 // output, in the same layout. The draw, the shadow map and the camera pass then all read those instead, so outline,
-// shadows and depth agree. Off (the default: GPU_ROUND unset or below 2), nothing here runs.
+// shadows and depth agree. Off (the default: GPU_ROUND unset or below 2, no GPU_LEVEL), nothing here runs.
 constexpr u32 kRoundMin = 8;              // triangles: fewer are cards and glows
 constexpr u32 kRoundHist = 1u << 20;      // (interpolation) vertices kept per picture
 bool round_wanted(const DrawState &ds) {
@@ -37,7 +37,7 @@ struct {
 
 void round_init() {
     const char *e = getenv("GPU_ROUND");
-    const int n = e ? std::clamp(atoi(e), 0, 8) : 0;
+    const int n = e ? std::clamp(atoi(e), 0, 8) : (int)scene_round();
     if (n < 2) return;
     VkDescriptorSetLayoutBinding b[7];
     for (u32 i = 0; i < 7; i++) b[i] = {15 + i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};

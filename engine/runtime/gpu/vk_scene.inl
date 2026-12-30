@@ -10,7 +10,27 @@
 // far away; 64: reflections on glass; 128: material maps, vk_texmat.h: relief, highlights and reflections on metal)
 constexpr u32 kSceneSoft = 1, kSceneContact = 2, kSceneLight = 4, kSceneRim = 8, kSceneBounce = 16, kSceneHaze = 32,
               kSceneGlass = 64, kSceneMats = 128, kSceneAll = 255, kSceneRich = kSceneAll & ~3u;
-constexpr u32 kSceneMax = 128, kSceneBalls = 16, kSceneMapSize = 2048;
+constexpr u32 kSceneMax = 128, kSceneBalls = 16;
+// GPU_LEVEL, 1 very low to 5 ultra: which effects, and how finely done. (GPU_SCENE and GPU_ROUND still choose for
+// themselves. Very low keeps the game's own round shadow under the characters)
+struct SceneLevel {
+    u32 fx, map, samples, round;
+    bool mat_light;
+};
+constexpr SceneLevel kSceneLevels[6] = {
+    {0, 2048, 32, 0, false},
+    {kSceneLight | kSceneRim | kSceneHaze, 1024, 8, 0, true},
+    {kSceneLight | kSceneRim | kSceneHaze | kSceneSoft | kSceneGlass, 1024, 8, 2, true},
+    {kSceneAll & ~kSceneContact, 2048, 16, 4, true},
+    {kSceneAll, 2048, 32, 4, false},
+    {kSceneAll, 4096, 64, 6, false},
+};
+u32 scene_level() {
+    static const u32 l = [] { const char *e = getenv("GPU_LEVEL"); return e ? (u32)std::clamp(atoi(e), 0, 5) : 0u; }();
+    return l;
+}
+
+u32 scene_round() { return kSceneLevels[scene_level()].round; }
 
 struct SceneU {  // VK_SCENE_BLOCK
     float m[3][4], inv[4], light[4], lamp[4], s[3][4], size[4], view[4], opt[4], target[4];
@@ -31,6 +51,7 @@ struct SceneIn {  // the setup shader's
 struct {
     u32 fx = 0;       // kScene* wanted
     bool ok = false;  // everything below was made
+    u32 map_size = 2048, samples = 32;
     VkPipelineLayout setup_layout, contact_layout;
     VkPipeline setup, contact, smooth, map = VK_NULL_HANDLE, near = VK_NULL_HANDLE;
     VkDescriptorSetLayout setup_dsl, contact_dsl;
@@ -245,8 +266,12 @@ VkPipeline scene_gfx(const char *vs_src, const char *fs_src, VkFormat color, boo
 void scene_init() {
     // GPU_SCENE: the sum of the effects wanted (kScene*), 127 all of them; 0 none, but with GPU_STATS the batch is timed all the same
     const char *e = getenv("GPU_SCENE");
-    if (!e) return;
-    scene.fx = (u32)atoi(e) & kSceneAll;
+    if (!e && !scene_level()) return;
+    const SceneLevel &lv = kSceneLevels[scene_level()];
+    scene.fx = e ? (u32)atoi(e) & kSceneAll : lv.fx;
+    scene.map_size = std::min(lv.map, props.limits.maxImageDimension2D);
+    scene.samples = lv.samples;
+    scene.mat_light = lv.mat_light;
     if (g_stats && ts_ok) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -303,7 +328,7 @@ void scene_init() {
     scene.u = make_buf(sizeof(SceneU), Mem::Device);
     scene.found = make_buf(16, Mem::Readback);
     memset(scene.found->p, 0, 16);
-    scene.map_img = make_img(kSceneMapSize, kSceneMapSize, depth_format, 1, kDepthUsage);
+    scene.map_img = make_img(scene.map_size, scene.map_size, depth_format, 1, kDepthUsage);
     scene.ok = scene.setup && scene.contact && scene.smooth && scene.sky && scene.map && scene.near;
     {
         VkCommandBuffer cb = rec();  // (SceneU::sky starts empty)
@@ -400,9 +425,9 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
     I.opt[0] = (float)S;
     I.opt[1] = scene.fx & kSceneSoft ? 1.0f : 0.0f;
     I.opt[2] = scene.fx & kSceneContact ? 1.0f : 0.0f;
-    I.opt[3] = (float)kSceneMapSize;
+    I.opt[3] = (float)scene.map_size;
     I.target[0] = (float)rt.h, I.target[1] = (float)rt.w;
-    I.fx[0] = scene.fx, I.fx[2] = scene.last != nullptr;
+    I.fx[0] = scene.fx, I.fx[1] = scene.samples, I.fx[2] = scene.last != nullptr;
     I.n[0] = (u32)scene.draws.size();
     I.n[1] = (u32)scene.balls.size();
     for (size_t i = 0; i < scene.balls.size(); i++)
@@ -489,7 +514,7 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
         vkCmdEndRendering(cb);
     };
     if (scene.fx & kSceneSoft)
-        pass(scene.map, kSceneMapSize, kSceneMapSize, nullptr, *scene.map_img, 1.0f, false, [](const DrawState &) { return true; });
+        pass(scene.map, scene.map_size, scene.map_size, nullptr, *scene.map_img, 1.0f, false, [](const DrawState &) { return true; });
     scene_stamp(cb, 1);
     if (!scene.near_img || scene.near_img->w != W || scene.near_img->h != HH) {
         scene.near_img = make_img(W, HH, VK_FORMAT_R32G32_UINT, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
