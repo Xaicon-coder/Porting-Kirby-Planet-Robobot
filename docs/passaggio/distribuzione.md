@@ -29,9 +29,9 @@ Proposta, da confermare: 0.2 pubblicata, con tutti i controlli verdi e una prova
 facile completata nel vero Recomp Launcher; Kirby avviato almeno su un telefono Android e un iPhone, oppure limite scritto nelle note.
 
 ## Decisioni già prese
-- Contenuto della 0.2: menu F1, comandi, obiettivi, stile grafico, correzioni di lentezza e memoria, texture HD, schermo unico, 3D, schermi larghi 16:9 e 21:9, livelli grafici da molto bassa a ultra con scelta automatica.
+- Contenuto della 0.2: menu F1, comandi, obiettivi, stile grafico, correzioni di lentezza e memoria, texture HD, schermo unico, 3D, schermi larghi 16:9 e 21:9, livelli grafici da molto bassa a ultra con scelta automatica, cartella delle mod e texture personalizzate, motore grafico nuovo se la prova convince, shader preparati al primo avvio e meno ritardo dei comandi. Resta una versione unica, anche se esce più tardi (deciso il 30 dicembre).
 - Prima della 0.2 esce una 0.1.2 piccola con le correzioni di lentezza, memoria e schermi invertiti; si compila da `main` (menu F1, comandi, obiettivi, AI), con i difetti dell'AI nelle note. Tappe successive: 0.2.5 versioni per Linux e Mac; 0.3 prove complete e telefoni; 0.4 versione leggera per dispositivi vecchi; 0.5 passaggio dei
-  salvataggi e cronometro; 0.6 FSR, NIS e DLSS; 1.0 rifiniture e guide. La riscrittura del motore grafico viene appena il gioco è completabile e stabile, prima della 0.3.
+  salvataggi e cronometro; 0.6 FSR, NIS e DLSS; 1.0 rifiniture e guide. Il motore grafico nuovo è anticipato a subito dopo la 0.1.2 (30 dicembre), partendo da una prova sul livello 1-1; schermi larghi, 3D e mod slittano.
 - Una versione si pubblica solo con il sì del proprietario, dalla bozza creata da `release.yml`. Mai come pre-release: il
   launcher e Recomp Launcher le saltano. "beta" sta solo nel titolo.
 - Tag `pc-vX.Y.Z`; file `PlanetPort-windows-x64.zip` e `.tar.gz`, `PlanetPort-android.apk`, `PlanetPort-iphone.ipa`.
