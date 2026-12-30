@@ -6,13 +6,19 @@
 // and normal, for the contact shadows); then the batch is drawn as always, the lit opaque draws with a fragment
 // shader that also takes away the light they do not get. Models, textures, transparency and the pictures over the
 // scene stay the game's. Off (the default), nothing here runs and the shaders are the same as without it.
-constexpr u32 kSceneSoft = 1, kSceneContact = 2, kSceneMax = 128, kSceneBalls = 16, kSceneMapSize = 2048;
+// (4: a warm sun, a cool sky and highlights; 8: light along the outlines; 16: light the ground throws back; 32: haze
+// far away; 64: reflections on glass)
+constexpr u32 kSceneSoft = 1, kSceneContact = 2, kSceneLight = 4, kSceneRim = 8, kSceneBounce = 16, kSceneHaze = 32,
+              kSceneGlass = 64, kSceneAll = 127, kSceneRich = kSceneAll & ~3u;
+constexpr u32 kSceneMax = 128, kSceneBalls = 16, kSceneMapSize = 2048;
 
 struct SceneU {  // VK_SCENE_BLOCK
     float m[3][4], inv[4], light[4], lamp[4], s[3][4], size[4], view[4], opt[4], target[4];
     u32 on[kSceneMax][4], nballs[4];
     float ball[kSceneBalls][4];
     u32 under[kSceneBalls][4];
+    u32 fx[4];
+    float sky[4], horizon[4];
 };
 struct SceneIn {  // the setup shader's
     float view[4], opt[4], target[4];
@@ -20,6 +26,7 @@ struct SceneIn {  // the setup shader's
     u32 seg[kSceneMax][4];
     float dir[kSceneMax][4];
     u32 ball[kSceneBalls][4];
+    u32 fx[4];
 };
 struct {
     u32 fx = 0;       // kScene* wanted
@@ -27,7 +34,11 @@ struct {
     VkPipelineLayout setup_layout, contact_layout;
     VkPipeline setup, contact, smooth, map = VK_NULL_HANDLE, near = VK_NULL_HANDLE;
     VkDescriptorSetLayout setup_dsl, contact_dsl;
-    VkSampler cmp;
+    VkSampler cmp, linear;
+    VkPipelineLayout sky_layout;
+    VkDescriptorSetLayout sky_dsl;
+    VkPipeline sky = VK_NULL_HANDLE;
+    ImgP last;                        // the last picture, a quarter as large, with mipmaps (kSceneRich)
     BufP u;
     ImgP map_img, near_img, near_depth, ao, ao2;
     std::vector<const MSeg *> draws;  // the batch's lit opaque draws, in the order of Scene::on
@@ -50,6 +61,16 @@ bool scene_draw(const DrawState &ds) {
     const bool over = ds.blend && ds.sf_rgb == 6 && ds.df_rgb == 7 && ds.eq_rgb == 0;
     return ds.lighting && ds.need_shade && ds.color_write && ds.depth_test && (scene_opaque(ds) || over) && !ds.skip &&
            !ds.shadow_mode && !ds.gas;
+}
+// ...and, for the new lights, glass and what adds light (halos: the haze covers them too)
+bool scene_adds(const DrawState &ds) { return ds.blend && ds.eq_rgb == 0 && ds.df_rgb == 1 && ds.sf_rgb != 0; }
+u32 scene_kind(const DrawState &ds) {
+    const bool over = ds.blend && ds.sf_rgb == 6 && ds.df_rgb == 7 && ds.eq_rgb == 0;
+    return over && !ds.depth_write && !ds.alpha_test && (ds.light.d0.enabled || ds.light.fr.enabled) ? 1u : scene_adds(ds) ? 2u : 0u;
+}
+bool scene_wants(const DrawState &ds) {
+    return scene_draw(ds) || ((scene.fx & kSceneRich) && ds.lighting && ds.need_shade && ds.color_write && ds.depth_test &&
+                              scene_adds(ds) && !ds.skip && !ds.shadow_mode && !ds.gas);
 }
 // ...and makes them (cut-out textures do not: their holes would too)
 bool scene_casts(const DrawState &ds) { return scene_opaque(ds) && !ds.alpha_test; }
@@ -119,10 +140,10 @@ VkPipeline scene_gfx(const char *vs_src, const char *fs_src, VkFormat color, boo
 }
 
 void scene_init() {
-    // GPU_SCENE: 1 soft shadows, 2 contact shadows, 3 both; 0 none, but with GPU_STATS the batch is timed all the same
+    // GPU_SCENE: the sum of the effects wanted (kScene*), 127 all of them; 0 none, but with GPU_STATS the batch is timed all the same
     const char *e = getenv("GPU_SCENE");
     if (!e) return;
-    scene.fx = (u32)atoi(e) & (kSceneSoft | kSceneContact);
+    scene.fx = (u32)atoi(e) & kSceneAll;
     if (g_stats && ts_ok) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -153,6 +174,11 @@ void scene_init() {
             {19, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, C, nullptr},
             {23, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, C, nullptr}},
            scene.contact_dsl, scene.contact_layout);
+    layout({{3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, C, nullptr},
+            {4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, C, nullptr},
+            {18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, C, nullptr}},
+           scene.sky_dsl, scene.sky_layout);
+    scene.sky = make_kernel(kVkSceneSky, "scene sky", scene.sky_layout);
     scene.setup = make_kernel(kVkSceneSetup, "scene setup", scene.setup_layout);
     scene.contact = make_kernel(kVkSceneContact, "contact shadows", scene.contact_layout);
     scene.smooth = make_kernel(kVkSceneSmooth, "contact shadows (smoothing)", scene.contact_layout);
@@ -164,13 +190,25 @@ void scene_init() {
     ci.compareEnable = VK_TRUE;
     ci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
     VK_CHECK(vkCreateSampler(dev, &ci, nullptr, &scene.cmp));
+    ci.compareEnable = VK_FALSE;
+    ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    ci.maxLod = VK_LOD_CLAMP_NONE;
+    VK_CHECK(vkCreateSampler(dev, &ci, nullptr, &scene.linear));
     scene.u = make_buf(sizeof(SceneU), Mem::Device);
     scene.found = make_buf(16, Mem::Readback);
     memset(scene.found->p, 0, 16);
     scene.map_img = make_img(kSceneMapSize, kSceneMapSize, depth_format, 1, kDepthUsage);
-    scene.ok = scene.setup && scene.contact && scene.smooth && scene.map && scene.near;
-    LOG("gpu vulkan: scene effects %s:%s%s\n", scene.ok ? "on" : "unavailable", scene.fx & kSceneSoft ? " soft shadows" : "",
-        scene.fx & kSceneContact ? " contact shadows" : "");
+    scene.ok = scene.setup && scene.contact && scene.smooth && scene.sky && scene.map && scene.near;
+    {
+        VkCommandBuffer cb = rec();  // (SceneU::sky starts empty)
+        vkCmdFillBuffer(cb, scene.u->b, 0, VK_WHOLE_SIZE, 0);
+        barrier(cb);
+    }
+    std::string on;
+    const char *const names[] = {"soft shadows", "contact shadows", "light", "outlines", "bounced light", "haze", "glass"};
+    for (u32 i = 0; i < 7; i++)
+        if (scene.fx >> i & 1) on += std::string(on.empty() ? " " : ", ") + names[i];
+    LOG("gpu vulkan: scene effects %s:%s\n", scene.ok ? "on" : "unavailable", on.c_str());
 }
 
 // GPU times: k = 0 starts a batch's, 4 ends it
@@ -203,7 +241,7 @@ void scene_begin(const MBatch &mb) {
     if (!scene.ok || !scene.fx) return;
     u32 tris = 0;
     for (const MSeg &seg : mb.segs)
-        if (scene_draw(*seg.ds) && scene.draws.size() < kSceneMax) scene.draws.push_back(&seg), tris += seg.count / 3;
+        if (scene_wants(*seg.ds) && scene.draws.size() < kSceneMax) scene.draws.push_back(&seg), tris += seg.count / 3;
     for (const MSeg &seg : mb.segs)
         if (scene_old_shadow(*seg.ds)) {
             // several characters' volumes may have come together in one: kBall indices each
@@ -257,7 +295,8 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
     I.opt[1] = scene.fx & kSceneSoft ? 1.0f : 0.0f;
     I.opt[2] = scene.fx & kSceneContact ? 1.0f : 0.0f;
     I.opt[3] = (float)kSceneMapSize;
-    I.target[0] = (float)rt.h;
+    I.target[0] = (float)rt.h, I.target[1] = (float)rt.w;
+    I.fx[0] = scene.fx, I.fx[2] = scene.last != nullptr;
     I.n[0] = (u32)scene.draws.size();
     I.n[1] = (u32)scene.balls.size();
     for (size_t i = 0; i < scene.balls.size(); i++)
@@ -352,7 +391,7 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
         for (ImgP *i : {&scene.ao, &scene.ao2})
             *i = make_img(W, HH, VK_FORMAT_R16G16B16A16_SFLOAT, 1, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     }
-    if (scene.fx & kSceneContact) {
+    if (scene.fx & ~kSceneSoft) {
         const bool rev = d0.depth_func == 6 || d0.depth_func == 7;  // (depth growing towards the camera)
         pass(scene.near, W, HH, scene.near_img.get(), *scene.near_depth, rev ? 0.0f : 1.0f, true, [&](const DrawState &ds) {
             u32 sc[4];
@@ -384,7 +423,39 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
     }
     scene_stamp(cb, 3);
 }
-void scene_end() {
+// the picture is drawn: what the next one's lights take from it
+void scene_end(const Img &pic) {
+    if (scene.active && (scene.fx & kSceneRich)) {
+        const u32 w = std::max(pic.w / 4, 1u), h = std::max(pic.h / 4, 1u), levels = 7;
+        if (!scene.last || scene.last->w != w || scene.last->h != h)
+            scene.last = make_img(w, h, VK_FORMAT_R8G8B8A8_UNORM, levels, kTexUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        VkCommandBuffer cb = rec();
+        const auto shrink = [&](const Img &from, u32 fl, u32 fw, u32 fh, u32 tl, u32 tw, u32 th) {
+            barrier(cb);
+            VkImageBlit b{};
+            b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, fl, 0, 1};
+            b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, tl, 0, 1};
+            b.srcOffsets[1] = {(s32)fw, (s32)fh, 1};
+            b.dstOffsets[1] = {(s32)tw, (s32)th, 1};
+            vkCmdBlitImage(cb, from.img, VK_IMAGE_LAYOUT_GENERAL, scene.last->img, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
+        };
+        shrink(pic, 0, pic.w, pic.h, 0, w, h);
+        for (u32 l = 1; l < levels; l++)
+            shrink(*scene.last, l - 1, std::max(w >> (l - 1), 1u), std::max(h >> (l - 1), 1u), l, std::max(w >> l, 1u), std::max(h >> l, 1u));
+        barrier(cb);
+        const VkDescriptorImageInfo a{VK_NULL_HANDLE, scene.near_img->view, VK_IMAGE_LAYOUT_GENERAL},
+            f{VK_NULL_HANDLE, scene.last->view, VK_IMAGE_LAYOUT_GENERAL};
+        const VkDescriptorBufferInfo ub{scene.u->b, 0, sizeof(SceneU)};
+        VkWriteDescriptorSet ws[3];
+        u32 n = 0;
+        scene_write(ws, n, 3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, nullptr, &a);
+        scene_write(ws, n, 4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, nullptr, &f);
+        scene_write(ws, n, 18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &ub, nullptr);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, scene.sky);
+        vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_COMPUTE, scene.sky_layout, 0, n, ws);
+        vkCmdDispatch(cb, 1, 1, 1);
+        barrier(cb);
+    }
     if (scene.timed) scene_stamp(rec(), 4);
 }
 

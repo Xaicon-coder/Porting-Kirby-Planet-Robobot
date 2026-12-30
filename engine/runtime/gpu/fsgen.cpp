@@ -97,7 +97,7 @@ vec4 round_hu(vec4 x) { const vec4 r = floor(x); return r + vec4(greaterThanEqua
 namespace {
 struct Gen {
     std::string s;
-    bool glsl = false;
+    bool glsl = false, scene = false;
     void f(const char *fmt, ...) __attribute__((format(printf, 2, 3))) {
         va_list ap, ap2;
         va_start(ap, fmt);
@@ -326,6 +326,7 @@ void gen_lighting(Gen &g, const LightingState &l) {
         if (l.primary_alpha) g.f("    dsum.a *= shadow.a;\n");
         if (l.secondary_alpha) g.f("    ssum.a *= shadow.a;\n");
     }
+    if (g.scene) g.f("    sc_n = normal;\n");
     g.f("    dsum.rgb += u.ambient.rgb;\n"
         "    fpc = packl(dsum); fsc = packl(ssum);\n");
 }
@@ -402,6 +403,7 @@ void glsl_resources(Gen &g, const DrawState &ds, const FsOptions &o, bool fetch)
         g.f(o.samples > 1 ? "layout(input_attachment_index = 0, set = 0, binding = 14) uniform subpassInputMS dst_in;\n"
                           : "layout(input_attachment_index = 0, set = 0, binding = 14) uniform subpassInput dst_in;\n");
     if (o.scene) g.f("%s", kVkSceneFS);
+    g.scene = o.scene;
 }
 
 // GLSL: main() runs the generated fs_main with the inputs in `vin` (and the destination colour in dstc)
@@ -577,6 +579,7 @@ std::string gen_fs_body(const DrawState &ds, const FsOptions &opt, bool &hwb_out
         else
             g.f("      tx%d = tou(sv); }\n", i);
     }
+    if (opt.scene) g.f("    float3 sc_n = float3(0, 0, 1);\n");
     if (ds.lighting) gen_lighting(g, ds.light);
     // texture combiners
     g.f("    uint4 outc = unpack(u.tevc.x), buf = unpack(u.tevc.y), nxt = unpack(u.tevc.z);\n");
@@ -607,7 +610,7 @@ std::string gen_fs_body(const DrawState &ds, const FsOptions &opt, bool &hwb_out
         g.f("    }\n");
     }
     if (ds.alpha_test) g.f("    { const uint A = outc.a, B = u.misc.z; if (!(%s)) discard_fragment(); }\n", cmp_expr(ds.alpha_func));
-    if (opt.scene) g.f("    outc.rgb = sc_light(outc.rgb);\n");
+    if (opt.scene) g.f("    outc = sc_light(outc, sc_n);\n");
     if (ds.fog)
         g.f("    { const float fi = (%s) * 128.0; const float fl = clamp(floor(fi), 0.0, 127.0); const uint ii = uint(fl);\n"
             "      const float2 fe = fogl[ii]; const float ff = clamp(fe.x + fe.y * (fi - fl), 0.0, 1.0);\n"

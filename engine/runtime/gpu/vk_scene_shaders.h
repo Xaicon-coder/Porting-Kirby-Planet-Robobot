@@ -19,6 +19,9 @@ namespace gpu {
     uvec4 nballs;      // the characters' shadows: how many
     vec4 ball[16];     // ... centre and size
     uvec4 under[16];   // ... x: place in the batch (what is drawn later is above it: the character itself)
+    uvec4 fx;          // x: the effects on (kScene*), y: samples of the soft shadows, z: is there a last picture?
+    vec4 sky;          // the sky's own colour (linear), high up and near the horizon, as the last picture had it:
+    vec4 horizon;      // ... w: how much of the picture it was
 )"
 
 // How much the light of a lit draw is taken away. `seg` is the draw's place in Scene::on.
@@ -27,7 +30,10 @@ layout(std140, set = 0, binding = 19) uniform SceneU {)" VK_SCENE_BLOCK R"(} SC;
 layout(set = 0, binding = 20) uniform texture2D sc_map;
 layout(set = 0, binding = 21) uniform sampler sc_cmp;
 layout(set = 0, binding = 22) uniform texture2D sc_contact;
-layout(push_constant) uniform SceneP { layout(offset = 64) uint seg; uint mid; } SP;  // mid: the picture halfway from the last one
+layout(set = 0, binding = 23) uniform texture2D sc_last;  // the last picture, a quarter as large, and its mipmaps
+layout(set = 0, binding = 24) uniform sampler sc_lin;
+// mid: the picture halfway from the last one; kind: 1 glass, 2 adds light, 4 its texture has a material map
+layout(push_constant) uniform SceneP { layout(offset = 64) uint seg; uint mid; uint kind; } SP;
 float sc_noise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 vec2 sc_disc(int i, int n, float rot) {
     const float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.3999632 + rot;
@@ -99,24 +105,98 @@ float sc_near(vec3 P) {
     }
     return r;
 }
-uvec3 sc_light(uvec3 c) {
-    if (SC.light.w == 0.0 || SC.on[SP.seg].x == 0u) return c;
-    const vec4 q = normalize(v_quat);
-    const vec3 N = vec3(2.0 * (q.x * q.z + q.w * q.y), 2.0 * (q.y * q.z - q.w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+// The new light works on linear colours (squares and roots are close enough) and in view units: level 1-1's objects
+// are 20 to 40 away, its towers 40 to 160, what is painted on the sky farther.
+vec3 sc_picture(vec3 P, float lod) {  // the last picture's colour around a point of the scene
+    const float w = max(-P.z, 1.0);
+    const vec2 g = (vec2(dot(SC.m0, vec4(P, 1.0)), dot(SC.m1, vec4(P, 1.0))) / w + 1.0) * SC.view.xy + SC.view.zw;
+    const vec2 uv = vec2(g.x, SC.target.x - g.y) / vec2(SC.target.y, SC.target.x);
+    const vec3 c = textureLod(sampler2D(sc_last, sc_lin), clamp(uv, 0.01, 0.99), lod).rgb;
+    return c * c;
+}
+float sc_ggx(float nh, float a) { const float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (3.14159 * d * d); }
+// what a mirror there would show: the last picture in that direction, or the sky where that is outside it
+vec3 sc_mirror(vec3 P, vec3 R, float rough) {
+    const vec3 sky = mix(SC.horizon.rgb, SC.sky.rgb, smoothstep(0.0, 0.7, R.y)) * mix(0.35, 1.15, smoothstep(-0.25, 0.25, R.y));
+    const vec3 near_ = sc_picture(P + vec3(R.xy, 0.0) * (-P.z) * 0.22, mix(1.0, 5.0, rough));
+    return mix(near_, sky, 0.45);
+}
+uvec4 sc_rich(uvec4 c4, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark) {
+    const uint fx = SC.fx.x;
+    const float w = -P.z;
+    const vec3 V = normalize(-P);
+    // (some pipes' normals look away from the camera: an outline is where the surface itself turns away too)
+    const float nv = clamp(max(dot(N, V), abs(dot(Ng, V))), 0.0, 1.0), here_ = 1.0 - smoothstep(120.0, 190.0, w);
+    const bool last = SC.fx.z != 0u, glass = (SP.kind & 1u) != 0u, adds = (SP.kind & 2u) != 0u;
+    vec3 c = vec3(c4.rgb) / 255.0;
+    c *= c;
+    float a = float(c4.a) / 255.0;
+    // (the sky's hue, its brightness left out)
+    const vec3 sky = mix(vec3(1.0), last && SC.sky.w > 0.0 ? SC.sky.rgb / max(dot(SC.sky.rgb, vec3(0.3, 0.5, 0.2)), 0.05) : vec3(0.75, 1.0, 1.35), 0.4);
+    if (!adds && !glass) {
+        const vec3 own = c;
+        if ((fx & 4u) != 0u) {
+            // a warm sun and the sky's cool light, around what the game's own light gives to a surface facing the camera
+            const float nl = dot(N, SC.light.xyz), sun = smoothstep(-0.15, 1.0, nl) * (1.0 - 0.85 * dark);
+            const vec3 e = vec3(1.20, 1.00, 0.66) * sun + mix(vec3(0.36, 0.30, 0.27), sky * 0.46, 0.5 + 0.5 * N.y);
+            c *= mix(vec3(1.0), e, here_);
+            // and its highlight, broad: no surface is taken for a mirror without a material map
+            const vec3 H = normalize(SC.light.xyz + V);
+            c += here_ * (1.0 - flat_) * (1.0 - dark) * max(nl, 0.0) * vec3(1.0, 0.93, 0.8) * 0.03 * sc_ggx(max(dot(N, H), 0.0), 0.32);
+        }
+        if ((fx & 16u) != 0u && last) {
+            // what the surface looks at, mostly the ground below, lights it with its colour
+            const vec3 b = sc_picture(P + N * 1.1 - vec3(0.0, 1.0, 0.0), 3.5);
+            c += here_ * (0.15 + 0.85 * sqrt(max(own, 0.0))) * b * 0.45 * smoothstep(0.55, -0.8, N.y) * (1.0 - 0.6 * dark);
+        }
+        c *= f * f;
+        if ((fx & 8u) != 0u) {
+            const float r = pow(1.0 - nv, 3.5) * (0.35 + 0.65 * smoothstep(-0.4, 0.7, N.y)) * (1.0 - flat_) * here_;
+            c += r * sky * (0.08 + 0.92 * sqrt(max(own, 0.0))) * 0.8;
+        }
+    }
+    if (glass && (fx & 64u) != 0u && last) {
+        const float fr = 0.05 + 0.95 * pow(1.0 - nv, 4.0);
+        const vec3 R = reflect(-V, N), H = normalize(SC.light.xyz + V);
+        const vec3 e = sc_mirror(P, R, 0.15);
+        const float s = min(sc_ggx(max(dot(N, H), 0.0), 0.09) * 0.05, 1.0);
+        const float r = clamp(fr * 0.85, 0.0, 0.9), k = 1.0 - (1.0 - r) * (1.0 - s);
+        const vec3 add = (e * 1.25 * r + vec3(1.0, 0.97, 0.9) * s) / max(r + s, 1e-4);
+        const float to = 1.0 - (1.0 - a) * (1.0 - k);
+        c = (c * a * (1.0 - k) + add * k) / max(to, 1e-4);
+        a = to;
+    }
+    if ((fx & 32u) != 0u && SC.horizon.w > 0.0) {
+        // haze: thin among the near towers, thicker far away and low down; the sky and what is painted on it have theirs
+        const float up = (P.y + 0.25 * w) / (0.5 * w);
+        const float h = 0.62 * smoothstep(34.0, 150.0, w) * (1.0 - smoothstep(180.0, 230.0, w)) * mix(1.15, 0.7, smoothstep(0.0, 1.0, up));
+        c = adds ? c * (1.0 - h) : mix(c, SC.horizon.rgb, h);
+    }
+    // bright colours bend towards white instead of being cut
+    c = mix(c, 0.7 + 0.3 * (1.0 - exp(-(c - 0.7) / 0.3)), greaterThan(c, vec3(0.7)));
+    return uvec4(vec4(sqrt(max(c, 0.0)), a) * 255.0 + 0.5);
+}
+uvec4 sc_light(uvec4 c4, vec3 N) {
+    const uvec3 c = c4.rgb;
+    if (SC.light.w == 0.0 || SC.on[SP.seg].x == 0u) return c4;
     const vec3 P = -v_view.xyz, dx = dFdx(P), dy = dFdy(P), G = cross(dx, dy);
     // leaves are flat pieces: their normals stay the same, or turn (for the light's sake) faster than any pipe's
     const float turn = (length(dFdx(N)) + length(dFdy(N))) / max(length(dx) + length(dy), 1e-9);
     const float flat_ = 1.0 - smoothstep(0.02, 0.1, turn) * (1.0 - smoothstep(3.0, 4.5, turn));
     const float nl = dot(N, SC.lamp.xyz);
     vec3 f = vec3(1.0);
+    float dark = 0.0;
     // a surface turned away from the light is in the shade already, as the game draws it
     const float lit = smoothstep(0.0, 0.45, nl);
     if (SC.opt.y > 0.0) {
-        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), lit * sc_shadow(P, N, G, flat_));
-        f = min(f, mix(vec3(1.0), vec3(0.42, 0.43, 0.46), sc_under(P)));
+        if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), dark = lit * sc_shadow(P, N, G, flat_));
+        const float u = sc_under(P);
+        f = min(f, mix(vec3(1.0), vec3(0.42, 0.43, 0.46), u));
+        dark = max(dark, u);
     }
     if (SC.opt.z > 0.0) f *= mix(vec3(1.0), vec3(0.38, 0.40, 0.50), SC.opt.z * sc_near(P));
-    return uvec3(vec3(c) * f + 0.5);
+    if ((SC.fx.x & ~3u) != 0u) return sc_rich(c4, N, G / max(length(G), 1e-20), P, flat_, f, dark);
+    return uvec4(uvec3(vec3(c) * f + 0.5), c4.a);
 }
 )";
 
@@ -134,6 +214,7 @@ layout(std140, set = 0, binding = 0) uniform In {
     uvec4 seg[128];      // first index, count, place in the batch
     vec4 dir[128];       // towards the light
     uvec4 ball[16];      // the game's shadow volumes: first index, count, place in the batch
+    uvec4 fx;
 } I;
 float V(uint i, uint k) { return (i & 0x80000000u) != 0u ? cv[(i & 0x7fffffffu) * 24u + k] : gv[i * 24u + k]; }
 vec4 clip(uint i) { return vec4(V(i, 0u), V(i, 1u), V(i, 2u), V(i, 3u)); }
@@ -196,6 +277,7 @@ void main() {
     O.view = I.view;
     O.opt = I.opt;
     O.target = I.target;
+    O.fx = I.fx;
     uint nb = 0u;
     for (uint s = 0u; s < I.n.y; s++) {
         vec3 u = vec3(1e30), v = vec3(-1e30);
@@ -324,6 +406,41 @@ void main() {
             s += t.x * k; n += k;
         }
     imageStore(out_i, c, vec4(s / n, w, 0.0, 0.0));
+}
+)";
+// The sky's colour in the picture just drawn, for the next one's light and haze: the pixels far away, or with nothing
+// of the scene in them. It follows slowly, so that nothing flickers.
+inline const char *const kVkSceneSky = R"(#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 18) buffer SceneO {)" VK_SCENE_BLOCK R"(} O;
+layout(set = 0, binding = 3) uniform utexture2D near_t;
+layout(set = 0, binding = 4) uniform texture2D last_t;
+void main() {
+    const ivec2 a = textureSize(near_t, 0), b = textureSize(last_t, 2);
+    const vec2 up2 = vec2(O.m1.x, O.m1.y);
+    vec4 hi = vec4(0.0), lo = vec4(0.0);
+    const int n = 24;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            const vec2 p = (vec2(x, y) + 0.5) / float(n);
+            const float w = uintBitsToFloat(texelFetch(near_t, ivec2(p * vec2(a)), 0).x);
+            if (w > 0.0 && w < 200.0) continue;
+            vec3 c = texelFetch(last_t, ivec2(p * vec2(b)), 2).rgb;
+            c *= c;
+            // (which way is up in the target: the 3DS's screen lies on its side)
+            const vec2 e = vec2(p.x, 1.0 - p.y) * 2.0 - 1.0;
+            const float h = dot(e, normalize(vec2(O.m0.y, O.m1.y))) * 0.5 + 0.5;
+            const float k = smoothstep(0.35, 0.75, h);
+            hi += vec4(c, 1.0) * k;
+            lo += vec4(c, 1.0) * (1.0 - k);
+        }
+    if (hi.w + lo.w < 8.0) { O.sky.w *= 0.9; O.horizon.w *= 0.9; if (O.sky.w < 0.01) O.sky.w = O.horizon.w = 0.0; return; }
+    const vec4 all_ = hi + lo;
+    const vec3 s = hi.w > 4.0 ? hi.rgb / hi.w : all_.rgb / all_.w, z = lo.w > 4.0 ? lo.rgb / lo.w : all_.rgb / all_.w;
+    const float k = O.sky.w > 0.0 ? 0.08 : 1.0;
+    O.sky = vec4(mix(O.sky.rgb, s, k), 1.0);
+    O.horizon = vec4(mix(O.horizon.rgb, z, k), 1.0);
 }
 )";
 }  // namespace gpu
