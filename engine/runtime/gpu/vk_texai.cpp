@@ -5,10 +5,9 @@
 // convolution after each and two more at 4x; these go a strip of rows at a time, their features being 16 times as many.
 //
 // What a network draws is not taken as it is. Where its image, reduced again, is not the game's, it made something up
-// (it hardens soft shadows and lights): there the interpolated texture stays. Elsewhere part of the difference is
-// given back, so that colours and grain are the game's. The strong network is also held between the darkest and the
-// lightest of the nine texels around (it draws black outlines and white rims of its own), and gets the whole difference
-// back where those are alike, which keeps thin lines even (seen on two pictures: planetport/texture/prove-ai).
+// (it hardens soft shadows and lights): there the interpolated texture stays. No texel may leave the range of the 9
+// game texels around it (no new outlines or specks). Then part of the difference is given back, so that colours and
+// grain are the game's: in x4plus-anime all of it where the 9 texels are flat, for thin lines to stay regular.
 #include "gpu/vk_texai.h"
 
 #include <cstring>
@@ -227,13 +226,21 @@ void ai_finish(ivec2 e) {
     for (int y = 0; y < 3; y++)
         for (int x = 0; x < 3; x++) {
             b[y][x] = 0.0;
-            for (int i = 0; i < 9; i++) b[y][x] += d[y + i / 3][x + i % 3] / 9.0;
+            vec3 l = n[y + 1][x + 1], h = l;
+            for (int i = 0; i < 9; i++) {
+                b[y][x] += d[y + i / 3][x + i % 3] / 9.0;
+                l = min(l, n[y + i / 3][x + i % 3]), h = max(h, n[y + i / 3][x + i % 3]);
+            }
+            h -= l;
+            // (in faint patterns a small error is already a wrong drawing)
+            if ((P.plane & 3u) == 0u) b[y][x] /= clamp(2.0 * max(h.r, max(h.g, h.b)), 0.2, 1.0);
         }
     const vec2 trust = (P.plane & 3u) == 0u ? vec2(0.15, 0.35) : vec2(0.05, 0.15);
-    const uint at = ai_texel(e) * uint(PER);
-    vec3 lo = n[2][2], hi = n[2][2];
+    vec3 lo = n[2][2], hi = n[2][2];  // the 9 game texels around this one
     for (int y = 1; y < 4; y++)
         for (int x = 1; x < 4; x++) lo = min(lo, n[y][x]), hi = max(hi, n[y][x]);
+    const vec3 range = hi - lo;
+    const uint at = ai_texel(e) * uint(PER);
     vec3 sum = vec3(0.0);
     uint r[16];
     for (int i = 0; i < 16; i++) {
@@ -245,48 +252,29 @@ void ai_finish(ivec2 e) {
         for (int y = 0; y < 4; y++)
             for (int x = 0; x < 4; x++) c += n[q.y + 1 + y][q.x + 1 + x] * cx[x] * cy[y];
         c = mix(ai_drawn(at, i), clamp(c, 0.0, 1.0), smoothstep(trust.x, trust.y, off));
-#if LIMIT
         c = clamp(c, lo, hi);
-#endif
         sum += c;
         r[i] = packUnorm4x8(vec4(c, 0.0));
     }
     for (int i = 0; i < 8; i++) fo[at + uint(i)] = uvec2(r[i * 2], r[i * 2 + 1]);
-    fo[at + 8u] = ai_pack4(vec4(ai_in(e) - sum / 16.0, 0.0));
+    fo[at + 8u] = ai_pack4(vec4(ai_in(e) - sum / 16.0, max(range.r, max(range.g, range.b))));
 }
 )";
 
 // the correction that brings its average back towards the game's
 const char *const kBack = R"(
-// how much the nine texels around q differ
-float ai_contrast(ivec2 q) {
-    vec3 lo = ai_in(q), hi = lo;
-    for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++) {
-            const vec3 c = ai_in(q + ivec2(x, y));
-            lo = min(lo, c), hi = max(hi, c);
-        }
-    const vec3 d = hi - lo;
-    return max(d.r, max(d.g, d.b));
-}
 void ai_finish(ivec2 e) {
-    vec3 n[3][3];
-    float k[3][3];
+    vec4 n[3][3];  // what is missing, and the contrast there
     for (int y = 0; y < 3; y++)
-        for (int x = 0; x < 3; x++) {
-            const ivec2 q = e + ivec2(x - 1, y - 1);
-            n[y][x] = ai_half4(fi[ai_texel(q) * uint(PER) + 8u]).rgb;
-            k[y][x] = GIVE_FLAT == GIVE_BUSY ? 0.0 : ai_contrast(q);
-        }
+        for (int x = 0; x < 3; x++) n[y][x] = ai_half4(fi[ai_texel(e + ivec2(x - 1, y - 1)) * uint(PER) + 8u]);
     const uint at = ai_texel(e);
     const vec4 own = texelFetch(src, e, 0);
     for (int i = 0; i < 16; i++) {
         ivec2 q;
         const vec2 t = ai_bilinear(ivec2(i & 3, i >> 2), q);
-        const vec3 left = mix(mix(n[q.y + 1][q.x + 1], n[q.y + 1][q.x + 2], t.x), mix(n[q.y + 2][q.x + 1], n[q.y + 2][q.x + 2], t.x), t.y);
-        const float contrast = mix(mix(k[q.y + 1][q.x + 1], k[q.y + 1][q.x + 2], t.x), mix(k[q.y + 2][q.x + 1], k[q.y + 2][q.x + 2], t.x), t.y);
-        const float give = mix(float(GIVE_FLAT), float(GIVE_BUSY), smoothstep(0.12, 0.35, contrast));
-        const vec3 c = clamp(ai_drawn(at * uint(PER), i) + give * left, 0.0, 1.0);
+        const vec4 left = mix(mix(n[q.y + 1][q.x + 1], n[q.y + 1][q.x + 2], t.x), mix(n[q.y + 2][q.x + 1], n[q.y + 2][q.x + 2], t.x), t.y);
+        const vec3 c = clamp(ai_drawn(at * uint(PER), i) + mix(GIVE_FLAT, GIVE_BACK, smoothstep(0.12, 0.35, left.a)) * left.rgb,
+                             0.0, 1.0);
         vec4 r = (P.plane & 4u) != 0u ? own : unpackUnorm4x8(aux[at * 16u + uint(i)]);
         if ((P.plane & 3u) == 1u) r.a = c.r;
         else r.rgb = c;
@@ -319,8 +307,7 @@ struct Conv {
 struct Builder {
     VkAiNet net;
     u32 per = 16;  // vec4s of a texel in the feature buffers
-    double give_flat = 1.0, give_busy = 0.5;  // of the difference from the game's, given back: where it is alike, and busy
-    bool limit = true;                        // held between the nine texels around
+    double give_back = 0.5, give_flat = 1.0;  // of the difference, on edges and on flat areas
     const unsigned char *data = nullptr, *end = nullptr;
 
     std::string define(const char *name, double v) {
@@ -330,8 +317,8 @@ struct Builder {
     }
     u32 shader(const std::string &defines, const std::string &body) {
         const std::string s = "#version 450\n#extension GL_EXT_samplerless_texture_functions : require\n" + defines +
-                              define("PER", per) + define("GIVE_FLAT", give_flat) +
-                              define("GIVE_BUSY", give_busy) + define("LIMIT", limit) + kHead + body;
+                              define("PER", per) + define("GIVE_BACK", give_back) +
+                              define("GIVE_FLAT", give_flat) + kHead + body;
         for (u32 i = 0; i < net.shaders.size(); i++)
             if (net.shaders[i] == s) return i;
         net.shaders.push_back(s);
@@ -398,8 +385,7 @@ VkAiNet vk_ai_net(bool strong) {
     Builder b;
     if (!strong) {
         b.net.name = "animevideov3";
-        b.give_flat = b.give_busy = 0.25;
-        b.limit = false;
+        b.give_back = b.give_flat = 0.25;
         b.data = planetport_ai_light;
         b.end = planetport_ai_light_end;
         VkAiBuf at = kVkAiFeatA;

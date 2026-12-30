@@ -673,7 +673,10 @@ std::vector<Riga> righe(int scheda) {
         const char *const scelte[] = {T("Originali", "Original"), "Full HD", "4K", T("Pacchetto", "Pack")};
         tf.nome = T("Texture", "Textures");
         tf.valore = scelte[texture_choice(s)];
-        tf.nota = texture_choice(s) == 3
+        tf.nota = texture_choice(s) && !ai
+                      ? T("Questa scheda video non regge l'upscaling AI: al suo posto c'è un filtro più semplice.",
+                          "This graphics card can't do AI upscaling: a simpler filter takes its place.")
+                  : texture_choice(s) == 3
                       ? T("Usa i file PNG che metti nella cartella textures; quelli che mancano sono ridisegnati in 4K. PlanetPort non ne include.",
                           "Uses the PNG files you put in the textures folder; what is missing is redrawn in 4K. PlanetPort includes none.")
                       : T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.",
