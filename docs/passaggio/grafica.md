@@ -29,10 +29,12 @@ schermo unico, 3D, schermi larghi.
 - **Motore nuovo, prova dei modelli arrotondati:** solo tubi e lampadine dell'inizio dell'1-1, spenta di serie; si accende con
   `GPU_ROUND=4` (triangoli per lato, da 2 a 8). Codice in `gpu/vk_round.inl` e `gpu/vk_round_shaders.h`. Uno shader di calcolo
   divide i triangoli dopo i programmi del gioco e li curva seguendo le normali del gioco; ombre e profondità usano la stessa forma.
-  Gli oggetti si riconoscono dall'impronta della texture (`kRoundModels`). Da 2803 a 44848 triangoli, circa 0,55 ms
-  (RTX 5070 Ti, 1080p). Spenta, l'immagine è identica a prima. Con i fotogrammi interpolati questi oggetti restano alla
-  cadenza del gioco. Difetto noto: qualche anello dei tubi leggermente ondulato. Non verificati: gioco in movimento, altre
-  schede, telefoni, pacchetti di texture e livello di controllo Vulkan.
+  Gli oggetti si riconoscono dall'impronta della texture (`kRoundModels`). Da 2803 a 44848 triangoli, circa 0,85 ms
+  (RTX 5070 Ti, 1080p), quasi tutti nella ricerca dei vicini (passaggio 1): da ridurre. Spenta, l'immagine è identica a prima.
+  I vicini si conservano da un fotogramma all'altro e se ne ricontrolla un ottavo per volta: se due disegni con lo stesso
+  numero di triangoli si scambiano, per 8 fotogrammi la forma può essere sbagliata. Con i fotogrammi interpolati gli oggetti si
+  muovono a metà strada come gli altri: codice scritto, mai provato. Non verificati: gioco in movimento, altre schede,
+  telefoni, pacchetti di texture e livello di controllo Vulkan.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti

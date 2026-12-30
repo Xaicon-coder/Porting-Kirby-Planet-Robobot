@@ -2962,6 +2962,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     if (const bool wi = want_interp.load(); wi != interp) {
         interp = wi;
         hist_reset();
+        round_forget();
         mid_snaps.clear();
         for (auto &o : rts) o->mid.reset(), o->mid_ms.reset();
         LOG("gpu vulkan: frame interpolation %s\n", interp ? "on" : "off");
@@ -3158,7 +3159,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         const RoundPush *round;     // (model rounding) its finer triangles
         VkPipeline ps;              // pipe's, or its variant with the scene effects
     };
-    round_begin(mb);
+    round_begin(rt, mb);
     scene_begin(mb);
     std::vector<Prep> preps;
     preps.reserve(mb.segs.size());
@@ -3288,7 +3289,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                 pr.from = pi->second[now.size()] - seg.first;
             }
             now.push_back(hist_base + seg.first);
-            if (pr.round) pr.moves = false;  // (the last picture's vertices are the game's own)
+            if (pr.round) pr.moves = round_moves(seg, hk, pr.from);
             (pr.moves ? st_moved : st_still)++;
         }
         preps.push_back(pr);
@@ -3511,13 +3512,13 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         put_buf(16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cbuf.buf->b, cbuf.off, cbytes);
         if (pr.round) put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rounding.ids->b, 0, VK_WHOLE_SIZE);
         else put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
-        put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mid && pr.moves ? hist[1].verts->b : dummy_buf->b, 0, VK_WHOLE_SIZE);
+        put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, !mid || !pr.moves ? dummy_buf->b : pr.round ? rounding.past[1].verts->b : hist[1].verts->b, 0, VK_WHOLE_SIZE);
         if (pr.scene >= 0) {
             put_buf(19, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, scene.u->b, 0, sizeof(SceneU));
             put_img(20, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.map_img->vdepth, VK_NULL_HANDLE);
             put_img(21, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, scene.cmp);
             put_img(22, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.ao2->view, VK_NULL_HANDLE);
-            const u32 fp[4] = {(u32)pr.scene, 0, 0, 0};
+            const u32 fp[4] = {(u32)pr.scene, mid ? 1u : 0u, 0, 0};
             vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(VsDraw), sizeof fp, fp);
         }
         vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, nw, w);
@@ -3688,6 +3689,7 @@ BufP display_mid(VkCommandBuffer cb, GRT &src, u32 rows, u32 TW, u32 flags, u32 
         ended_serial = src.serial;
         ended_version = src.version;
         hist_next_frame();
+        if (interp) round_next_picture();
     }
     return b;
 }

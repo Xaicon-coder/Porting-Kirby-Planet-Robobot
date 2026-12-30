@@ -27,7 +27,7 @@ layout(std140, set = 0, binding = 19) uniform SceneU {)" VK_SCENE_BLOCK R"(} SC;
 layout(set = 0, binding = 20) uniform texture2D sc_map;
 layout(set = 0, binding = 21) uniform sampler sc_cmp;
 layout(set = 0, binding = 22) uniform texture2D sc_contact;
-layout(push_constant) uniform SceneP { layout(offset = 64) uint seg; } SP;
+layout(push_constant) uniform SceneP { layout(offset = 64) uint seg; uint mid; } SP;  // mid: the picture halfway from the last one
 float sc_noise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 vec2 sc_disc(int i, int n, float rot) {
     const float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.3999632 + rot;
@@ -69,8 +69,14 @@ float sc_under(vec3 P) {
     return s;
 }
 // contact shadows are per pixel of the nearest surface: at an edge, the neighbour that is this surface
-float sc_near(float w) {
-    const ivec2 c = ivec2(gl_FragCoord.xy), hi = textureSize(sc_contact, 0) - 1;
+float sc_near(vec3 P) {
+    const float w = -P.z;
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    if (SP.mid != 0u) {  // they are the whole picture's: where this point is in that one
+        const vec2 g = (vec2(dot(SC.m0, vec4(P, 1.0)), dot(SC.m1, vec4(P, 1.0))) / w + 1.0) * SC.view.xy + SC.view.zw;
+        c = ivec2(floor(vec2(g.x, SC.target.x - g.y) * SC.opt.x));
+    }
+    const ivec2 hi = textureSize(sc_contact, 0) - 1;
     const ivec2 o[5] = ivec2[5](ivec2(0), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
     float best = 0.03 * w, r = 0.0;
     for (int i = 0; i < 5; i++) {
@@ -94,7 +100,7 @@ uvec3 sc_light(uvec3 c) {
         if (lit > 0.0) f = mix(vec3(1.0), vec3(0.52, 0.54, 0.60), lit * sc_shadow(P, N));
         f = min(f, mix(vec3(1.0), vec3(0.42, 0.43, 0.46), sc_under(P)));
     }
-    if (SC.opt.z > 0.0) f *= mix(vec3(1.0), vec3(0.38, 0.40, 0.50), SC.opt.z * sc_near(-P.z));
+    if (SC.opt.z > 0.0) f *= mix(vec3(1.0), vec3(0.38, 0.40, 0.50), SC.opt.z * sc_near(P));
     return uvec3(vec3(c) * f + 0.5);
 }
 )";
