@@ -33,7 +33,7 @@ schermo unico, 3D, schermi larghi.
   gli spigoli, le facce che finiscono in uno spigolo (terreno) e l'erba con normali finte. I vicini si cercano una volta per
   oggetto, riconosciuto dai suoi vertici (`MSeg::id`). Provata rigiocando tre immagini fisse dell'1-1: 0,3-0,4 ms in più, circa
   3 ms nell'immagine in cui tutto è nuovo (RTX 5070 Ti, 1080p). Spenta, l'immagine è identica a prima. Difetto noto: bordo dei
-  paletti appena ondulato. Non verificati: gioco in movimento, altri personaggi e livelli, altre schede, telefoni, pacchetti di
+  paletti appena ondulato, primo tratto dei gomiti quasi dritto. Non verificati: gioco in movimento, altri personaggi e livelli, altre schede, telefoni, pacchetti di
   texture, livello di controllo Vulkan. Attenzione: un `return` dentro cicli annidati dello shader fa chiudere il driver NVIDIA.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 

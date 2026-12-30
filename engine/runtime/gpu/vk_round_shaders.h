@@ -187,7 +187,7 @@ uvec2 corner_link(uint t, uint k) {
         }
     return held ? uvec2(0u) : r;
 }
-// Beyond one of its ends, does the surface go on with a much shorter side, or bend sharply? Then the normal there leans
+// Beyond one of its ends, does the surface go on with a much shorter side that turns too, or bend sharply? Then the normal there leans
 // because of that, not because the side is part of a curve.
 bool flat_side(uint t, uint k) {
     const uint k1 = (k + 1u) % 3u;
@@ -204,9 +204,10 @@ bool flat_side(uint t, uint k) {
                 for (uint l = 0u; l < 3u; l++) {
                     if (!same(at(j, l), v, eps) || dot(normal(corner(j, l)), nv) < 0.85) continue;
                     for (uint m = 1u; m < 3u; m++) {
-                        const vec3 w = at(j, (l + m) % 3u) - v;
+                        const uint o1 = (l + m) % 3u;
+                        const vec3 w = at(j, o1) - v;
                         const float lw = length(w), c = dot(w, d) / max(lw, 1e-9);
-                        if (c > best + 1e-3) best = c, on = lw;
+                        if (c > best + 1e-3) best = c, on = dot(normal(corner(j, o1)), nv) < 0.966 ? lw : len;
                         bent = bent || (c > -0.5 && abs(dot(w, nv)) > 0.65 * lw);
                     }
                 }
@@ -239,7 +240,7 @@ float turns(vec3 a, vec3 b, vec3 na, vec3 nb) {
     const float c = dot(na, nb), x = -dot(b - a, na), y = dot(b - a, nb);
     if (x * y <= 0.0) return 0.0;
     return (1.0 - smoothstep(0.9848, 0.9976, c)) * smoothstep(0.2588, 0.4226, c)  // (10 and 4 degrees; 75 and 65)
-           * min(1.0, 3.0 * min(abs(x), abs(y)) / abs(x + y));
+           * min(1.0, 8.0 * min(abs(x), abs(y)) / abs(x + y));
 }
 // Its two control points leave it along the average of the two normals, as far as they lean apart on average. (Taking
 // each end's own lean, as PN triangles do, bends a straight pipe into waves: the normals lean opposite ways there.)
