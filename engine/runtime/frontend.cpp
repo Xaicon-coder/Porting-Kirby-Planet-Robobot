@@ -192,7 +192,7 @@ static bool drawable(SDL_Window *w) { return w && !(SDL_GetWindowFlags(w) & SDL_
 // how many presents waited for vsync
 struct UiTimes {
     double get, get_max, present, present_max;
-    int frames, vsynced;
+    int frames, vsynced, queued;  // (queued: pictures left out, see would_queue)
 } ui_times;
 static void present_renderer(SDL_Renderer *r) {
     const bool switched = vsync_switched > 0;
@@ -714,20 +714,50 @@ static float display_rate() {
     const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
     return m ? m->refresh_rate : 0;
 }
+static float display_rate_now() {  // (asked for once a second)
+    static float hz;
+    static u64 asked;
+    if (!asked || frame_count - asked >= 60) hz = display_rate(), asked = frame_count + 1;
+    return hz;
+}
+// With vsync the system shows one picture per refresh and keeps the others waiting: after a hitch the pictures come one
+// right after the other, and on a display hardly faster than the game (60 Hz, 59.83 pictures) each stays queued for
+// seconds, a refresh of delay apiece. So a picture that would wait behind another is left out: the next one is newer.
+static bool would_queue(steady_clock::time_point t) {
+    static steady_clock::time_point last;
+    static double waiting;  // refreshes until the pictures handed over have been shown
+    const float hz = vsync ? display_rate_now() : 0;
+    if (hz <= 0) {
+        waiting = 0;
+        return false;
+    }
+    const double left = std::max(0.0, waiting - duration<double>(t - last).count() * hz);
+    constexpr double kLate = 0.5;  // (pictures do not come at even times)
+    if (left > kLate) return true;
+    waiting = left + 1;
+    last = t;
+    return false;
+}
+// "Lowest delay": the picture that the game has asked to show at the next VBlank, as soon as the GPU has drawn it
+static bool show_next;         // the picture being drawn is that one
+static u32 shown_early[2];     // the framebuffers shown so, until their VBlank
+static kernel::FramebufferInfo shown_framebuffer(int screen) {
+    kernel::FramebufferInfo f;
+    return show_next && kernel::gsp_next_framebuffer(screen, f) ? f : kernel::gsp_framebuffer(screen);
+}
 constexpr float kFastDisplay = 118;  // (119.88 Hz displays too)
 std::string frontend_fps_note() {
     if (!gpu::can_interpolate()) return lang::T("Serve la grafica Vulkan: qui resta a 60.", "Needs the Vulkan graphics backend: it stays at 60 here.");
     if (g_settings.speed > 100) return lang::T("Non vale mentre il gioco va più veloce del normale.", "Off while the game runs faster than normal.");
+    if (g_settings.low_delay) return lang::T("Con il ritardo minimo resta a 60.", "With the lowest delay it stays at 60.");
     if (const float hz = display_rate(); hz < kFastDisplay)
         return lang::T("Questo schermo è a ", "This display refreshes ") + std::to_string((int)std::lround(hz)) + lang::T(" Hz: qui resta a 60.", " times a second: it stays at 60 here.");
     return "";
 }
 static bool want_doubling() {
     static const bool force = getenv("RECOMP_FPS120") != nullptr;  // (tests: whatever the display)
-    static float hz;
-    static u64 asked;
-    if (!asked || frame_count - asked >= 60) hz = display_rate(), asked = frame_count + 1;
-    if (g_settings.speed > 100 || !gpu::can_interpolate()) return false;
+    const float hz = display_rate_now();
+    if (g_settings.speed > 100 || g_settings.low_delay || !gpu::can_interpolate()) return false;
     return force || (g_settings.fps > 60 && hz >= kFastDisplay);
 }
 
@@ -736,7 +766,8 @@ static bool want_doubling() {
 // the GPU when it is shown as the backend made it)
 static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires, SDL_Texture *native, u32 *buf) {
     u64 *shown = shown_ver;
-    kernel::FramebufferInfo f = kernel::gsp_framebuffer(screen);
+    kernel::FramebufferInfo f = shown_framebuffer(screen);
+    if (show_next) shown_early[screen] = f.addr_left;
     int width = screen ? 320 : 400;
     const u32 fb = f.valid ? mem::vaddr_to_paddr(f.addr_left) : 0;
     const u64 ver = !fb ? 0 : gpu::use_display_image(fb, f.stride, screen ? 320 : 400, hires.tex && !coop::wants_screen(screen) ? shown[screen] : 0, [&](const gpu::ScreenImage &si) {
@@ -1378,6 +1409,17 @@ static void present(bool between = false) {
     last_drawn = t;
     half_ticks += between || !doubling ? 1 : 0;
     if (!between) half_ticks++;
+    const bool early = !between && shown_early[0] && shown_early[0] == kernel::gsp_framebuffer(0).addr_left &&
+                       shown_early[1] == kernel::gsp_framebuffer(1).addr_left;
+    if (!between) shown_early[0] = shown_early[1] = 0;
+    if (!shot_due(frame_count + 1) && (early || would_queue(t))) {
+        ui_times.queued += !early;
+        if (between) return;
+        frame_count++;
+        g_frame = frame_count;
+        advance_script_clock();
+        return;
+    }
     gpu::show_halfway(!doubling ? gpu::Halfway::Never : halfway() ? gpu::Halfway::Always : gpu::Halfway::WhenNew);
     SDL_Texture *t_top = upload_screen(renderer, 0, hi_top, tex_top, top);
     SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
@@ -1855,6 +1897,10 @@ static void hid_tick() { hid_publish(false); }
 // Between VBlanks: a button or the circle pad that changed reaches the game at once, not at the next VBlank, since a
 // game may read them later in its frame. Only what plain play uses; the rest is read once per VBlank.
 static void refresh_input() {
+    static steady_clock::time_point last;
+    const auto t = steady_clock::now();
+    if (t - last < milliseconds(g_settings.low_delay ? 1 : 3)) return;
+    last = t;
 #ifndef __APPLE__  // (pumping the macOS event loop is not free)
     if (!devices_now.valid || paused || aiming || typing || touch::enabled() || onescreen::active() ||
         menu::keyboard_open() || story::asking())
@@ -1969,7 +2015,20 @@ void frontend_run() {
                     continue;
                 }
                 refresh_input();
-                sleep_until(std::min(next_vblank, now + kInputPeriod));
+                auto wait = kInputPeriod;
+                if (g_settings.low_delay && g_settings.speed <= 100 && !paused && !in_background && !coop::connected()) {
+                    wait = nanoseconds(1000000);
+                    if (kernel::FramebufferInfo f; !shown_early[0]) {
+                        if (kernel::gsp_next_framebuffer(0, f) && kernel::gsp_gx_idle()) {
+                            show_next = true;
+                            present(true);
+                            show_next = false;
+                            continue;
+                        }
+                        wait /= 2;
+                    }
+                }
+                sleep_until(std::min(next_vblank, now + wait));
                 continue;
             }
             // faster than the 3DS: the next VBlank waits until the game has finished its frame (for up to one 3DS
@@ -2174,7 +2233,7 @@ void frontend_run() {
         }
         frame = nanoseconds(16715000ll * 100 / g_settings.speed);
         kernel::set_clock_speed((u32)g_settings.speed);
-        if (const int v = g_settings.vsync && g_settings.speed <= 100 && !det && !getenv("RECOMP_NOVSYNC") && !window_hidden &&
+        if (const int v = g_settings.vsync && !g_settings.low_delay && g_settings.speed <= 100 && !det && !getenv("RECOMP_NOVSYNC") && !window_hidden &&
                           steady_clock::now() >= vsync_held_until;
             v != vsync) {
             vsync = v;
@@ -2287,8 +2346,8 @@ void frontend_run() {
                         (ns - last_ns) / (span * 1e6));
                     if (ui_times.frames) {
                         const UiTimes &u = ui_times;
-                        LOG("[stats] UI: images %.1f ms (max %.1f), present %.1f ms (max %.1f), %d of %d with vsync\n",
-                            u.get / u.frames, u.get_max, u.present / u.frames, u.present_max, u.vsynced, u.frames);
+                        LOG("[stats] UI: images %.1f ms (max %.1f), present %.1f ms (max %.1f), %d of %d with vsync, %d left out\n",
+                            u.get / u.frames, u.get_max, u.present / u.frames, u.present_max, u.vsynced, u.frames, u.queued);
                         ui_times = {};
                     }
                     {

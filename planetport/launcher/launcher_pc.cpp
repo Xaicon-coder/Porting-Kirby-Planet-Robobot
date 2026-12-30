@@ -689,6 +689,9 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));
+        r.push_back(interruttore(T("Ritardo minimo", "Lowest delay"), s.low_delay,
+                                 T("I comandi rispondono prima. In cambio l'immagine può spezzarsi e i fotogrammi restano 60.",
+                                   "The controls answer sooner. In exchange the picture may tear and the frame rate stays at 60.")));
         r.push_back(interruttore(T("Schermo intero", "Fullscreen"), s.fullscreen, T("Anche in gioco, con F11.", "In the game too, with F11.")));
         r.push_back(interruttore(T("Mostra i fotogrammi al secondo", "Show the frame rate"), s.show_fps,
                                  T("Un contatore in alto a sinistra.", "A counter in the top left corner.")));

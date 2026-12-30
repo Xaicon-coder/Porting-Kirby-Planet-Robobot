@@ -19,6 +19,7 @@ struct Settings {
     int scale = 0;          // internal resolution: 0 auto (from the window), 1-9 (up to gpu::max_scale)
     int fps = 60;           // 120: a picture in between the game's own ones, on displays fast enough for it
     bool vsync = true;      // presents wait for the display's refresh
+    bool low_delay = false; // the controls' delay before all: no vsync, no pictures in between, each one shown once ready
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
     int aniso = 16;         // max anisotropy: 1 (off), 2, 4, 8, 16 (applies at launch)
     int layout = HOST_MOBILE ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)

@@ -76,6 +76,12 @@
       "defaults": { "vsync": "1" }
     },
     {
+      "id": "low-delay", "label": "Lowest delay", "group": "Graphics",
+      "help": "The controls answer sooner. In exchange the picture may tear and the frame rate stays at 60.",
+      "choices": [{ "label": "Off", "set": { "low_delay": "0" } }, { "label": "On", "set": { "low_delay": "1" } }],
+      "defaults": { "low_delay": "0" }
+    },
+    {
       "id": "fullscreen", "label": "Fullscreen", "group": "Screen",
       "help": "In the game too, with F11.",
       "choices": [{ "label": "Off", "set": { "fullscreen": "0" } }, { "label": "On", "set": { "fullscreen": "1" } }],

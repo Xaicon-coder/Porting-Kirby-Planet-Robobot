@@ -434,6 +434,10 @@ std::vector<Row> rows(Page p) {
                                 : T("60 è il ritmo del gioco. 120 aggiunge un'immagine intermedia.", "As the game draws it. 120 draws a picture in between."),
                      [&s](int d) { cycle(s.fps, {60, 120}, d); }});
         r.push_back({T("Sincronia verticale", "Vertical sync"), onoff(s.vsync), T("Spenta: meno ritardo, ma l'immagine può spezzarsi.", "Off: less delay, but the picture may tear."), [&s](int) { s.vsync = !s.vsync; }});
+        r.push_back({T("Ritardo minimo", "Lowest delay"), onoff(s.low_delay),
+                     T("Comandi più pronti. Costa la sincronia verticale (l'immagine può spezzarsi) e i 120 fps.",
+                       "Quicker controls. The price: no vertical sync (the picture may tear) and no 120 fps."),
+                     [&s](int) { s.low_delay = !s.low_delay; }});
         r.push_back({T("Bordi levigati", "Anti-aliasing"), s.msaa > 1 ? std::to_string(s.msaa) + "× MSAA" : T("Spento", "Off"),
                      s.msaa != at_launch.msaa ? T("Vale dopo un riavvio.", "Applies after a restart.") : "", [&s](int d) { cycle(s.msaa, {1, 2, 4, 8}, d); }});
         r.push_back({T("Filtro delle texture", "Texture filtering"), s.aniso > 1 ? std::to_string(s.aniso) + T("× anisotropico", "× anisotropic") : T("Normale", "Standard"),
