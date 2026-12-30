@@ -34,7 +34,8 @@ layout(set = 0, binding = 23) uniform texture2D sc_last;  // the last picture, a
 layout(set = 0, binding = 24) uniform sampler sc_lin;
 layout(set = 0, binding = 25) uniform texture2D sc_mat;  // the material map (vk_texmat.h)
 layout(set = 0, binding = 26) uniform sampler sc_mats;
-// mid: the picture halfway from the last one; kind: 1 glass, 2 adds light, 4 a texture has a material map, 8 and 16: which
+// mid: the picture halfway from the last one; kind: 1 glass, 2 adds light, 4 a texture has a material map, 8 and 16: which,
+// 32: the first texture is painted over that one
 layout(push_constant) uniform SceneP { layout(offset = 64) uint seg; uint mid; uint kind; } SP;
 float sc_noise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 vec2 sc_disc(int i, int n, float rot) {
@@ -160,12 +161,14 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
         if ((SP.kind & 4u) != 0u && mt.b < 0.99) {
             // what the material map makes shine: the sun's highlight, and a blurred picture of what is around
             const float rough = mt.b, shine = (1.0 - rough) * here_;
-            const vec3 hue = own / max(max(own.r, max(own.g, own.b)), 0.02), H = normalize(SC.light.xyz + V);
-            const vec3 F0 = mix(vec3(0.04), hue * hue * 0.95, mt.a);
+            const float most = max(own.r, max(own.g, own.b));
+            const vec3 hue = own / max(most, 0.02), H = normalize(SC.light.xyz + V);
+            // (a dark metal reflects little, whatever its hue)
+            const vec3 F0 = mix(vec3(0.04), hue * hue * clamp(3.0 * most, 0.12, 0.95), mt.a);
             const vec3 F = F0 + (max(vec3(0.35 * shine), F0) - F0) * pow(1.0 - nv, 5.0);
             const float s = sc_ggx(max(dot(N, H), 0.0), max(rough * rough, 0.05)) * max(dot(N, SC.light.xyz), 0.0) * (1.0 - dark);
             const vec3 R = reflect(-V, N);
-            const vec3 e = last ? sc_mirror(P, R, rough) : vec3(0.3);
+            const vec3 e = last ? sc_mirror(P, R, max(rough, 0.55)) : vec3(0.3);  // (sharper, the picture's edges show as stripes)
             c = c * (1.0 - 0.6 * mt.a * shine) + shine * F * (e * 1.6 * mix(1.0, 0.3, dark) + min(s, 6.0) * vec3(1.0, 0.92, 0.78) * 0.5) * f;
         }
         if ((fx & 8u) != 0u) {

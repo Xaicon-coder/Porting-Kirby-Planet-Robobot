@@ -119,6 +119,7 @@ struct SceneMap {
     bool done = false;
     u32 seen = 0;
     u64 first = 0, last = 0;
+    size_t bytes = 0;
 };
 constexpr size_t kSceneMatBytes = 128u << 20;
 std::unordered_map<u64, SceneMap> &scene_maps = *new std::unordered_map<u64, SceneMap>;
@@ -155,8 +156,14 @@ const SceneMap *scene_map(const TexUnitState &t) {
     u32 levels = 1;
     while (std::max(p.dw, p.dh) >> levels) levels++;
     const size_t bytes = (size_t)p.dw * p.dh * 4 * 4 / 3;
+    if (scene.mat_bytes + bytes > kSceneMatBytes)  // (those of other levels make room)
+        std::erase_if(scene_maps, [](const auto &o) {
+            const bool old = o.second.map && o.second.last + 120 < flush_no;
+            if (old) scene.mat_bytes -= o.second.bytes;
+            return old;
+        });
     if (scene.mat_bytes + bytes > kSceneMatBytes) return nullptr;
-    scene.mat_bytes += bytes;
+    scene.mat_bytes += m.bytes = bytes;
     ImgP src = make_img(e->w, e->h, VK_FORMAT_R8G8B8A8_UNORM, 1, kTexUsage);
     upload_levels(e, 1, *src);
     m.map = make_img(p.dw, p.dh, VK_FORMAT_R8G8B8A8_UNORM, levels, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
@@ -193,15 +200,14 @@ SceneMat scene_material(const DrawState &ds) {
     for (u32 k = 0; k < 3; k++) {
         const TexUnitState &t = ds.tex[k];
         if (!ds.need_tex[k] || t.null_tex) continue;
-        if (t.type != 0 && t.type != 3) break;
-        const SceneMap *m = scene_map(t);
-        // (a second texture may be painted over the first through a mask, which its map would not know: only the first's,
-        // or the next one when the first is thrown on the surface, as light and shadows are)
-        if (m) {
-            r = {m->map.get(), scene_map_sampler(scene_wrap(t.wrap_s), scene_wrap(t.wrap_t)), k};
+        if (t.type == 3) continue;  // (light, shadows and moss thrown on the surface are not what it is made of)
+        if (t.type != 0) break;
+        // the first with a map. Where the first texture of all is painted over it (its alpha), it does not count
+        if (const SceneMap *m = scene_map(t)) {
+            const bool over = k && ds.need_tex[0] && !ds.tex[0].null_tex && ds.tex[0].type == 0;
+            r = {m->map.get(), scene_map_sampler(scene_wrap(t.wrap_s), scene_wrap(t.wrap_t)), k | (over ? 4u : 0u)};
             break;
         }
-        if (t.type != 3) break;
     }
     return r;
 }

@@ -590,6 +590,8 @@ std::string gen_fs_body(const DrawState &ds, const FsOptions &opt, bool &hwb_out
                 g.f("    if ((SP.kind >> 3 & 3u) == %du) sc_uv = %s%s;\n", i, ds.tex[i].coord == 0 ? "c0" : ds.tex[i].coord == 1 ? "c1" : "c2",
                     ds.tex[i].type == 3 ? " / tw" : "");
         g.f("    if ((SP.kind & 4u) != 0u) sc_mt = texture(sampler2D(sc_mat, sc_mats), sc_uv);\n");
+        if (ds.need_tex[0] && !ds.tex[0].null_tex)  // the first texture is painted over it where its alpha says
+            g.f("    if ((SP.kind & 32u) != 0u) sc_mt = mix(sc_mt, float4(128.0 / 255.0, 128.0 / 255.0, 1.0, 0.0), float(tx0.a) / 255.0);\n");
     }
     if (ds.lighting) gen_lighting(g, ds.light);
     // texture combiners
