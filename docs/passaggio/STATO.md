@@ -18,8 +18,8 @@ sì del proprietario.
 |---|---|---|---|
 | 1 | PR 35: misurare con Kirby fps e CPU per thread, poi unirla | stabilità | misurata con Kirby e unita in `main` il 29 dicembre |
 | 2 | PR 36: meno memoria (con Kirby da 5,5 a 1 GB impegnati, stessi fps) | stabilità | unita in `main` il 29 dicembre; da provare su un PC con poca RAM |
-| 3 | PR 37: provare con Kirby il cambio di stile in partita, controllare il Mac | launcher | dopo la 2 |
-| 4 | Difetti dell'upscaling AI, poi schermi 16:9 e 21:9 (nella 0.2), texture HD, schermo unico, 3D | grafica | in attesa |
+| 3 | PR 37: stile grafico (cambio provato con Kirby da menu e launcher) | launcher | unita in `main` il 29 dicembre; Mac non verificato |
+| 4 | Difetti dell'upscaling AI, poi schermi 16:9 e 21:9 (nella 0.2), texture HD, schermo unico, 3D | grafica | difetti dell'AI corretti e uniti in `main` il 30 dicembre (fps finali non rimisurati); texture HD in corso, il resto in attesa |
 | 5 | Storia normale oltre il primo livello, con il proprietario | gioco | in attesa |
 | 6 | Versione 0.2 | distribuzione | dopo le altre |
 | 7 | Motore grafico riscritto da zero | grafica | appena il gioco è completabile e stabile, prima della 0.3 |
@@ -28,13 +28,16 @@ sì del proprietario.
 Ancora da pubblicare anche le versioni per **Linux** e **Mac** (area distribuzione; nella versione intermedia **0.2.5**, dopo la 0.2).
 Il motore si compila e si prova con il nostro programma; con Kirby non sono provate.
 
-**Livelli grafici (0.4):** impostazioni pronte da molto basso a ultra, con più opzioni, perché il gioco vada anche su PC
-modesti e sfrutti quelli potenti.
+**Ottimizzazione e impostazioni (dalla 0.2, richiesta del proprietario):** chiunque deve poter giocare. Oggi i livelli sono
+quattro (Leggera, Equilibrata, Alta, Massima) e il più basso parte da 2×. Nella 0.2: Molto bassa (1×, senza bordi levigati,
+filtro e AI spenti), Bassa, Media, Alta e Ultra; scelta automatica al primo avvio secondo la scheda video; ogni voce anche
+regolabile da sola, con scritto quanto pesa. Si misura su una scheda integrata prima di scegliere cosa ottimizzare.
+Nella 0.4 resta la versione leggera per dispositivi vecchi.
 
 **Chiusura `0xC0000005` con la finestra ridotta a icona:** causa trovata e corretta (PR 42, unita il 29 dicembre; presente
 anche nella 0.1.1). Non è verificato che sia la stessa della chiusura rara vista in passato.
 
-**Prima della 0.1.2:** controllo di Mac e iPhone su `main` (annullato nelle ultime esecuzioni) e chiave Android.
+**Prima della 0.1.2:** chiave Android e prova del pacchetto finale con Kirby. Mac e iPhone sono riusciti su `main` (`9a08139`, PR 43).
 
 **Prima versione da pubblicare: 0.1.2**, piccola, dopo i punti 1 e 2 provati con Kirby. Si compila da `main`: comprende menu F1, comandi,
 obiettivi e upscaling AI; i difetti dell'AI vanno scritti nelle note di versione. Prima di compilarla va inserita la
