@@ -32,6 +32,7 @@
 #include "hud.h"
 #include "onescreen.h"
 #include "profile.h"
+#include "lag.h"
 #include "lang.h"
 #include "menu.h"
 #include "motion.h"
@@ -739,6 +740,7 @@ static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires,
     const u32 fb = f.valid ? mem::vaddr_to_paddr(f.addr_left) : 0;
     const u64 ver = !fb ? 0 : gpu::use_display_image(fb, f.stride, screen ? 320 : 400, hires.tex && !coop::wants_screen(screen) ? shown[screen] : 0, [&](const gpu::ScreenImage &si) {
         coop::screen(screen, si.px, si.w, si.h, si.pitch);
+        if (screen == 0) lag::image(si.px, si.w, si.h, si.pitch);
         int pitch = si.pitch;
         const u32 *img = screen == 1 ? bottom_stats(si.px, si.w, si.h, pitch) : si.px;
         if (!img) return;  // (keeps the texture as it is)
@@ -784,6 +786,7 @@ static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires,
     if (ver) return hires.tex;
     convert_fb(f, width, buf);
     coop::screen(screen, buf, width, 240, width);
+    if (screen == 0) lag::image(buf, width, 240, width);
     int pitch = width;
     const u32 *pic = screen == 1 ? bottom_stats(buf, width, 240, pitch) : buf;  // (opaque: no alpha in guest memory)
     if (pic) update_screen_tex(native, pic, width, 240, pitch);
@@ -1401,6 +1404,7 @@ static void present(bool between = false) {
         present_renderer(renderer2);
     }
     if (drawable(window)) draw_window(t_top, t_bottom);
+    lag::presented(frame_count);
     if (between) return;
     frame_count++;
     g_frame = frame_count;
@@ -1745,6 +1749,7 @@ static void poll_input_devices(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 
             if (e.cx) cx = (s16)e.cx;
             if (e.cy) cy = (s16)e.cy;
         }
+    lag::poll(buttons);  // (RECOMP_LAG)
     // touch: mouse on the bottom screen
     float mx, my;
     SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);
