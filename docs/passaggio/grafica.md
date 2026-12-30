@@ -44,7 +44,7 @@ Le definizioni sono proposte, da confermare con il proprietario.
 ## Decisioni già prese
 - Di serie la grafica originale del 3DS. L'AI "forte" è un'opzione; niente contorni marcati da "super AI".
 - `texture_graphics`: 0 originale, 3 AI. I valori 1 e 2 non si mostrano. Dove l'AI non è utilizzabile il 3 diventa 2.
-- Texture HD, 3D e schermo unico vanno nella 0.2; 16:9 e 21:9 nella 0.5.
+- Texture HD, 3D e schermo unico vanno nella 0.2; anche 16:9 e 21:9 vanno nella 0.2.
 - Schermo unico: gioco sempre a schermo intero con le informazioni sopra; lo schermo piccolo compare in sovrapposizione solo
   quando serve e poi se ne va. Nelle immagini di prova: vite in alto a sinistra, cubi e stelle in alto a destra. La
   modalità a due schermi resta.
@@ -53,4 +53,4 @@ Le definizioni sono proposte, da confermare con il proprietario.
 - Filmati Full HD convertiti solo sul PC di chi gioca, mai distribuiti.
 - Il gioco si blocca all'avvio se la grafica lo ferma più di circa un secondo: i lavori lunghi vanno su un thread a parte.
 - FSR, NVIDIA Image Scaling e DLSS alla fine (per DLSS va controllata la licenza). La riscrittura completa del motore
-  grafico è l'ultima cosa di tutta la lista.
+  grafico viene appena il gioco è completabile e stabile, prima della 0.3.

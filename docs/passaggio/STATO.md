@@ -1,7 +1,8 @@
 # Stato al 29 dicembre 2026
 
 Fotografia di `main` al commit `a446992`. Versione pubblicata: **0.1.1 beta** (tag `pc-v0.1.1`, commit `d5c9073`).
-Tutti i lavori sono fermi dal 29 dicembre. Aree: [grafica](grafica.md), [launcher](launcher.md), [gioco](gioco.md),
+Dopo questa fotografia sono state unite in `main` le PR 35, 36, 40 e 42 (`fe83165`): dove le tabelle più sotto le danno
+per aperte o da correggere, vale l'ordine dei lavori. Aree: [grafica](grafica.md), [launcher](launcher.md), [gioco](gioco.md),
 [stabilità](stabilita.md), [distribuzione](distribuzione.md).
 
 **Come leggere questo file.** Rami, pull request, compilazioni e codice sono stati ricontrollati su GitHub il 29 dicembre.
@@ -15,12 +16,29 @@ sì del proprietario.
 
 | # | Lavoro | Area | Stato |
 |---|---|---|---|
-| 1 | PR 35: misurare con Kirby fps e CPU per thread, poi unirla | stabilità | in preparazione |
-| 2 | PR 36: portare dentro `main` (con la 35), almeno 3 minuti in un livello in tempo reale, confrontare fps e memoria | stabilità | dopo la 1 |
+| 1 | PR 35: misurare con Kirby fps e CPU per thread, poi unirla | stabilità | misurata con Kirby e unita in `main` il 29 dicembre |
+| 2 | PR 36: meno memoria (con Kirby da 5,5 a 1 GB impegnati, stessi fps) | stabilità | unita in `main` il 29 dicembre; da provare su un PC con poca RAM |
 | 3 | PR 37: provare con Kirby il cambio di stile in partita, controllare il Mac | launcher | dopo la 2 |
-| 4 | Difetti dell'upscaling AI, poi texture HD, schermo unico, 3D | grafica | in attesa |
+| 4 | Difetti dell'upscaling AI, poi schermi 16:9 e 21:9 (nella 0.2), texture HD, schermo unico, 3D | grafica | in attesa |
 | 5 | Storia normale oltre il primo livello, con il proprietario | gioco | in attesa |
 | 6 | Versione 0.2 | distribuzione | dopo le altre |
+| 7 | Motore grafico riscritto da zero | grafica | appena il gioco è completabile e stabile, prima della 0.3 |
+| 8 | Supporto alla versione americana del gioco (richiesto da un giocatore) | gioco | tra le ultime cose |
+
+Ancora da pubblicare anche le versioni per **Linux** e **Mac** (area distribuzione; nella versione intermedia **0.2.5**, dopo la 0.2).
+Il motore si compila e si prova con il nostro programma; con Kirby non sono provate.
+
+**Livelli grafici (0.4):** impostazioni pronte da molto basso a ultra, con più opzioni, perché il gioco vada anche su PC
+modesti e sfrutti quelli potenti.
+
+**Chiusura `0xC0000005` con la finestra ridotta a icona:** causa trovata e corretta (PR 42, unita il 29 dicembre; presente
+anche nella 0.1.1). Non è verificato che sia la stessa della chiusura rara vista in passato.
+
+**Prima della 0.1.2:** controllo di Mac e iPhone su `main` (annullato nelle ultime esecuzioni) e chiave Android.
+
+**Prima versione da pubblicare: 0.1.2**, piccola, dopo i punti 1 e 2 provati con Kirby. Si compila da `main`: comprende menu F1, comandi,
+obiettivi e upscaling AI; i difetti dell'AI vanno scritti nelle note di versione. Prima di compilarla va inserita la
+chiave di firma Android nei secrets (lo fa il proprietario).
 
 Le segnalazioni dei giocatori hanno la precedenza: se ne arriva una urgente, l'ordine cambia.
 

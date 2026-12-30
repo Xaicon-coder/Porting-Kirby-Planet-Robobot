@@ -12,6 +12,7 @@ controlla le immagini di due esecuzioni fatte altrove (planetport/prova_android.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,11 @@ def esegui(programma, dati, cartella, gpu, **altro):
         sys.exit('ERRORE: il programma è uscito con codice %d' % r.returncode)
     if '[lazy]' in r.stdout:
         sys.exit('ERRORE: il traduttore non ha trovato una parte del codice')
+    memoria = re.search(r'\[memory\] at most (\d+) MB committed, (\d+) MB in RAM', r.stdout)
+    if not memoria:
+        sys.exit('ERRORE: il programma non dice quanta memoria ha usato')
+    if int(memoria[1]) > 1500:  # (con la grafica del processore: senza i driver della scheda video)
+        sys.exit('ERRORE: il programma impegna %s MB di memoria' % memoria[1])
     if gpu and gpu != 'sw' and gpu not in r.stdout.lower():
         sys.exit('ERRORE: la grafica %s non è stata usata' % gpu)
     return leggi(cartella, int(ambiente['RECOMP_FRAMES']))

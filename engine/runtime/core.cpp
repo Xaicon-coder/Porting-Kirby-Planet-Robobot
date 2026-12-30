@@ -57,6 +57,8 @@ void rt_exit(int code) {
 #ifdef RECOMP_PGO_GENERATE
     __llvm_profile_write_file();  // (_exit skips the exit handler that writes it)
 #endif
+    const platform::MemoryPeak m = platform::memory_peak();
+    LOG("[memory] at most %llu MB committed, %llu MB in RAM\n", (unsigned long long)(m.committed >> 20), (unsigned long long)(m.ram >> 20));
     _exit(code);
 }
 
@@ -93,21 +95,50 @@ std::string read_cstr(u32 a, size_t max) {
 namespace mem {
 static u32 hle_next = HLE_BASE;
 
+constexpr size_t kSpace = (1ull << 32) + 0x10000;
+#ifdef _WIN32
+// Windows counts committed memory against the PC's RAM plus page file even when nobody touches it, so the guest's
+// 4 GiB are only reserved. What the kernel hands out is committed here; the rest (code, data, a wild access that the
+// reservation is there to absorb) at the first touch, 64 KiB at a time, and reads as zeros like any fresh page.
+// The system does not fault when it writes to a buffer of ours that isn't committed (ReadFile): it fails.
+void commit(u32 base, u32 size) {
+    if (!VirtualAlloc(g_mem + base, size, MEM_COMMIT, PAGE_READWRITE)) FATAL("out of memory (%u MB)\n", size >> 20);
+}
+
+static LONG WINAPI on_first_touch(EXCEPTION_POINTERS *e) {
+    const EXCEPTION_RECORD &r = *e->ExceptionRecord;
+    if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r.NumberParameters < 2 || r.ExceptionInformation[0] > 1)
+        return EXCEPTION_CONTINUE_SEARCH;  // (0 a read, 1 a write; 8 running it)
+    const size_t at = (size_t)r.ExceptionInformation[1] - (size_t)g_mem;
+    if (at >= kSpace) return EXCEPTION_CONTINUE_SEARCH;
+    // (two threads at once are fine: committing a committed page leaves it as it is)
+    return VirtualAlloc(g_mem + (at & ~(size_t)0xFFFF), 0x10000, MEM_COMMIT, PAGE_READWRITE) ? EXCEPTION_CONTINUE_EXECUTION
+                                                                                             : EXCEPTION_CONTINUE_SEARCH;
+}
+#else
+void commit(u32, u32) {}  // (MAP_NORESERVE)
+#endif
+
 void init() {
     // 4 GiB for the guest address space plus a guard so unaligned accesses at the top stay mapped
-    size_t size = (1ull << 32) + 0x10000;
 #ifdef _WIN32
-    // reserved and committed at once; Windows hands out the physical pages only when they are touched
-    void *p = VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    void *p = VirtualAlloc(nullptr, kSpace, MEM_RESERVE, PAGE_READWRITE);
     if (!p)
 #else
-    void *p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    void *p = mmap(nullptr, kSpace, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (p == MAP_FAILED)
 #endif
         FATAL(TARGET_OS_IOS ? "cannot reserve guest memory (an iPhone or iPad needs the app signed with the Extended "
                               "Virtual Addressing capability)\n"
                             : "cannot reserve guest memory\n");
     g_mem = (u8 *)p;
+#ifdef _WIN32
+    AddVectoredExceptionHandler(1, on_first_touch);
+#endif
+    commit(LINEAR_BASE, LINEAR_SIZE);
+    commit(HLE_BASE, HLE_SIZE);
+    commit(VRAM_BASE, VRAM_SIZE);
+    commit(DSP_BASE, 0x20000000 - DSP_BASE);  // and the kernel's pages, the threads' TLS
 }
 
 u32 paddr_to_vaddr(u32 pa) {

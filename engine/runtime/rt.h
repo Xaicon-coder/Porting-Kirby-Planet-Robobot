@@ -60,6 +60,7 @@ constexpr u32 HLE_BASE = 0x1E000000;
 constexpr u32 HLE_SIZE = 0x00800000;
 
 void init();
+void commit(u32 base, u32 size);  // makes guest memory ready for the system's calls too (reading a file into it)
 u32 paddr_to_vaddr(u32 paddr);  // 0 if not mapped
 u8 *paddr_ptr(u32 paddr);
 u32 vaddr_to_paddr(u32 vaddr);
