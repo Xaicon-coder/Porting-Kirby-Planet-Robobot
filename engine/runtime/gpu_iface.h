@@ -2,12 +2,16 @@
 #pragma once
 #include "rt.h"
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace gpu {
+// where the game is, by the files it reads (services/fs.cpp): 1 in a level the scene effects are for, 0 elsewhere,
+// -1 not told (a captured picture)
+inline std::atomic<int> g_scene_place{-1};
 void init();
 void process_command_list(u32 paddr, u32 size_bytes);
 void memory_fill(u32 start_paddr, u32 end_paddr, u32 value, u32 control);

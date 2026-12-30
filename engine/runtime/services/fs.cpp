@@ -11,6 +11,7 @@
 #include <mutex>
 
 #include "../cloud.h"
+#include "../gpu_iface.h"
 #include "../loader.h"
 #include "../service.h"
 #include "../story.h"
@@ -318,6 +319,7 @@ static bool open_romfs() {
     romfs_size = (u64)st.st_size;
     romfs_fd = fd;
     build_romfs_index();
+    gpu::g_scene_place = 0;
     return true;
 }
 
@@ -333,15 +335,28 @@ std::vector<u8> romfs_file(const std::string &path) {
     return {};
 }
 
-static void log_romfs_read(u64 off) {
-    if (!g_verbose) return;
+// Where the game is, for the effects made for one place (gpu::g_scene_place): Planet Robobot reads a room's map as it
+// enters it, and the models of the world and area maps and of the title as it goes back there
+static void romfs_place(const std::string &path) {
+    static const char *const elsewhere[] = {"/map/", "/gfx/WMap/", "/gfx/LvMap/", "/gfx/TitleMenu/", "/lyt/WMap/", "/lyt/TitleMenu/"};
+    static std::string last;
+    const bool in = path.starts_with("/map/Step/Level1/Stage1/");
+    if (!in && std::none_of(std::begin(elsewhere), std::end(elsewhere), [&](const char *p) { return path.starts_with(p); })) return;
+    const std::string where = path.starts_with("/map/") ? path : path.substr(0, path.find('/', 5));
+    if (where != last) LOG("[fs] place: %s\n", where.c_str());
+    last = where;
+    gpu::g_scene_place = in;
+}
+
+static void note_romfs_read(u64 off) {
     auto it = std::upper_bound(romfs_index.begin(), romfs_index.end(), off,
                                [](u64 v, const RomfsFile &f) { return v < f.off; });
     if (it == romfs_index.begin()) return;
     --it;
     static RomfsFile *last;
     if (off < it->off + it->size && &*it != last) {
-        LOG("[fs] romfs: %s%s\n", it->path.c_str(), off == it->off ? "" : " (inside)");
+        romfs_place(it->path);
+        if (g_verbose) LOG("[fs] romfs: %s%s\n", it->path.c_str(), off == it->off ? "" : " (inside)");
         last = &*it;
     }
 }
@@ -430,7 +445,7 @@ struct FileSession : Service {
             u32 dst = ipc[5];
             s64 n;
             if (romfs) {
-                log_romfs_read(base + off);
+                note_romfs_read(base + off);
                 if (off >= size) n = 0;
                 else n = pread(romfs_fd, gptr(dst), (size_t)std::min<u64>(len, size - off), (off_t)(base + off));
                 for (auto &x : romfs_extra)

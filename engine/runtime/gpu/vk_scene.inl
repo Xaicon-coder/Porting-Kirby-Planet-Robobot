@@ -67,6 +67,8 @@ struct {
     std::vector<std::array<u32, 3>> balls;  // the game's shadow volumes: first index, count, place in the batch
     std::map<u64, u64> who;           // characters, by their vertices (MSeg::id): the last batch that showed them to be some
     u64 batches = 0;
+    float amount = 1;                 // of the effects in the picture: 0 none, 1 all (scene_place)
+    std::vector<float> share;         // ... in each of the draws: less on one whose shader has just come
     BufP found;                       // was the last one a scene? (written by the GPU: a picture or two late)
     VkPipeline mat[kVkMatKernels] = {};
     bool mats = false;                // the material maps' shaders are there
@@ -372,17 +374,20 @@ void scene_stamp(VkCommandBuffer cb, u32 k) {
 }
 
 // GPU_LEVEL is for the places the effects were tuned for, and only level 1-1 is so far. The world map, menus, movies and
-// the other levels stay as the game draws them. The place is told by what it is built of: textures of 1-1's ground,
-// pipes and towers (hashes of the game's data, as texture packs name them; none of a character, they go anywhere). All
-// eight are in every picture of 1-1 looked at; a few alone may be elsewhere too, as the map's small models of the place.
-// GPU_SCENE and GPU_ROUND, for tests, hold everywhere.
+// the other levels stay as the game draws them. GPU_SCENE and GPU_ROUND, for tests, hold everywhere.
+// The place is told by the files the game reads (g_scene_place: every room of 1-1 is a file of its own, and so are the
+// maps, the title and the other levels). A room's file may come while the map is still on the screen: the effects wait
+// for the first picture built of 1-1's ground, pipes and towers (hashes of the game's data, as texture packs name them),
+// then stay until another place's file. What is in sight says nothing about leaving: parts of 1-1 show 3 of these.
 constexpr u64 kPlace11[] = {0x9430540f07f90ebe, 0x81381a65c82b28dd, 0xa786cc0adb99e46d, 0x80ee85714f881df4,
                             0x93e25592fa923615, 0x585d5265903c41b8, 0x2ed5e37247bef4eb, 0x40beb156d6f95126};
 constexpr int kPlaceMin = 6;
-bool scene_place(const MBatch &mb) {
+constexpr float kSceneFade = 1.0f / 20;  // (a picture: they come and go in a third of a second, never at once)
+void scene_place(const MBatch &mb) {
     static const bool anywhere = !scene_level() || getenv("GPU_SCENE") || getenv("GPU_ROUND");
-    if (anywhere) return true;
-    static bool was = false;
+    if (anywhere) return;
+    static bool in = false;
+    static float amount = 0;
     u32 found = 0;
     size_t tris = 0;
     for (const MSeg &seg : mb.segs) {
@@ -395,11 +400,16 @@ bool scene_place(const MBatch &mb) {
                 if (t.face[0]->hash == kPlace11[i]) found |= 1u << i;
         }
     }
-    if (tris < 200) return false;  // (not a scene: interface, or the other screen)
-    const bool is = std::popcount(found) >= kPlaceMin;
-    if (is != was) LOG("gpu vulkan: scene effects %s (%d of %zu textures of level 1-1)\n", is ? "on: level 1-1" : "off: another place", std::popcount(found), std::size(kPlace11));
-    return was = is;
+    scene.amount = 0;
+    if (tris < 200) return;  // (not a scene: interface, or the other screen)
+    const int place = g_scene_place.load(std::memory_order_relaxed), seen = std::popcount(found);
+    const bool is = place != 0 && (seen >= kPlaceMin || (in && place > 0));
+    if (is != in) LOG("gpu vulkan: scene effects %s (%d of %zu textures of level 1-1 in sight)\n", is ? "on: level 1-1" : "off: another place", seen, std::size(kPlace11));
+    in = is;
+    // (a captured picture tells no place: at once)
+    scene.amount = amount = place < 0 ? (float)in : std::clamp(amount + (in ? kSceneFade : -kSceneFade), 0.0f, 1.0f);
 }
+bool scene_here() { return scene.amount > 0; }
 
 // which draws of the batch the effects are for
 void scene_begin(const MBatch &mb) {
@@ -407,7 +417,7 @@ void scene_begin(const MBatch &mb) {
     scene.balls.clear();
     scene.active = false;
     scene.timed = scene.q && mb.idx.size() >= 1000 * 3;
-    if (!scene.ok || !scene.fx || !scene_place(mb)) return;
+    if (!scene.ok || !scene.fx || !scene_here()) return;
     u32 tris = 0;
     for (const MSeg &seg : mb.segs)
         if (scene_wants(*seg.ds) && scene.draws.size() < kSceneMax) scene.draws.push_back(&seg), tris += seg.count / 3;
@@ -421,10 +431,11 @@ void scene_begin(const MBatch &mb) {
         }
     scene.active = tris >= 200;
     if (!scene.active) scene.draws.clear();
+    scene.share.assign(scene.draws.size(), scene.amount);
 }
 // is the game's own shadow under the characters replaced?
 bool scene_skips(const DrawState &ds) {
-    return scene.active && (scene.fx & kSceneSoft) && scene_old_shadow(ds) && *(volatile float *)scene.found->p != 0;
+    return scene.active && scene.amount >= 0.5f && (scene.fx & kSceneSoft) && scene_old_shadow(ds) && *(volatile float *)scene.found->p != 0;
 }
 // a draw's place in Scene::on, or -1
 s32 scene_index(const MSeg &seg) {
@@ -483,7 +494,7 @@ void scene_prepare(const RTConfig &rt, u32 H, const MBatch &mb, const SceneBufs 
         for (const auto &b : scene.balls) who |= I.seg[i][2] > b[2];
         if (who && s.id) scene.who[s.id] = scene.batches;
         if (!who && s.id) who = scene.who.count(s.id) != 0;
-        I.seg[i][3] = who;
+        I.seg[i][3] = (u32)who | (u32)lroundf(scene.share[i] * 255) << 1;
         const auto &l = s.ds->light.lights[0];
         for (int k = 0; k < 3; k++) I.dir[i][k] = l.pos[k];
         if (!l.directional) I.dir[i][0] = 0, I.dir[i][1] = 0.87f, I.dir[i][2] = 0.49f;  // (a lamp: from above)
@@ -655,7 +666,8 @@ void scene_worker() {
         job.first->state = 2;
     }
 }
-VkPipeline scene_pipeline(const DrawState &ds) {
+std::unordered_map<const Pipe *, u64> scene_late;  // shaders some draw had to wait for: the batch they came in
+VkPipeline scene_pipeline(const DrawState &ds, float &share) {
     const std::string key = fs_key(ds);
     std::unique_lock<std::mutex> lk(pipe_mtx);
     auto &p = scene_pipes[key];
@@ -675,5 +687,16 @@ VkPipeline scene_pipeline(const DrawState &ds) {
             pipe_cv.notify_all();
         }
     }
-    return p->state == 2 ? p->ps : VK_NULL_HANDLE;
+    if (p->state != 2) {
+        scene_late[p.get()] = 0;
+        return VK_NULL_HANDLE;
+    }
+    // drawn without the effects until now: they come little by little
+    if (const auto l = scene_late.find(p.get()); l != scene_late.end()) {
+        if (!l->second) l->second = scene.batches;
+        const float t = (scene.batches - l->second + 1) * kSceneFade;
+        if (t < 1) share *= t;
+        else scene_late.erase(l);
+    }
+    return p->ps;
 }

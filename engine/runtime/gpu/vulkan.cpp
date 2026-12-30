@@ -2438,7 +2438,8 @@ VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layou
 
 u32 scene_level();   // (vk_scene.inl)
 u32 scene_round();
-bool scene_place(const MBatch &mb);
+void scene_place(const MBatch &mb);
+bool scene_here();
 bool scene_wanted() { return getenv("GPU_SCENE") || scene_level(); }
 
 bool init_device() {
@@ -3164,6 +3165,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         VkPipeline ps;              // pipe's, or its variant with the scene effects
         SceneMat mat;               // (scene effects) its material map
     };
+    scene_place(mb);
     round_begin(mb);
     scene_begin(mb);
     std::vector<Prep> preps;
@@ -3202,7 +3204,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         pr.ps = pipe->ps;
         pr.round = round_draw(seg);
         if (scene.active && (pr.scene = scene_index(seg)) >= 0) {
-            if (const VkPipeline sp = scene_pipeline(ds)) pr.ps = sp;
+            if (const VkPipeline sp = scene_pipeline(ds, scene.share[pr.scene])) pr.ps = sp;
             else pr.scene = -1;  // (still compiling: as the game draws it)
             if (pr.scene >= 0) pr.mat = scene_material(ds);
         }

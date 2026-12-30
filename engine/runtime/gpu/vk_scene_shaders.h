@@ -15,7 +15,7 @@ namespace gpu {
     vec4 view;         // viewport half width, half height, x, y
     vec4 opt;          // target pixels per game pixel, soft shadows on, contact shadows on, shadow map texels
     vec4 target;       // the target's height in game pixels
-    uvec4 on[128];     // x: is this draw of the scene (seen by the game's main camera)? y: its place in the batch; z: is it a character?
+    uvec4 on[128];     // x: is this draw of the scene (seen by the game's main camera)? y: its place in the batch; z: is it a character? w: how much of the effects, 0..255
     uvec4 nballs;      // the characters' shadows: how many
     vec4 ball[16];     // ... centre and size
     uvec4 under[16];   // ... x: place in the batch (what is drawn later is above it: the character itself)
@@ -199,7 +199,7 @@ uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, f
     return uvec4(vec4(sqrt(max(c, 0.0)), a) * 255.0 + 0.5);
 }
 // bent: the surface's normal with the material map's relief
-uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
+uvec4 sc_whole(uvec4 c4, vec3 bent, vec4 mt) {
     const uvec3 c = c4.rgb;
     if (SC.light.w == 0.0 || SC.on[SP.seg].x == 0u) return c4;
     const vec4 q = normalize(v_quat);
@@ -235,6 +235,11 @@ uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
         return sc_rich(c4, mt, normalize(mix(N, Ng, off) + bent - N), Ng, P, flat_, f, dark, who);
     }
     return uvec4(uvec3(vec3(c) * f + 0.5), c4.a);
+}
+float sc_share() { return float(SC.on[SP.seg].w) / 255.0; }
+uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
+    const uvec4 c = sc_whole(c4, bent, mt);
+    return SC.on[SP.seg].w >= 255u ? c : uvec4(mix(vec4(c4), vec4(c), sc_share()) + 0.5);
 }
 )";
 
@@ -304,7 +309,7 @@ void main() {
         bool ok = true;
         for (uint k = 0u; k < kS && ok; k++) ok = here(pick(s, k));
         if (!ok) continue;
-        O.on[s] = uvec4(1u, I.seg[s].z, I.seg[s].w, 0u);
+        O.on[s] = uvec4(1u, I.seg[s].z, I.seg[s].w & 1u, I.seg[s].w >> 1);
         for (uint k = 0u; k < kS; k++) {
             const float w = V(pick(s, k), 3u);
             if (w > 0.0) lo = min(lo, w), hi = max(hi, w);
