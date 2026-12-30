@@ -36,6 +36,17 @@ schermo unico, 3D, schermi larghi.
   paletti appena ondulato, primo tratto dei gomiti quasi dritto. Vista in movimento nelle prime due stanze dell'1-1.
   Non verificati: fps in tempo reale (`RECOMP_DETERMINISTIC` usa un tempo simulato e segna sempre 60: per misurarli va
   tolto), altri personaggi e livelli, altre schede, telefoni, pacchetti di texture, livello di controllo Vulkan. Attenzione: un `return` dentro cicli annidati dello shader fa chiudere il driver NVIDIA.
+- **Motore nuovo, prova di luce, materiali e texture insieme (solo 1-1):** spenta di serie, nessuna voce nel menu. `GPU_LEVEL`
+  da 1 (Molto bassa) a 5 (Ultra) sceglie effetti, ombre e arrotondamento; `GPU_SCENE` e `GPU_ROUND` hanno la precedenza.
+  `GPU_SCENE` è una somma: 1 ombre morbide, 2 contatti, 4 luce calda e cielo, 8 contorni, 16 rimbalzo dal terreno, 32 foschia,
+  64 vetro, 128 mappe di materiale (`gpu/vk_texmat.*`); 255 tutto. Rimbalzo e riflessi leggono l'immagine precedente, ridotta.
+  Costanti regolate sull'1-1. Spenta, l'immagine è identica a prima in tre catture. Tempi della GPU rigiocando il salto dell'1-1
+  (RTX 5070 Ti, risoluzione 5x, MSAA 4x), prima degli ultimi ritocchi: spento 0,19 ms, livelli da 1 a 5: 0,70, 0,85, 1,15,
+  1,56, 2,36 ms. In tempo reale, prime due stanze: tutto acceso (livello 4) 56,5, 59,5 e 59,8 fps medi in tre corse, spento 59,2
+  e 57,9. Un altro programma usava il PC e i cali ci sono anche da spento: la misura va ripetuta a PC libero.
+  Difetti noti: bordo dei paletti ondulato di 1-2 pixel, grana delle ombre sui piedi di Kirby da vicino, giunture del terreno
+  appena visibili, parti in grotta scure, Kirby un po' meno acceso. Non verificati: altri livelli, robot, boss, altre schede,
+  telefoni, interpolazione, livello di controllo Vulkan.
 - **16:9 e 21:9, FSR, NVIDIA Image Scaling, DLSS, riscrittura del motore grafico:** non iniziati.
 
 ## File coinvolti
