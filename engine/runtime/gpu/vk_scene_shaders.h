@@ -32,7 +32,9 @@ layout(set = 0, binding = 21) uniform sampler sc_cmp;
 layout(set = 0, binding = 22) uniform texture2D sc_contact;
 layout(set = 0, binding = 23) uniform texture2D sc_last;  // the last picture, a quarter as large, and its mipmaps
 layout(set = 0, binding = 24) uniform sampler sc_lin;
-// mid: the picture halfway from the last one; kind: 1 glass, 2 adds light, 4 its texture has a material map
+layout(set = 0, binding = 25) uniform texture2D sc_mat;  // the material map (vk_texmat.h)
+layout(set = 0, binding = 26) uniform sampler sc_mats;
+// mid: the picture halfway from the last one; kind: 1 glass, 2 adds light, 4 a texture has a material map, 8 and 16: which
 layout(push_constant) uniform SceneP { layout(offset = 64) uint seg; uint mid; uint kind; } SP;
 float sc_noise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 vec2 sc_disc(int i, int n, float rot) {
@@ -69,11 +71,10 @@ float sc_shadow(vec3 P, vec3 N, vec3 G, float flat_) {
         const vec2 d = sc_disc(i, 32, rot) * rad;
         s += textureLod(sampler2DShadow(sc_map, sc_cmp), vec3(q.xy + d, q.z + clamp(dot(slope, d), -most, 0.0)), 0.0);
     }
-    // on what stands along the light, as leaves do, whatever is close and covers next to nothing (another leaf, seen
-    // edge on) is found by some pixels and missed by others: it fades out
-    const float steep = 1.0 - smoothstep(0.35, 0.6, abs(dot(G, SC.light.xyz)) / max(length(G), 1e-20));
-    const float thin = flat_ * steep * (1.0 - smoothstep(0.4, 1.0, gap));
-    return (1.0 - s / 32.0) * mix(1.0, smoothstep(0.0, 6.0, n), thin);
+    // whatever is close and covers next to nothing (a leaf seen edge on, the hidden rim of a piece of ground) is found by
+    // some pixels and missed by others: it fades out. The edge of anything larger covers half of what is around
+    const float thin = 1.0 - smoothstep(0.6, 1.4, gap);
+    return (1.0 - s / 32.0) * mix(1.0, smoothstep(2.0, 6.5, n), thin);
 }
 // Under the characters. The game marks what a ball around the spot below them touches and darkens it: the same place
 // and size here, fading out instead of ending in a few straight edges.
@@ -121,7 +122,7 @@ vec3 sc_mirror(vec3 P, vec3 R, float rough) {
     const vec3 near_ = sc_picture(P + vec3(R.xy, 0.0) * (-P.z) * 0.22, mix(1.0, 5.0, rough));
     return mix(near_, sky, 0.45);
 }
-uvec4 sc_rich(uvec4 c4, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark) {
+uvec4 sc_rich(uvec4 c4, vec4 mt, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark) {
     const uint fx = SC.fx.x;
     const float w = -P.z;
     const vec3 V = normalize(-P);
@@ -138,7 +139,7 @@ uvec4 sc_rich(uvec4 c4, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark
         if ((fx & 4u) != 0u) {
             // a warm sun and the sky's cool light, around what the game's own light gives to a surface facing the camera
             const float nl = dot(N, SC.light.xyz), sun = smoothstep(-0.15, 1.0, nl) * (1.0 - 0.85 * dark);
-            const vec3 e = vec3(1.20, 1.00, 0.66) * sun + mix(vec3(0.36, 0.30, 0.27), sky * 0.46, 0.5 + 0.5 * N.y);
+            const vec3 e = vec3(1.05, 0.88, 0.60) * sun + mix(vec3(0.36, 0.30, 0.27), sky * 0.46, 0.5 + 0.5 * N.y);
             c *= mix(vec3(1.0), e, here_);
             // and its highlight, broad: no surface is taken for a mirror without a material map
             const vec3 H = normalize(SC.light.xyz + V);
@@ -150,6 +151,17 @@ uvec4 sc_rich(uvec4 c4, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark
             c += here_ * (0.15 + 0.85 * sqrt(max(own, 0.0))) * b * 0.45 * smoothstep(0.55, -0.8, N.y) * (1.0 - 0.6 * dark);
         }
         c *= f * f;
+        if ((SP.kind & 4u) != 0u && mt.b < 0.99) {
+            // what the material map makes shine: the sun's highlight, and a blurred picture of what is around
+            const float rough = mt.b, shine = (1.0 - rough) * here_;
+            const vec3 hue = own / max(max(own.r, max(own.g, own.b)), 0.02), H = normalize(SC.light.xyz + V);
+            const vec3 F0 = mix(vec3(0.04), hue * hue * 0.95, mt.a);
+            const vec3 F = F0 + (max(vec3(0.35 * shine), F0) - F0) * pow(1.0 - nv, 5.0);
+            const float s = sc_ggx(max(dot(N, H), 0.0), max(rough * rough, 0.05)) * max(dot(N, SC.light.xyz), 0.0) * (1.0 - dark);
+            const vec3 R = reflect(-V, N);
+            const vec3 e = last ? sc_mirror(P, R, rough) : vec3(0.3);
+            c = c * (1.0 - 0.6 * mt.a * shine) + shine * F * (e * 1.6 * mix(1.0, 0.3, dark) + min(s, 6.0) * vec3(1.0, 0.92, 0.78) * 0.5) * f;
+        }
         if ((fx & 8u) != 0u) {
             const float r = pow(1.0 - nv, 3.5) * (0.35 + 0.65 * smoothstep(-0.4, 0.7, N.y)) * (1.0 - flat_) * here_;
             c += r * sky * (0.08 + 0.92 * sqrt(max(own, 0.0))) * 0.8;
@@ -176,9 +188,12 @@ uvec4 sc_rich(uvec4 c4, vec3 N, vec3 Ng, vec3 P, float flat_, vec3 f, float dark
     c = mix(c, 0.7 + 0.3 * (1.0 - exp(-(c - 0.7) / 0.3)), greaterThan(c, vec3(0.7)));
     return uvec4(vec4(sqrt(max(c, 0.0)), a) * 255.0 + 0.5);
 }
-uvec4 sc_light(uvec4 c4, vec3 N) {
+// bent: the surface's normal with the material map's relief
+uvec4 sc_light(uvec4 c4, vec3 bent, vec4 mt) {
     const uvec3 c = c4.rgb;
     if (SC.light.w == 0.0 || SC.on[SP.seg].x == 0u) return c4;
+    const vec4 q = normalize(v_quat);
+    const vec3 N = vec3(2.0 * (q.x * q.z + q.w * q.y), 2.0 * (q.y * q.z - q.w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
     const vec3 P = -v_view.xyz, dx = dFdx(P), dy = dFdy(P), G = cross(dx, dy);
     // leaves are flat pieces: their normals stay the same, or turn (for the light's sake) faster than any pipe's
     const float turn = (length(dFdx(N)) + length(dFdy(N))) / max(length(dx) + length(dy), 1e-9);
@@ -195,7 +210,13 @@ uvec4 sc_light(uvec4 c4, vec3 N) {
         dark = max(dark, u);
     }
     if (SC.opt.z > 0.0) f *= mix(vec3(1.0), vec3(0.38, 0.40, 0.50), SC.opt.z * sc_near(P));
-    if ((SC.fx.x & ~3u) != 0u) return sc_rich(c4, N, G / max(length(G), 1e-20), P, flat_, f, dark);
+    if ((SC.fx.x & ~3u) != 0u) {
+        // The game leans some normals far from the surface they are on, one piece of ground unlike the next: its own
+        // light hardly shows it, this one would. There the surface itself counts
+        const vec3 Ng = G * (dot(G, P) > 0.0 ? -1.0 : 1.0) / max(length(G), 1e-20);
+        const float off = smoothstep(0.06, 0.25, 1.0 - dot(N, Ng));
+        return sc_rich(c4, mt, normalize(mix(N, Ng, 0.9 * off) + bent - N), Ng, P, flat_, f, dark);
+    }
     return uvec4(uvec3(vec3(c) * f + 0.5), c4.a);
 }
 )";

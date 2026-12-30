@@ -4,6 +4,7 @@
 // source (gen_fs). Shared by the Metal (metal.mm) and Vulkan (vulkan.cpp) backends.
 #include "gpu/fsgen.h"
 #include "gpu/vk_scene_shaders.h"
+#include "gpu/vk_texmat.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -257,11 +258,13 @@ void gen_lighting(Gen &g, const LightingState &l) {
         "    const float ql = sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);\n"
         "    const float qi = ql > 0.0 ? 1.0 / ql : 0.0;\n"
         "    const float3 qv = q.xyz * qi; const float qw = q.w * qi;\n"
-        "    const float3 normal = sn + cross(qv, cross(qv, sn) + sn * qw) * 2.0;\n"
+        "    %sfloat3 normal = sn + cross(qv, cross(qv, sn) + sn * qw) * 2.0;\n"
         "    const float3 tangent = st + cross(qv, cross(qv, st) + st * qw) * 2.0;\n"
         "    const float3 view = in.view.xyz;\n"
         "    const float vl = length(view); const float3 nv = vl > 0.0 ? view * (1.0 / vl) : view;\n"
-        "    float4 dsum = float4(0, 0, 0, 1), ssum = float4(0, 0, 0, 1);\n");
+        "    float4 dsum = float4(0, 0, 0, 1), ssum = float4(0, 0, 0, 1);\n",
+        g.scene ? "" : "const ");
+    if (g.scene && l.bump_mode != 1) g.f("    if ((SP.kind & 4u) != 0u) normal = mat_normal(normal, -view, sc_uv, sc_mt);\n");
     const char *sc[7] = {"u.lscale0.x", "u.lscale0.y", "u.lscale0.z", "u.lscale0.w",
                          "u.lscale1.x", "u.lscale1.y", "u.lscale1.z"};
     const LutSel *sels[7] = {&l.d0, &l.d1, &l.sp, &l.fr, &l.rb, &l.rg, &l.rr};
@@ -402,7 +405,7 @@ void glsl_resources(Gen &g, const DrawState &ds, const FsOptions &o, bool fetch)
     if (fetch)
         g.f(o.samples > 1 ? "layout(input_attachment_index = 0, set = 0, binding = 14) uniform subpassInputMS dst_in;\n"
                           : "layout(input_attachment_index = 0, set = 0, binding = 14) uniform subpassInput dst_in;\n");
-    if (o.scene) g.f("%s", kVkSceneFS);
+    if (o.scene) g.f("%s%s", vk_mat_normal_glsl(), kVkSceneFS);
     g.scene = o.scene;
 }
 
@@ -579,7 +582,15 @@ std::string gen_fs_body(const DrawState &ds, const FsOptions &opt, bool &hwb_out
         else
             g.f("      tx%d = tou(sv); }\n", i);
     }
-    if (opt.scene) g.f("    float3 sc_n = float3(0, 0, 1);\n");
+    if (opt.scene) {
+        // the material map, with the coordinates of the texture it was made from
+        g.f("    float3 sc_n = float3(0, 0, 1);\n    float2 sc_uv = c0; float4 sc_mt = float4(128.0 / 255.0, 128.0 / 255.0, 1.0, 0.0);\n");
+        for (int i = 0; i < 3; i++)
+            if (ds.need_tex[i] && !ds.tex[i].null_tex)
+                g.f("    if ((SP.kind >> 3 & 3u) == %du) sc_uv = %s%s;\n", i, ds.tex[i].coord == 0 ? "c0" : ds.tex[i].coord == 1 ? "c1" : "c2",
+                    ds.tex[i].type == 3 ? " / tw" : "");
+        g.f("    if ((SP.kind & 4u) != 0u) sc_mt = texture(sampler2D(sc_mat, sc_mats), sc_uv);\n");
+    }
     if (ds.lighting) gen_lighting(g, ds.light);
     // texture combiners
     g.f("    uint4 outc = unpack(u.tevc.x), buf = unpack(u.tevc.y), nxt = unpack(u.tevc.z);\n");
@@ -610,7 +621,7 @@ std::string gen_fs_body(const DrawState &ds, const FsOptions &opt, bool &hwb_out
         g.f("    }\n");
     }
     if (ds.alpha_test) g.f("    { const uint A = outc.a, B = u.misc.z; if (!(%s)) discard_fragment(); }\n", cmp_expr(ds.alpha_func));
-    if (opt.scene) g.f("    outc = sc_light(outc, sc_n);\n");
+    if (opt.scene) g.f("    outc = sc_light(outc, sc_n, sc_mt);\n");
     if (ds.fog)
         g.f("    { const float fi = (%s) * 128.0; const float fl = clamp(floor(fi), 0.0, 127.0); const uint ii = uint(fl);\n"
             "      const float2 fe = fogl[ii]; const float ff = clamp(fe.x + fe.y * (fi - fl), 0.0, 1.0);\n"

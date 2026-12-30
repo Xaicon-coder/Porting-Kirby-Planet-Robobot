@@ -7,9 +7,9 @@
 // shader that also takes away the light they do not get. Models, textures, transparency and the pictures over the
 // scene stay the game's. Off (the default), nothing here runs and the shaders are the same as without it.
 // (4: a warm sun, a cool sky and highlights; 8: light along the outlines; 16: light the ground throws back; 32: haze
-// far away; 64: reflections on glass)
+// far away; 64: reflections on glass; 128: material maps, vk_texmat.h: relief, highlights and reflections on metal)
 constexpr u32 kSceneSoft = 1, kSceneContact = 2, kSceneLight = 4, kSceneRim = 8, kSceneBounce = 16, kSceneHaze = 32,
-              kSceneGlass = 64, kSceneAll = 127, kSceneRich = kSceneAll & ~3u;
+              kSceneGlass = 64, kSceneMats = 128, kSceneAll = 255, kSceneRich = kSceneAll & ~3u;
 constexpr u32 kSceneMax = 128, kSceneBalls = 16, kSceneMapSize = 2048;
 
 struct SceneU {  // VK_SCENE_BLOCK
@@ -45,6 +45,10 @@ struct {
     bool active = false;              // ...and it has enough of them for a scene
     std::vector<std::array<u32, 3>> balls;  // the game's shadow volumes: first index, count, place in the batch
     BufP found;                       // was the last one a scene? (written by the GPU: a picture or two late)
+    VkPipeline mat[kVkMatKernels] = {};
+    bool mats = false;                // the material maps' shaders are there
+    bool mat_light = false;           // (maps as large as the game's textures, not twice)
+    size_t mat_bytes = 0;
     // GPU time (GPU_STATS): setup and shadow map, camera pass and contacts, the batch itself
     VkQueryPool q = VK_NULL_HANDLE;
     u64 qn = 0;
@@ -78,6 +82,105 @@ bool scene_casts(const DrawState &ds) { return scene_opaque(ds) && !ds.alpha_tes
 bool scene_old_shadow(const DrawState &ds) {
     return !ds.lighting && ds.blend && ds.sf_rgb == 8 && ds.df_rgb == 9 && ds.depth_test && !ds.depth_write &&
            !ds.need_tex[0] && !ds.need_tex[1] && !ds.need_tex[2];
+}
+
+// The material maps, one for each texture the scene is drawn with (vk_texmat.h). Made when a texture comes back in a
+// later picture: those the game redraws all the time get none.
+struct SceneMat {
+    const Img *map = nullptr;
+    VkSampler sampler = VK_NULL_HANDLE;
+    u32 unit = 0;
+};
+struct SceneMap {
+    ImgP map;
+    bool done = false;
+    u32 seen = 0;
+    u64 first = 0, last = 0;
+};
+constexpr size_t kSceneMatBytes = 128u << 20;
+std::unordered_map<u64, SceneMap> &scene_maps = *new std::unordered_map<u64, SceneMap>;
+u32 scene_wrap(u32 w) { return w == 2 || w == 6 || w == 7 ? 1u : w == 3 ? 2u : 0u; }  // (as addr_mode)
+VkSampler scene_map_sampler(u32 s, u32 t) {
+    static VkSampler made[3][3] = {};
+    VkSampler &r = made[s][t];
+    if (!r) {
+        constexpr VkSamplerAddressMode m[3] = {VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_REPEAT,
+                                               VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
+        VkSamplerCreateInfo ci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        ci.magFilter = ci.minFilter = VK_FILTER_LINEAR;
+        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        ci.maxLod = VK_LOD_CLAMP_NONE;
+        ci.addressModeU = m[s], ci.addressModeV = m[t], ci.addressModeW = m[0];
+        ci.anisotropyEnable = aniso > 1;
+        ci.maxAnisotropy = (float)aniso;
+        VK_CHECK(vkCreateSampler(dev, &ci, nullptr, &r));
+    }
+    return r;
+}
+const SceneMap *scene_map(const TexUnitState &t) {
+    const TexEntry *e = t.face[0];
+    if (!e || e->lv.empty() || e->lv[0].data.empty() || e->pack || t.surf) return nullptr;
+    const u32 ws = scene_wrap(t.wrap_s), wt = scene_wrap(t.wrap_t);
+    SceneMap &m = scene_maps[e->hash * 9 + ws * 3 + wt];
+    if (!m.seen++) m.first = flush_no;
+    m.last = flush_no;
+    if (m.done || m.first == flush_no) return m.map ? &m : nullptr;
+    m.done = true;
+    VkMatPush p = vk_mat_push(e->lv[0].data.data(), e->w, e->h, e->fmt, scene.mat_light);
+    if (p.kind == kVkMatNone) return nullptr;
+    p.wrap_s = ws, p.wrap_t = wt;
+    u32 levels = 1;
+    while (std::max(p.dw, p.dh) >> levels) levels++;
+    const size_t bytes = (size_t)p.dw * p.dh * 4 * 4 / 3;
+    if (scene.mat_bytes + bytes > kSceneMatBytes) return nullptr;
+    scene.mat_bytes += bytes;
+    ImgP src = make_img(e->w, e->h, VK_FORMAT_R8G8B8A8_UNORM, 1, kTexUsage);
+    upload_levels(e, 1, *src);
+    m.map = make_img(p.dw, p.dh, VK_FORMAT_R8G8B8A8_UNORM, levels, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
+    VkCommandBuffer cb = rec();
+    const VkMatPush whole = p;
+    for (u32 l = 0; l < levels; l++) {
+        barrier(cb);
+        if (l) {
+            p.sw = p.dw, p.sh = p.dh;
+            p.dw = std::max(whole.dw >> l, 1u), p.dh = std::max(whole.dh >> l, 1u);
+        }
+        const VkDescriptorImageInfo a{VK_NULL_HANDLE, l ? level_view(*m.map, l - 1) : src->view, VK_IMAGE_LAYOUT_GENERAL},
+            b{VK_NULL_HANDLE, level_view(*m.map, l), VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet w[2];
+        for (u32 k = 0; k < 2; k++) {
+            w[k] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w[k].dstBinding = k;
+            w[k].descriptorCount = 1;
+            w[k].descriptorType = k ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+            w[k].pImageInfo = k ? &b : &a;
+        }
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, scene.mat[l ? kVkMatDown : kVkMatMake]);
+        vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_COMPUTE, tf_layout, 0, 2, w);
+        vkCmdPushConstants(cb, tf_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+        vkCmdDispatch(cb, (p.dw + 7) / 8, (p.dh + 7) / 8, 1);
+    }
+    barrier(cb);
+    if (g_stats) LOG("gpu vulkan: material map %ux%u of a %ux%u texture, kind %u\n", whole.dw, whole.dh, e->w, e->h, whole.kind);
+    return &m;
+}
+SceneMat scene_material(const DrawState &ds) {
+    SceneMat r;
+    if (!scene.mats || !(scene.fx & kSceneMats) || !ds.lighting) return r;
+    for (u32 k = 0; k < 3; k++) {
+        const TexUnitState &t = ds.tex[k];
+        if (!ds.need_tex[k] || t.null_tex) continue;
+        if (t.type != 0 && t.type != 3) break;
+        const SceneMap *m = scene_map(t);
+        // (a second texture may be painted over the first through a mask, which its map would not know: only the first's,
+        // or the next one when the first is thrown on the surface, as light and shadows are)
+        if (m) {
+            r = {m->map.get(), scene_map_sampler(scene_wrap(t.wrap_s), scene_wrap(t.wrap_t)), k};
+            break;
+        }
+        if (t.type != 3) break;
+    }
+    return r;
 }
 
 VkPipeline scene_gfx(const char *vs_src, const char *fs_src, VkFormat color, bool bias) {
@@ -179,6 +282,9 @@ void scene_init() {
             {18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, C, nullptr}},
            scene.sky_dsl, scene.sky_layout);
     scene.sky = make_kernel(kVkSceneSky, "scene sky", scene.sky_layout);
+    scene.mats = tf_ok;
+    for (int k = 0; k < kVkMatKernels && scene.mats && (scene.fx & kSceneMats); k++)
+        scene.mats = (scene.mat[k] = make_kernel(vk_mat_glsl((VkMatKernel)k), "material map", tf_layout)) != VK_NULL_HANDLE;
     scene.setup = make_kernel(kVkSceneSetup, "scene setup", scene.setup_layout);
     scene.contact = make_kernel(kVkSceneContact, "contact shadows", scene.contact_layout);
     scene.smooth = make_kernel(kVkSceneSmooth, "contact shadows (smoothing)", scene.contact_layout);
@@ -205,8 +311,8 @@ void scene_init() {
         barrier(cb);
     }
     std::string on;
-    const char *const names[] = {"soft shadows", "contact shadows", "light", "outlines", "bounced light", "haze", "glass"};
-    for (u32 i = 0; i < 7; i++)
+    const char *const names[] = {"soft shadows", "contact shadows", "light", "outlines", "bounced light", "haze", "glass", "materials"};
+    for (u32 i = 0; i < 8; i++)
         if (scene.fx >> i & 1) on += std::string(on.empty() ? " " : ", ") + names[i];
     LOG("gpu vulkan: scene effects %s:%s\n", scene.ok ? "on" : "unavailable", on.c_str());
 }

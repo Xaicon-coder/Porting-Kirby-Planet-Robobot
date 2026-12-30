@@ -50,6 +50,7 @@
 #include "gpu/vk_texai.h"
 #include "gpu/vk_round_shaders.h"
 #include "gpu/vk_scene_shaders.h"
+#include "gpu/vk_texmat.h"
 #include "gpu/vk_texnet.h"
 #include "gpu/vsblob.h"
 #include "loader.h"
@@ -2697,13 +2698,13 @@ bool init_device() {
         VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &v_layout));
     }
     {
-        VkDescriptorSetLayoutBinding b[25];
-        const u32 nb = scene_wanted() ? 25 : 19;  // (19 to 24: the scene effects, vk_scene.inl)
+        VkDescriptorSetLayoutBinding b[27];
+        const u32 nb = scene_wanted() ? 27 : 19;  // (19 to 26: the scene effects, vk_scene.inl)
         for (u32 i = 0; i < nb; i++) {
             VkDescriptorType t = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             if (i == 0 || i == 19) t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             else if (i <= 2 || (i >= 15 && i <= 18)) t = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            else if ((i >= 6 && i <= 8) || i == 21 || i == 24) t = VK_DESCRIPTOR_TYPE_SAMPLER;
+            else if ((i >= 6 && i <= 8) || i == 21 || i == 24 || i == 26) t = VK_DESCRIPTOR_TYPE_SAMPLER;
             else if (i == 14) t = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
             b[i] = {i, t, 1, (VkShaderStageFlags)(i >= 15 && i <= 18 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
             if (i == 19) b[i].stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
@@ -3158,6 +3159,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         s32 scene = -1;             // (scene effects) its place among the scene's draws
         const RoundPush *round;     // (model rounding) its finer triangles
         VkPipeline ps;              // pipe's, or its variant with the scene effects
+        SceneMat mat;               // (scene effects) its material map
     };
     round_begin(mb);
     scene_begin(mb);
@@ -3199,6 +3201,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         if (scene.active && (pr.scene = scene_index(seg)) >= 0) {
             if (const VkPipeline sp = scene_pipeline(ds)) pr.ps = sp;
             else pr.scene = -1;  // (still compiling: as the game draws it)
+            if (pr.scene >= 0) pr.mat = scene_material(ds);
         }
         pr.fetch = fetch;
         st_fetch += fetch;
@@ -3475,9 +3478,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                            {(u32)ds.clip_enable, mid && pr.moves ? 1u : 0u, pr.from, 0}};
         vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof vd, &vd);
         // the draw's resources
-        VkWriteDescriptorSet w[25];
+        VkWriteDescriptorSet w[27];
         VkDescriptorBufferInfo bi[8];
-        VkDescriptorImageInfo ii[17];
+        VkDescriptorImageInfo ii[19];
         u32 nw = 0, nb = 0, nim = 0;
         auto put_buf = [&](u32 binding, VkDescriptorType t, VkBuffer b, VkDeviceSize off, VkDeviceSize range) {
             bi[nb] = {b, off, range};
@@ -3520,7 +3523,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
             put_img(22, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.ao2->view, VK_NULL_HANDLE);
             put_img(23, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.last ? scene.last->view : black->view, VK_NULL_HANDLE);
             put_img(24, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, scene.linear);
-            const u32 fp[4] = {(u32)pr.scene, mid ? 1u : 0u, scene_kind(ds), 0};
+            put_img(25, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pr.mat.map ? pr.mat.map->view : black->view, VK_NULL_HANDLE);
+            put_img(26, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, pr.mat.map ? pr.mat.sampler : scene.linear);
+            const u32 fp[4] = {(u32)pr.scene, mid ? 1u : 0u, scene_kind(ds) | (pr.mat.map ? 4u | pr.mat.unit << 3 : 0u), 0};
             vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(VsDraw), sizeof fp, fp);
         }
         vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, nw, w);
