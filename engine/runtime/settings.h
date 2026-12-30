@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "mods.h"
 #include "platform.h"
 
 #include "rt.h"
@@ -54,6 +55,7 @@ struct Settings {
     bool launcher_sounds = true;
     bool launcher_motion = true;  // its background moves
     int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
+    std::vector<std::string> mods_on;  // the mods turned on, "mod.<name>=1" (mods.h; applies at launch)
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
     bool goal_notices = true;      // achievements show a notice (goals.h)
@@ -66,6 +68,12 @@ extern Settings g_settings;
 void settings_load();  // also exports the launch-time settings to the GPU backend's environment variables
 void settings_save();
 void settings_export();  // the launch-time settings again, after a change before the GPU backend starts
+
+// The player's mods (mods.h), for the launcher: what is in their folder, whether each is on, and its warnings. A change
+// applies when the game next starts.
+std::string mods_folder();                              // <save dir>/<title id>/mods (it may not exist yet)
+std::vector<mods::Mod> mods_list();                     // in alphabetical order
+void mods_turn(const std::string &name, bool on);       // and saves the settings
 
 // Save management (the menu's Saves page): the game's save data is <save root>/savedata and extdata/.
 struct SaveBackup {

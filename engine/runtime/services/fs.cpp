@@ -12,7 +12,9 @@
 
 #include "../cloud.h"
 #include "../loader.h"
+#include "../mods.h"
 #include "../service.h"
+#include "../settings.h"
 #include "../story.h"
 #include "services.h"
 
@@ -202,21 +204,43 @@ static std::vector<RomfsFile> romfs_index;
 // level in place of World 1-1 when testing.
 struct RomfsPatch { u64 at; u8 bytes[16]; };
 static std::vector<RomfsPatch> romfs_patches;
-// RECOMP_ROMFS_REPLACE="<path>=<host file>,...": serve a host file in place of a RomFS file (for mods and tests).
-// Its data is placed past the end of the image, where reads are redirected to the host file.
-struct RomfsExtra { u64 off, size; int fd; };
-static std::vector<RomfsExtra> romfs_extra;
+// The player's mods (mods.h) and RECOMP_ROMFS_REPLACE="<path>=<host file>,..." (for tests; it wins over the mods):
+// every read of the RomFS goes through this image of it.
+static mods::Image romfs_image;
+static void open_romfs_image() {
+    mods::Scan scan = mods::scan(mods_folder(), g_game.program_id, g_settings.mods_on);
+    if (const char *rp = getenv("RECOMP_ROMFS_REPLACE")) {
+        std::string spec = rp;
+        for (size_t pos = 0; pos < spec.size();) {
+            size_t e = spec.find(',', pos);
+            std::string item = spec.substr(pos, e == std::string::npos ? std::string::npos : e - pos);
+            pos = e == std::string::npos ? spec.size() : e + 1;
+            size_t eq = item.find('=');
+            if (eq == std::string::npos) {
+                LOG("[fs] romfs replace: cannot use '%s'\n", item.c_str());
+                continue;
+            }
+            const std::string path = item.substr(0, eq);
+            std::erase_if(scan.files, [&](const mods::File &f) { return f.path == path; });
+            scan.files.push_back({path, item.substr(eq + 1), "RECOMP_ROMFS_REPLACE"});
+        }
+    }
+    romfs_image.open([](u64 off, void *buf, size_t n) { return (int64_t)pread(romfs_fd, buf, n, (off_t)off); }, romfs_size,
+                     scan.files, scan.log);
+    for (const std::string &line : scan.log) LOG("%s\n", line.c_str());
+    romfs_size = romfs_image.size();
+}
 
 static void build_romfs_index() {
     std::vector<u8> hdr(0x28);
-    if (pread(romfs_fd, hdr.data(), 0x28, 0) != 0x28) return;
+    if (romfs_image.read(0, hdr.data(), 0x28) != 0x28) return;
     auto u32at = [](const std::vector<u8> &b, size_t o) { u32 v; memcpy(&v, &b[o], 4); return v; };
     u32 dmeta_off = u32at(hdr, 0x0C), dmeta_len = u32at(hdr, 0x10);
     u32 fmeta_off = u32at(hdr, 0x1C), fmeta_len = u32at(hdr, 0x20);
     u32 data_off = u32at(hdr, 0x24);
     std::vector<u8> dm(dmeta_len), fm(fmeta_len);
-    if (pread(romfs_fd, dm.data(), dmeta_len, dmeta_off) != (ssize_t)dmeta_len) return;
-    if (pread(romfs_fd, fm.data(), fmeta_len, fmeta_off) != (ssize_t)fmeta_len) return;
+    if (romfs_image.read(dmeta_off, dm.data(), dmeta_len) != (int64_t)dmeta_len) return;
+    if (romfs_image.read(fmeta_off, fm.data(), fmeta_len) != (int64_t)fmeta_len) return;
     auto name = [](const std::vector<u8> &b, size_t o, u32 len) {
         std::string s;
         for (u32 i = 0; i + 1 < len; i += 2) s += (char)b[o + i];
@@ -237,42 +261,6 @@ static void build_romfs_index() {
         }
     };
     walk(0, "");
-    if (const char *rp = getenv("RECOMP_ROMFS_REPLACE")) {
-        std::map<std::string, u32> entry;
-        std::function<void(u32, std::string)> walk2 = [&](u32 d, std::string path) {
-            for (u32 f = u32at(dm, d + 12); f != 0xFFFFFFFF; f = u32at(fm, f + 4))
-                entry[path + "/" + name(fm, f + 32, u32at(fm, f + 28))] = f;
-            for (u32 c = u32at(dm, d + 8); c != 0xFFFFFFFF; c = u32at(dm, c + 4))
-                walk2(c, path + "/" + name(dm, c + 24, u32at(dm, c + 20)));
-        };
-        walk2(0, "");
-        u64 end = (romfs_size + 0xFFF) & ~0xFFFull;
-        std::string spec = rp;
-        for (size_t pos = 0; pos < spec.size();) {
-            size_t e = spec.find(',', pos);
-            std::string item = spec.substr(pos, e == std::string::npos ? std::string::npos : e - pos);
-            pos = e == std::string::npos ? spec.size() : e + 1;
-            size_t eq = item.find('=');
-            auto it = eq == std::string::npos ? entry.end() : entry.find(item.substr(0, eq));
-            int fd = eq == std::string::npos ? -1 : open(item.substr(eq + 1).c_str(), O_RDONLY);
-            if (it == entry.end() || fd < 0) {
-                LOG("[fs] romfs replace: cannot use '%s'\n", item.c_str());
-                continue;
-            }
-            struct stat st;
-            fstat(fd, &st);
-            romfs_extra.push_back({end, (u64)st.st_size, fd});
-            RomfsPatch p;
-            p.at = fmeta_off + it->second + 8;
-            u64 fo = end - data_off, sz = (u64)st.st_size;
-            memcpy(p.bytes, &fo, 8);
-            memcpy(p.bytes + 8, &sz, 8);
-            romfs_patches.push_back(p);
-            LOG("[fs] romfs replace: %s <- %s\n", it->first.c_str(), item.substr(eq + 1).c_str());
-            end = (end + sz + 0xFFF) & ~0xFFFull;
-        }
-        romfs_size = end;
-    }
     if (const char *sw = getenv("RECOMP_ROMFS_SWAP")) {
         std::map<std::string, u32> entry;  // path -> offset of its file metadata entry
         std::function<void(u32, std::string)> walk2 = [&](u32 d, std::string path) {
@@ -317,6 +305,7 @@ static bool open_romfs() {
     fstat(fd, &st);
     romfs_size = (u64)st.st_size;
     romfs_fd = fd;
+    open_romfs_image();
     build_romfs_index();
     return true;
 }
@@ -327,7 +316,7 @@ std::vector<u8> romfs_file(const std::string &path) {
     for (const auto &f : romfs_index)
         if (f.path == path) {
             std::vector<u8> d(f.size);
-            if (pread(romfs_fd, d.data(), f.size, (off_t)f.off) != (ssize_t)f.size) return {};
+            if (romfs_image.read(f.off, d.data(), f.size) != (int64_t)f.size) return {};
             return d;
         }
     return {};
@@ -432,11 +421,7 @@ struct FileSession : Service {
             if (romfs) {
                 log_romfs_read(base + off);
                 if (off >= size) n = 0;
-                else n = pread(romfs_fd, gptr(dst), (size_t)std::min<u64>(len, size - off), (off_t)(base + off));
-                for (auto &x : romfs_extra)
-                    if (base + off >= x.off && base + off < x.off + x.size)
-                        n = pread(x.fd, gptr(dst), (size_t)std::min<u64>(len, x.off + x.size - base - off),
-                                  (off_t)(base + off - x.off));
+                else n = romfs_image.read(base + off, gptr(dst), (size_t)std::min<u64>(len, size - off));
                 for (auto &p : romfs_patches)
                     for (u32 i = 0; i < 16; i++)
                         if (p.at + i >= base + off && p.at + i < base + off + (u64)std::max<s64>(n, 0))
