@@ -712,6 +712,17 @@ std::vector<Riga> righe(int scheda) {
                                                               "A gentle filter that does not bring out compression artefacts. Off: as on the 3DS.")));
             r.back().riavvio = true;
         }
+        {
+            const char *const livelli[] = {T("Spenta", "Off"), T("Molto bassa", "Very low"), T("Bassa", "Low"), T("Media", "Medium"), T("Alta", "High"), "Ultra"};
+            Riga n;
+            n.nome = T("Grafica nuova (sperimentale)", "New graphics (experimental)");
+            n.valore = livelli[std::clamp(s.new_graphics, 0, 5)];
+            n.nota = T("Per ora funziona solo nel livello 1-1. Richiede una scheda video potente.",
+                       "For now it only works in level 1-1. It needs a powerful graphics card.");
+            n.cambia = [](int d) { ruota(g_settings.new_graphics, {0, 1, 2, 3, 4, 5}, d); };
+            n.riavvio = true;
+            r.push_back(n);
+        }
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));

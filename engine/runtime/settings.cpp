@@ -106,6 +106,7 @@ void settings_load() {
     num("launcher", s.launcher);
     num("launcher_sounds", s.launcher_sounds);
     num("launcher_motion", s.launcher_motion);
+    num("new_graphics", s.new_graphics);
     num("updates", s.updates);
     for (int i = 0; i < BIND_COUNT; i++) num((std::string("key_") + kBindNames[i]).c_str(), s.key[i]);
     for (int i = 0; i < BIND_BUTTONS; i++) num((std::string("pad_") + kBindNames[i]).c_str(), s.pad[i]);
@@ -132,10 +133,17 @@ void settings_load() {
 
 void settings_export() {
     // the GPU backend reads these once at startup; an environment variable given at launch wins
-    static const bool own_msaa = getenv("GPU_MSAA"), own_aniso = getenv("GPU_ANISO"), own_video = getenv("GPU_TF_VIDEO");
-    if (!own_msaa) setenv("GPU_MSAA", std::to_string(g_settings.msaa).c_str(), 1);
-    if (!own_aniso) setenv("GPU_ANISO", std::to_string(g_settings.aniso).c_str(), 1);
-    if (!own_video) setenv("GPU_TF_VIDEO", g_settings.video_upscaling ? "1" : "0", 1);
+    // (a restarted game inherits them: the mark tells them apart from the ones given at launch)
+    auto own = [](const char *name) { return getenv(name) && !getenv((std::string(name) + "_SAVED").c_str()); };
+    static const bool own_msaa = own("GPU_MSAA"), own_aniso = own("GPU_ANISO"), own_video = own("GPU_TF_VIDEO"), own_level = own("GPU_LEVEL");
+    auto put = [](const char *name, const std::string &value) {
+        setenv(name, value.c_str(), 1);
+        setenv((std::string(name) + "_SAVED").c_str(), "1", 1);
+    };
+    if (!own_msaa) put("GPU_MSAA", std::to_string(g_settings.msaa));
+    if (!own_aniso) put("GPU_ANISO", std::to_string(g_settings.aniso));
+    if (!own_video) put("GPU_TF_VIDEO", g_settings.video_upscaling ? "1" : "0");
+    if (!own_level) put("GPU_LEVEL", std::to_string(std::clamp(g_settings.new_graphics, 0, 5)));  // (0: off)
 }
 
 void settings_save() {
@@ -153,7 +161,7 @@ void settings_save() {
       << "\ntexture_graphics=" << s.tex_filter << "\ntexture_packs=" << s.texture_packs << "\ntexture_size=" << s.texture_size << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nmotion=" << s.motion << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
-      << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
+      << "\nlauncher_motion=" << s.launcher_motion << "\nnew_graphics=" << s.new_graphics << "\nupdates=" << s.updates
       << "\ngoal_notices=" << s.goal_notices << "\nstory=" << s.story << "\nstory_choice=" << s.story_choice << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";

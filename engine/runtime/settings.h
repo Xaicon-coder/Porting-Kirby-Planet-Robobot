@@ -20,6 +20,7 @@ struct Settings {
     int scale = 0;          // internal resolution: 0 auto (from the window), 1-9 (up to gpu::max_scale)
     int fps = 60;           // 120: a picture in between the game's own ones, on displays fast enough for it
     bool vsync = true;      // presents wait for the display's refresh
+    int new_graphics = 0;   // the new engine, a test on Robobot's 1-1: 0 off, 1 very low to 5 ultra (GPU_LEVEL; applies at launch)
     bool low_delay = false; // the controls' delay before all: no vsync, no pictures in between, each one shown once ready
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
     int aniso = 16;         // max anisotropy: 1 (off), 2, 4, 8, 16 (applies at launch)

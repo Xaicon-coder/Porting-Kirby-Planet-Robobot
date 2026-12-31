@@ -180,7 +180,7 @@ std::string goals_count() { return std::to_string(goals::earned_count()) + " / "
 bool story_pending() { return story::available() && g_settings.story != story::active(); }
 bool restart_pending() {
     const Settings &s = g_settings;
-    return s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling;
+    return s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling || s.new_graphics != at_launch.new_graphics;
 }
 
 void restart_for_graphics() {

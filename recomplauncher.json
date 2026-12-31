@@ -76,6 +76,19 @@
       "defaults": { "texture_graphics": "0", "texture_size": "4", "texture_packs": "0" }
     },
     {
+      "id": "new-graphics", "label": "New graphics (experimental)", "group": "Graphics",
+      "help": "For now it only works in level 1-1. It needs a powerful graphics card.",
+      "choices": [
+        { "label": "Off", "set": { "new_graphics": "0" } },
+        { "label": "Very low", "set": { "new_graphics": "1" } },
+        { "label": "Low", "set": { "new_graphics": "2" } },
+        { "label": "Medium", "set": { "new_graphics": "3" } },
+        { "label": "High", "set": { "new_graphics": "4" } },
+        { "label": "Ultra", "set": { "new_graphics": "5" } }
+      ],
+      "defaults": { "new_graphics": "0" }
+    },
+    {
       "id": "vsync", "label": "Vertical sync", "group": "Graphics",
       "help": "On avoids tearing. Off takes a little delay off the controls.",
       "choices": [{ "label": "Off", "set": { "vsync": "0" } }, { "label": "On", "set": { "vsync": "1" } }],
