@@ -8,7 +8,7 @@ schermo unico, 3D, schermi larghi.
 - **Upscaling AI:** in `main` (PR 32), non ancora pubblicato. Con Kirby circa 60 fps nel menu e all'inizio del primo livello,
   con circa 1 GB in più di memoria video. Non provati: resto del gioco, altre schede, rete leggera.
 - **Difetti dell'AI:** corretti nel motore contorni, righe sottili, macchioline e ombre; con Kirby titolo, mappa e inizio del
-  primo livello sono vicini all'originale, con gli stessi fps di prima. Restano un po' tondi i triangoli in basso della
+  primo livello sono vicini all'originale, fps invariati con la prima correzione, non rimisurati con l'ultima. Restano un po' tondi i triangoli in basso della
   freccia nel livello 1-1. Non ricontrollata la roccia. Aperti uno stacco tra due pezzi di terreno e scatti fino a 194 ms
   nelle scene della storia. Le lettere spigolose nei pulsanti della pausa sono il carattere del gioco: non passano dall'AI
   ma da `vk_texnet`; con l'AI grande vengono peggio (alcune sfocate, altre nitide).

@@ -37,11 +37,15 @@ FramebufferInfo gsp_framebuffer(int screen);  // what the LCD shows (any thread)
 void gsp_vblank();                             // (host thread, lock not held) VBlank interrupts
 void gsp_process_gx();                         // (GPU/host thread) run queued GX commands
 bool gsp_gx_pending();
+bool gsp_gx_idle();  // no GX command queued or being carried out
+// the picture that the game has asked to show at the next VBlank; false: none yet
+bool gsp_next_framebuffer(int screen, FramebufferInfo &f);
 struct GxStats { u64 cmdlists, gpu_ns, transfers; };
 extern GxStats gx_stats;
 // hid
 // (host thread, lock not held) sx, sy: the second circle pad (the host's right stick), -0x7FF..0x7FF, up positive
-void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx, s16 sy);
+// extra: a reading besides the regular ones (234 a second), so that a change reaches the game at once
+void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx, s16 sy, bool extra = false);
 bool hid_motion_on();  // the game reads the accelerometer or the gyroscope
 // ir (lock held): the Circle Pad Pro's state, sent to the game at the polling period it asked for
 void ir_poll(u32 buttons, s16 sx, s16 sy);

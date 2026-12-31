@@ -18,24 +18,34 @@ sì del proprietario.
 |---|---|---|---|
 | 1 | PR 35: misurare con Kirby fps e CPU per thread, poi unirla | stabilità | misurata con Kirby e unita in `main` il 29 dicembre |
 | 2 | PR 36: meno memoria (con Kirby da 5,5 a 1 GB impegnati, stessi fps) | stabilità | unita in `main` il 29 dicembre; da provare su un PC con poca RAM |
-| 3 | PR 37: provare con Kirby il cambio di stile in partita, controllare il Mac | launcher | dopo la 2 |
-| 4 | Difetti dell'upscaling AI, poi schermi 16:9 e 21:9 (nella 0.2), texture HD, schermo unico, 3D | grafica | in attesa |
+| 3 | PR 37: stile grafico (cambio provato con Kirby da menu e launcher) | launcher | unita in `main` il 29 dicembre; Mac non verificato |
+| 4 | Difetti dell'upscaling AI, poi schermi 16:9 e 21:9 (nella 0.2), texture HD, schermo unico, 3D | grafica | difetti dell'AI corretti e uniti in `main` il 30 dicembre (fps finali non rimisurati); texture HD in corso, il resto in attesa |
 | 5 | Storia normale oltre il primo livello, con il proprietario | gioco | in attesa |
 | 6 | Versione 0.2 | distribuzione | dopo le altre |
-| 7 | Motore grafico riscritto da zero | grafica | appena il gioco è completabile e stabile, prima della 0.3 |
+| 7 | Motore grafico nuovo | grafica | **anticipato il 30 dicembre: subito dopo la 0.1.2**, prima di schermi larghi, 3D e mod. Si comincia con una prova sull'inizio del livello 1-1 (ombre morbide, luce per pixel, ombre di contatto, bordi lisci); il resto si riscrive solo se la prova convince il proprietario |
 | 8 | Supporto alla versione americana del gioco (richiesto da un giocatore) | gioco | tra le ultime cose |
+| 9 | Niente scatti e meno ritardo dei comandi (chiesto dal proprietario il 30 dicembre) | stabilità | **priorità alta, accanto al motore nuovo.** Shader preparati al primo avvio con una schermata di caricamento, e uno shader generico di riserva per quelli mai visti; ritardo tra tasto e immagine da misurare e poi ridurre |
 | 10 | Icone dei tasti secondo il controller collegato: ✕ ○ □ △ con PlayStation, A B X Y con Xbox, e così per gli altri (chiesto dal proprietario il 30 dicembre) | launcher e grafica | da fare, non iniziato |
 
 Ancora da pubblicare anche le versioni per **Linux** e **Mac** (area distribuzione; nella versione intermedia **0.2.5**, dopo la 0.2).
 Il motore si compila e si prova con il nostro programma; con Kirby non sono provate.
 
-**Livelli grafici (0.4):** impostazioni pronte da molto basso a ultra, con più opzioni, perché il gioco vada anche su PC
-modesti e sfrutti quelli potenti.
+**Ottimizzazione e impostazioni (dalla 0.2, richiesta del proprietario):** chiunque deve poter giocare. Oggi i livelli sono
+quattro (Leggera, Equilibrata, Alta, Massima) e il più basso parte da 2×. Nella 0.2: Molto bassa (1×, senza bordi levigati,
+filtro e AI spenti), Bassa, Media, Alta e Ultra; scelta automatica al primo avvio secondo la scheda video; ogni voce anche
+regolabile da sola, con scritto quanto pesa. Si misura su una scheda integrata prima di scegliere cosa ottimizzare.
+Nella 0.4 resta la versione leggera per dispositivi vecchi.
+
+**Mod e texture personalizzate (0.2):** i pacchetti di texture sono nella PR 41 (issue 29); le mod che sostituiscono i file
+del gioco sono da fare (issue 38). Nessuna mod o immagine viene inclusa: le mette il giocatore.
+Si trovano e si condividono su GameBanana (pagina del gioco 6912, 35 mod il 30 dicembre), non nel nostro repository, perché
+di solito contengono file del gioco. Tre modi per arrivarci: la scheda Mods di Recomp Launcher (chiave `mods` di
+`recomplauncher.json`), un elenco leggero nel nostro launcher, e nel menu F1 acceso/spento per tutti.
 
 **Chiusura `0xC0000005` con la finestra ridotta a icona:** causa trovata e corretta (PR 42, unita il 29 dicembre; presente
 anche nella 0.1.1). Non è verificato che sia la stessa della chiusura rara vista in passato.
 
-**Prima della 0.1.2:** controllo di Mac e iPhone su `main` (annullato nelle ultime esecuzioni) e chiave Android.
+**Prima della 0.1.2:** chiave Android e prova del pacchetto finale con Kirby. Mac e iPhone sono riusciti su `main` (`9a08139`, PR 43).
 
 **Prima versione da pubblicare: 0.1.2**, piccola, dopo i punti 1 e 2 provati con Kirby. Si compila da `main`: comprende menu F1, comandi,
 obiettivi e upscaling AI; i difetti dell'AI vanno scritti nelle note di versione. Prima di compilarla va inserita la
@@ -83,7 +93,7 @@ Senza Kirby, a ogni modifica, con il nostro programma per 3DS: Windows, Linux, M
 Richieste dei giocatori: [29](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/29) texture HD,
 [30](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/30) schermo unico,
 [31](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/31) 3D stereoscopico,
-[38](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/38) mod degli aspetti (nuova, non valutata). Su Recomp
+[38](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/issues/38) mod degli aspetti (decisa per la 0.2). Su Recomp
 Launcher, anche il supporto alle versioni non europee: nessun lavoro iniziato.
 
 ## Compilazioni fallite

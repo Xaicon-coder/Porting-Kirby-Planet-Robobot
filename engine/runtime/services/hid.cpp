@@ -227,7 +227,7 @@ void live_input(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16 &ty) {
 }
 }  // namespace
 
-void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx, s16 sy) {
+void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx, s16 sy, bool extra) {
     live_input(buttons, cx, cy, touch, tx, ty);
     Lock lk(kmutex);
     ir_poll(buttons, sx, sy);
@@ -275,6 +275,10 @@ void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx,
     w32(b + 0xC4, touch ? 1 : 0);
     hid.ev_pad0->signal();
     hid.ev_pad1->signal();
+    if (extra) {  // (the motion sensors keep their own pace)
+        schedule_async();
+        return;
+    }
     // the motion sensors (runtime/motion.h) are read less often than the buttons (234 times a second here): games add up
     // the gyroscope's readings, each standing for its own hundredth of a second
     constexpr u32 kPadRate = 234, kAccelRate = 104, kGyroRate = 101;

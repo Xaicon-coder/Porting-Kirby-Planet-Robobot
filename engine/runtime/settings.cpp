@@ -55,6 +55,7 @@ void settings_load() {
     num("scale", s.scale);
     num("fps", s.fps);
     num("vsync", s.vsync);
+    num("low_delay", s.low_delay);
     num("msaa", s.msaa);
     num("aniso", s.aniso);
     num("layout", s.layout);
@@ -133,7 +134,7 @@ void settings_save() {
     const Settings &s = g_settings;
     std::ofstream f(settings_path());
     f << "# written by the in-game menu (F1)\n"
-      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout << "\nlayout_kept=1"
+      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nlow_delay=" << s.low_delay << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout << "\nlayout_kept=1"
       << "\nfullscreen=" << s.fullscreen << "\nsplit=" << s.split << "\nfullscreen2=" << s.fullscreen2
       << "\nwindow=" << s.geom[0] << ',' << s.geom[1] << ',' << s.geom[2] << ',' << s.geom[3]
       << "\nwindow2=" << s.geom2[0] << ',' << s.geom2[1] << ',' << s.geom2[2] << ',' << s.geom2[3] << "\nspeed=" << s.speed << "\nvolume=" << s.volume
