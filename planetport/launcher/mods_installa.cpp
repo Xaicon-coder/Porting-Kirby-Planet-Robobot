@@ -16,6 +16,11 @@ namespace fs = std::filesystem;
 using lang::T;
 
 namespace gbmods {
+// (SDL vuole UTF-8; su Windows path::string() userebbe la pagina di codici del sistema)
+static std::string utf8(const fs::path &p) {
+    const std::u8string s = p.generic_u8string();
+    return {s.begin(), s.end()};
+}
 namespace {
 
 constexpr long long kMaxEstratto = 1024ll << 20;
@@ -104,7 +109,7 @@ std::string nome_cartella(const std::string &nome) {
 
 Risultato installa_archivio(const fs::path &archivio, const std::string &nome, const fs::path &cartella_mods) {
     Risultato r;
-    const std::string a = archivio.string();
+    const std::string a = utf8(archivio);
     std::vector<std::string> nomi, dettagli;
     if (!esegui({"-tf", a}, &nomi) || !esegui({"-tvf", a}, &dettagli) || nomi.empty() || nomi.size() != dettagli.size()) {
         r.motivo = T("archivio illeggibile", "the archive cannot be read");
@@ -145,7 +150,7 @@ Risultato installa_archivio(const fs::path &archivio, const std::string &nome, c
     const fs::path meta = cartella_mods / r.cartella, appoggio = cartella_mods / ".appoggio";
     fs::remove_all(appoggio, ec);
     fs::create_directories(appoggio / "tutto", ec);
-    if (ec || !esegui({"-xf", a, "-C", (appoggio / "tutto").string()}, nullptr)) {
+    if (ec || !esegui({"-xf", a, "-C", utf8(appoggio / "tutto")}, nullptr)) {
         fs::remove_all(appoggio, ec);
         return r.motivo = T("estrazione non riuscita", "unpacking failed"), r;
     }
@@ -158,10 +163,10 @@ Risultato installa_archivio(const fs::path &archivio, const std::string &nome, c
         bool preso = false;
         for (const fs::path &p : it->path().lexically_relative(appoggio / "tutto")) {
             if (preso) dentro /= p;
-            else preso = minuscole(p.string()) == "romfs";
+            else preso = minuscole(utf8(p)) == "romfs";
         }
         if (dentro.empty()) continue;
-        if (!file.emplace(minuscole(dentro.generic_string()), it->path()).second)
+        if (!file.emplace(minuscole(utf8(dentro)), it->path()).second)
             r.motivo = T("contiene più versioni degli stessi file: scegline una a mano", "it holds several versions of the same files: pick one by hand");
         scelti.emplace_back(it->path(), dentro);
     }

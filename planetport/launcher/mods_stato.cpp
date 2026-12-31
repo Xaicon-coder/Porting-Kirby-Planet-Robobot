@@ -87,11 +87,16 @@ bool installa(long long file) {
     return false;
 }
 
+static std::string nome_utf8(const fs::path &p) {
+    const std::u8string s = p.u8string();
+    return {s.begin(), s.end()};
+}
+
 bool trascina(const fs::path &archivio) {
     std::lock_guard<std::mutex> lk(m);
     if (v.lavora) return false;
     return installa_con([archivio, dove = cartella_mods] {
-        return installa_archivio(archivio, archivio.stem().string(), dove);
+        return installa_archivio(archivio, nome_utf8(archivio.stem()), dove);
     });
 }
 

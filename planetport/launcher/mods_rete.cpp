@@ -93,7 +93,7 @@ std::string testo_da(const std::string &url, std::string &testo) {
 std::string file_da(const std::string &url, const fs::path &dove, long long massimo) {
     std::error_code ec;
     fs::create_directories(dove.parent_path(), ec);
-    const fs::path parte = dove.string() + ".parte";
+    const fs::path parte = fs::path(dove) += ".parte";
     std::string errore;
     {
         std::ofstream f(parte, std::ios::binary);

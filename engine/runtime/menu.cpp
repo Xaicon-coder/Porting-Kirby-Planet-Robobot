@@ -81,7 +81,7 @@ struct Row {
     bool header = false;              // section title, not selectable
     int star = -1;                    // a star before the label: 1 full, 0 empty
 };
-enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
+enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, MODS, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -180,7 +180,8 @@ std::string goals_count() { return std::to_string(goals::earned_count()) + " / "
 bool story_pending() { return story::available() && g_settings.story != story::active(); }
 bool restart_pending() {
     const Settings &s = g_settings;
-    return s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling || s.new_graphics != at_launch.new_graphics;
+    auto sorted = [](std::vector<std::string> v) { return std::sort(v.begin(), v.end()), v; };
+    return sorted(s.mods_off) != sorted(at_launch.mods_off) || s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling || s.new_graphics != at_launch.new_graphics;
 }
 
 void restart_for_graphics() {
@@ -419,7 +420,12 @@ std::vector<Row> rows(Page p) {
     case CONTROLS:
         launcher_rows(r, launcher_pc::PAGINA_COMANDI);
         break;
+    case MODS:
+        launcher_rows(r, launcher_pc::PAGINA_MOD);
+        if (restart_pending()) r.push_back({T("Riavvia ora per applicare", "Restart now to apply"), "", "", nullptr, restart_for_graphics});
+        break;
 #else
+    case MODS: break;
     case SCREENS:
     case CONTROLS: break;  // (computers only: here the layouts are in GRAPHICS, and the controls on the screen)
     case GRAPHICS: {
@@ -549,6 +555,7 @@ const char *title(Page p) {
     case GRAPHICS: return T("Grafica", "Graphics");
     case SCREENS: return T("Schermi", "Screens");
     case CONTROLS: return T("Comandi", "Controls");
+    case MODS: return T("Mod", "Mods");
     case SPEED: return T("Velocità e audio", "Speed & audio");
     case COOP: return T("Gioca con un amico", "Play with a friend");
     case CONFIRM: return T("Confermi?", "Are you sure?");
@@ -660,7 +667,7 @@ void act(int dir) {  // dir 0: activate, else change
 // the settings are one row of pages, as in the launcher
 const std::vector<Page> &tabs() {
 #ifdef PLANETPORT_LAUNCHER
-    static const std::vector<Page> t{GRAPHICS, SCREENS, SPEED, CONTROLS};
+    static const std::vector<Page> t{GRAPHICS, SCREENS, SPEED, CONTROLS, MODS};
 #else
     static const std::vector<Page> t{GRAPHICS, SPEED};
 #endif

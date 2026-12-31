@@ -116,6 +116,7 @@ list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/scena.cpp ${PLANETPORT_DIR}/launch
 if(NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android" AND EXISTS ${PLANETPORT_DIR}/launcher)
   list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/launcher_pc.cpp ${PLANETPORT_DIR}/launcher/aggiorna.cpp
        ${PLANETPORT_DIR}/launcher/suoni.cpp
+       ${PLANETPORT_DIR}/launcher/mods_rete.cpp ${PLANETPORT_DIR}/launcher/mods_installa.cpp ${PLANETPORT_DIR}/launcher/mods_stato.cpp
        ${PLANETPORT_DIR}/filmati/filmati_hd.cpp
        ${PLANETPORT_DIR}/prepara/prepara.cpp)
   file(STRINGS ${PLANETPORT_DIR}/VERSION PLANETPORT_VERSION LIMIT_COUNT 1)

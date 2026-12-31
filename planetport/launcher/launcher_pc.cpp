@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "aggiorna.h"
+#include "mods_stato.h"
 #include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "scena.h"
@@ -277,13 +278,14 @@ struct Riga {
     bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
     bool scelta() const { return !titolo && (cambia || attiva); }
 };
-enum Scheda { GRAFICA, SCHERMI, AUDIO, CONTROLLER, LAUNCHER, SCHEDE };
+enum Scheda { GRAFICA, SCHERMI, AUDIO, CONTROLLER, LAUNCHER, MOD, SCHEDE };
 const char *nome_scheda(int s) {
     switch (s) {
     case GRAFICA: return T("Grafica", "Graphics");
     case SCHERMI: return T("Schermi", "Screens");
     case AUDIO: return T("Audio e velocità", "Audio & speed");
     case CONTROLLER: return T("Comandi", "Controls");
+    case MOD: return T("Mod", "Mods");
     default: return "Launcher";
     }
 }
@@ -633,6 +635,88 @@ void apri_programma(const std::string &p) {
     SDL_DestroyProcess(q);  // (continua da solo)
 }
 
+// La scheda delle mod: quelle nella cartella (le legge e le accende il motore, settings.h) e, nel launcher, quelle di
+// GameBanana. In rete non va niente finché il giocatore non preme.
+std::filesystem::path da_utf8(const std::string &s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+std::string risultato(const gbmods::Risultato &r) {
+    if (r.esito == gbmods::Esito::Installata) return T("Installata: ", "Installed: ") + r.cartella;
+    return (r.esito == gbmods::Esito::NonCompatibile ? T("Non compatibile: ", "Not compatible: ") : T("Non installata: ", "Not installed: ")) + r.motivo;
+}
+void prepara_mod() { gbmods::stato::cartelle(da_utf8(mods_folder()), da_utf8(kernel::config_root() + "/mods-copia")); }
+std::vector<Riga> righe_mod() {
+    static std::vector<mods::Mod> ci_sono;
+    static Uint64 lette = 0;  // (leggere la cartella vuol dire guardare ogni file: non a ogni fotogramma)
+    if (!lette || SDL_GetTicks() - lette > 2000) ci_sono = mods_list(), lette = SDL_GetTicks();
+    std::vector<Riga> r;
+    r.push_back(titolo(ci_sono.empty() ? T("Nessuna mod installata", "No mods installed") : T("Le tue mod", "Your mods")));
+    for (const mods::Mod &m : ci_sono) {
+        Riga q;
+        q.nome = m.name;
+        q.acceso = m.on;
+        q.nota = !m.warnings.empty() ? T(m.warnings[0].it.c_str(), m.warnings[0].en.c_str())
+                                     : std::to_string(m.files) + T(" file del gioco sostituiti o aggiunti.", " game files replaced or added.");
+        q.cambia = [nome = m.name, accesa = m.on](int) { mods_turn(nome, !accesa), lette = 0; };
+        q.riavvio = true;
+        r.push_back(q);
+    }
+    Riga c;
+    c.nome = T("Apri la cartella delle mod", "Open the mods folder");
+    c.nota = T("Una cartella per mod, con dentro romfs. PlanetPort non ne include.", "One folder per mod, with romfs inside. PlanetPort includes none.");
+    c.attiva = [] {
+        std::error_code e;
+        std::filesystem::create_directories(da_utf8(mods_folder()), e);
+        platform::open_folder(mods_folder());
+    };
+    r.push_back(c);
+    if (in_gioco) return r;
+
+    const gbmods::stato::Vista v = gbmods::stato::vista();
+    r.push_back(titolo("GameBanana", v.lavora ? T("Un momento…", "One moment…") : v.elenco.dalla_copia ? T("Senza rete: elenco salvato", "Offline: saved list") : ""));
+    if (v.elenco.voci.empty()) {
+        Riga a;
+        a.nome = T("Mostra le mod di GameBanana", "Show the mods on GameBanana");
+        a.nota = !v.elenco.errore.empty() ? T("Non riesco a raggiungere GameBanana.", "Can't reach GameBanana.")
+                                          : T("Chiede l'elenco a gamebanana.com. Puoi anche trascinare qui l'archivio di una mod.", "Asks gamebanana.com for the list. You can also drop a mod's archive here.");
+        a.attiva = [] { prepara_mod(), gbmods::stato::apri(); };
+        r.push_back(a);
+    }
+    if (v.fatto && !v.scelta) r.push_back(titolo(risultato(v.esito)));
+    for (const gbmods::Voce &voce : v.elenco.voci) {
+        Riga q;
+        q.nome = voce.nome;
+        q.valore = voce.autore;
+        q.nota = voce.categoria;
+        q.attiva = [id = voce.id] { gbmods::stato::scegli(id); };
+        r.push_back(q);
+        if (v.scelta != voce.id) continue;
+        if (!v.scheda.errore.empty()) r.push_back(titolo(T("Non riesco a raggiungere GameBanana.", "Can't reach GameBanana.")));
+        if (!v.scheda.file.empty())
+            r.push_back(titolo(T("Licenza", "Licence"), v.scheda.licenza.empty() ? T("non dichiarata", "not stated") : v.scheda.licenza.substr(0, v.scheda.licenza.find('\n'))));
+        for (const gbmods::File &f : v.scheda.file) {
+            const std::string peso = std::to_string((f.byte + 999999) / 1000000) + " MB";
+            if (!f.approvato) {
+                r.push_back(titolo(f.nome, T("non controllato", "not checked")));
+                continue;
+            }
+            Riga i;
+            i.nome = T("Installa ", "Install ") + f.nome;
+            i.valore = peso;
+            i.nota = T("Si scarica da GameBanana e si controlla prima di installarla.", "Downloaded from GameBanana and checked before it is installed.");
+            i.attiva = [file = f.id] { gbmods::stato::installa(file); };
+            r.push_back(i);
+        }
+        if (voce.pagina.rfind("https://gamebanana.com/", 0) == 0) {
+            Riga p;
+            p.nome = T("Apri la sua pagina", "Open its page");
+            p.nota = T("Descrizione, immagini e crediti, nel browser.", "Description, pictures and credits, in the browser.");
+            p.attiva = [pagina = voce.pagina] { SDL_OpenURL(pagina.c_str()); };
+            r.push_back(p);
+        }
+        if (v.fatto) r.push_back(titolo(risultato(v.esito)));
+    }
+    return r;
+}
+
 std::vector<Riga> righe(int scheda) {
     std::vector<Riga> r;
     Settings &s = g_settings;
@@ -831,6 +915,7 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(z);
         break;
     }
+    case MOD: return righe_mod();
     case LAUNCHER:
         righe_aggiornamenti(r);
         if (story::available())
@@ -1070,6 +1155,11 @@ struct Launcher {
         if (q.attiva) {
             if (d != 0) return;
             q.attiva();
+            if (pagina == IMPOSTAZIONI && scheda == MOD) {  // (si apre una mod e se ne chiude un'altra: la scelta resta sua)
+                r = le_righe();
+                for (int j = 0; j < (int)r.size(); j++)
+                    if (r[j].scelta() && r[j].nome == q.nome && r[j].valore == q.valore) scelta = j;
+            }
         } else {
             q.cambia(d ? d : 1);
         }
@@ -1227,7 +1317,10 @@ struct Launcher {
                 collega_controller(ev);
                 if (con_righe()) r = le_righe();
                 if (ev.type == SDL_EVENT_QUIT) esito = 0;
-                if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) sfondo_rifiutato = !metti_sfondo(ev.drop.data);
+                if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) {  // nella scheda Mod è l'archivio di una mod, altrove lo sfondo
+                    if (pagina == IMPOSTAZIONI && scheda == MOD) prepara_mod(), gbmods::stato::trascina(da_utf8(ev.drop.data));
+                    else sfondo_rifiutato = !metti_sfondo(ev.drop.data);
+                }
                 if (assegna_evento(ev) || esito >= 0) continue;
                 const float d = SDL_GetWindowPixelDensity(fin);
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) esito = clic(ev.button.x * d, ev.button.y * d);
@@ -1511,7 +1604,7 @@ std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
     controller_del_gioco();
     assegna_in_corso();
     std::vector<Voce> v;
-    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : CONTROLLER)) {
+    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : p == PAGINA_MOD ? MOD : CONTROLLER)) {
         if (r.acceso >= 0) r.valore = r.acceso ? T("Acceso", "On") : T("Spento", "Off");  // (il launcher disegna un interruttore)
         if (r.tasto && v.size() && !v.back().attiva)
             v.push_back({T("Tasti: scegli un comando, poi premi il tasto che vuoi", "Buttons: choose one, then press the key you want"), "", "", nullptr, nullptr, true});

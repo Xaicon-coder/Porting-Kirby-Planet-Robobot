@@ -32,7 +32,7 @@ struct Voce {
     std::function<void()> attiva;
     bool titolo = false, riavvio = false;
 };
-enum Pagina { PAGINA_GRAFICA, PAGINA_SCHERMI, PAGINA_COMANDI };
+enum Pagina { PAGINA_GRAFICA, PAGINA_SCHERMI, PAGINA_COMANDI, PAGINA_MOD };
 std::vector<Voce> voci(Pagina p, SDL_Window *finestra);
 
 // Un comando aspetta il suo tasto (la riga che lo assegna è stata scelta): gli eventi passano prima da qui. Vero se
