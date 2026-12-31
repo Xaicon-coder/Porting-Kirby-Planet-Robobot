@@ -701,7 +701,9 @@ std::vector<Riga> righe_mod() {
             Riga i;
             i.nome = T("Installa ", "Install ") + f.nome;
             i.valore = peso;
-            i.nota = T("Si scarica da GameBanana e si controlla prima di installarla.", "Downloaded from GameBanana and checked before it is installed.");
+            i.nota = v.lavora  ? T("Un momento…", "One moment…")
+                     : v.fatto ? risultato(v.esito)  // (nella nota: la riga scelta non si sposta)
+                               : T("Si scarica da GameBanana e si controlla prima di installarla.", "Downloaded from GameBanana and checked before it is installed.");
             i.attiva = [file = f.id] { gbmods::stato::installa(file); };
             r.push_back(i);
         }
@@ -712,7 +714,6 @@ std::vector<Riga> righe_mod() {
             p.attiva = [pagina = voce.pagina] { SDL_OpenURL(pagina.c_str()); };
             r.push_back(p);
         }
-        if (v.fatto) r.push_back(titolo(risultato(v.esito)));
     }
     return r;
 }
