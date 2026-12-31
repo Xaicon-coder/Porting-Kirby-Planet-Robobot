@@ -42,6 +42,12 @@ void draw(SDL_Renderer *r, u32 done, u32 total) {
     centred(r, HOST_MOBILE ? lang::T("Tocca per saltare", "Tap to skip")
                            : lang::T("Premi un tasto per saltare", "Press any key or button to skip"),
             14 * u, false, {170, 176, 200, 255}, w / 2.0f, h / 2.0f + 46 * u);
+    // for tests: the screen as a picture (the last one drawn stays)
+    if (const char *path = getenv("PLANETPORT_PREPARE_SHOT"))
+        if (SDL_Surface *p = SDL_RenderReadPixels(r, nullptr)) {
+            SDL_SaveBMP(p, path);
+            SDL_DestroySurface(p);
+        }
     SDL_RenderPresent(r);
 }
 }  // namespace
@@ -57,6 +63,8 @@ void run(SDL_Window *window, SDL_Renderer *r, void (*quit)()) {
     u32 last = done;
     bool shown = false, skipped = false;
     std::vector<SDL_Event> later;  // what the game's loop must still see (a controller plugged in, ...)
+    // for tests: PLANETPORT_PREPARE_SHOW=1 shows the screen whatever is left; =skip also presses a key on it
+    const char *test = getenv("PLANETPORT_PREPARE_SHOW");
     int lw = 0, lh = 0;
     SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
     while (done < total && !skipped) {
@@ -75,14 +83,20 @@ void run(SDL_Window *window, SDL_Renderer *r, void (*quit)()) {
         gpu::prepare_progress(&done, &total);
         if (done != last) last = done, moved = now;
         if (now - moved > 15000) break;  // (stuck: the game must start anyway)
-        if (!shown && now - start >= 400) {
+        if (!shown && (test || now - start >= 400)) {
             // about a second of work or less at the rate so far: no screen
-            if (done > first && (double)(total - done) * (now - start) / (done - first) <= 1000) break;
+            if (!test && done > first && (double)(total - done) * (now - start) / (done - first) <= 1000) break;
             SDL_GetRenderLogicalPresentation(r, &lw, &lh, &mode);
             SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
             shown = true;
         }
         if (shown) draw(r, done, total);
+        if (shown && test && std::string(test) == "skip") {
+            SDL_Event key{};
+            key.type = SDL_EVENT_KEY_DOWN;
+            key.key.scancode = SDL_SCANCODE_SPACE;
+            SDL_PushEvent(&key);
+        }
         if (done < total) SDL_Delay(16);
     }
     if (shown) SDL_SetRenderLogicalPresentation(r, lw, lh, mode);
