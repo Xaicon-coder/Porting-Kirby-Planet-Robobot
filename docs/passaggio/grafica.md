@@ -47,10 +47,17 @@ schermo unico, 3D, schermi larghi.
   Kirby e i nemici hanno una luce loro, vicina ai colori del gioco: si riconoscono perché il gioco li disegna dopo le ombre sotto
   di loro (`scene.who` li ricorda quando l'ombra manca). Le pareti in ombra (grotte, terra sotto il prato) sono schiarite.
   La luce può solo togliere, mai superare il colore della texture; riflettono solo metallo (al massimo 1,2 volte il colore del
-  gioco) e vetro. Con `GPU_LEVEL` effetti e arrotondamento valgono solo nell'1-1 (`scene_place`: almeno 6 di 8 texture del luogo
-  nello stesso gruppo di disegno); mappa, menu, filmati e altri livelli restano come li disegna il gioco. `GPU_SCENE` e
-  `GPU_ROUND` valgono ovunque, per le prove. Il segnale è giusto in cinque catture dell'1-1; NON provato su mappa, menu, filmati,
-  altre stanze dell'1-1 e livelli vicini, che potrebbero avere le stesse texture.
+  gioco) e vetro. Con `GPU_LEVEL` effetti e arrotondamento valgono solo nell'1-1; mappa, titolo e altri livelli restano come li
+  disegna il gioco. `GPU_SCENE` e `GPU_ROUND` valgono ovunque, per le prove.
+  Il luogo si riconosce dai file che il gioco legge (`romfs_place` in `services/fs.cpp`): `/map/Step/Level1/Stage1/` sono le
+  cinque stanze dell'1-1; ogni altra `/map/`, le mappe e il titolo valgono come uscita. Per accendersi serve anche la prima
+  immagine con 6 delle 8 texture del luogo (`scene_place`); poi il numero di texture in vista non conta più. Prima contava, e gli
+  effetti si spegnevano dentro il livello (3 o 5 texture in vista): erano i lampi visti dal proprietario. Ora sfumano in 20
+  immagini; l'arrotondamento dei modelli invece cambia in una volta. Anche un oggetto il cui shader degli effetti arriva tardi
+  sfuma da solo. Il registro scrive `[fs] place:` a ogni cambio. Provato su cinque catture e con una partita simulata;
+  l'ordine vero dei file (ingresso, porte, uscita) NON è ancora provato con Kirby.
+  A 9x con antialiasing 8x e `GPU_LEVEL=5` la RTX 5070 Ti è al 100% nell'1-1 e il gioco scende a circa 45 fps; senza effetti,
+  fuori dal livello, è a circa il 48% e 60 fps.
   Difetti noti: bordo dei paletti ondulato di 1-2 pixel, giunture del terreno appena visibili, grana leggerissima sui piedi di
   Kirby da vicino. Non verificati: gli ultimi ritocchi (personaggi e grotte) in movimento, altri livelli, robot, boss, altre
   schede, telefoni, interpolazione, livello di controllo Vulkan.

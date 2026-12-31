@@ -24,6 +24,7 @@ sì del proprietario.
 | 6 | Versione 0.2 | distribuzione | dopo le altre |
 | 7 | Motore grafico riscritto da zero | grafica | appena il gioco è completabile e stabile, prima della 0.3 |
 | 8 | Supporto alla versione americana del gioco (richiesto da un giocatore) | gioco | tra le ultime cose |
+| 10 | Icone dei tasti secondo il controller collegato: ✕ ○ □ △ con PlayStation, A B X Y con Xbox, e così per gli altri (chiesto dal proprietario il 30 dicembre) | launcher e grafica | da fare, non iniziato |
 
 Ancora da pubblicare anche le versioni per **Linux** e **Mac** (area distribuzione; nella versione intermedia **0.2.5**, dopo la 0.2).
 Il motore si compila e si prova con il nostro programma; con Kirby non sono provate.
