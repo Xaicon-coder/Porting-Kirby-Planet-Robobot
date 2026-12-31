@@ -1,8 +1,8 @@
 # Mod (bozza per la 0.2)
 
-Stato: il codice dell'elenco e dell'installazione c'è e passa `planetport/prova_gamebanana.py` su Windows, con risposte e
-archivi inventati. Non è ancora nel programma, non ha schermate, il motore non legge ancora `mods/`, e non è stato
-provato con GameBanana vero, con mod vere, con Kirby, su Linux o su Mac.
+Stato: nella 0.2 c'è la scheda **Mod** nel launcher (installate, acceso/spento, apri la cartella, GameBanana,
+trascinamento) e nel menu F1 (installate, acceso/spento, apri la cartella). Non provata con GameBanana vero, con mod
+vere, con Kirby, su Linux o su Mac. Le cartelle con caratteri non ASCII passate a `tar` non sono verificate su Windows.
 
 ## Cosa fa (`planetport/launcher/mods*`)
 
@@ -47,22 +47,8 @@ pubblicate che io abbia trovato. Prima di pubblicare conviene chiedere a GameBan
 - Miniature: sono `.jpg` e il programma non ha un lettore JPEG. Proposta: `stb_image.h` (pubblico dominio o MIT), un
   solo file sorgente. Non scaricato.
 
-## Dove si aggancia
+## Scelte fatte
 
-1. `engine/CMakeLists.txt`: `mods_rete.cpp`, `mods_installa.cpp` e `mods_stato.cpp` accanto ad `aggiorna.cpp`.
-2. `launcher_pc.cpp`: scheda **Mods** dopo Launcher, stesso stile (`scena.h`). In alto "Installate" (acceso/spento),
-   sotto "Da GameBanana". Aprendola parte `elenco` su un thread; righe nome + autore, miniatura a destra. Scegliendo:
-   scheda con licenza e file, riga "Installa (x MB)", "Apri la pagina". Testi:
-   - "Senza rete: questo è l'elenco salvato." / "Offline: this is the saved list."
-   - "Non riesco a raggiungere GameBanana." / "Can't reach GameBanana."
-   - Un archivio trascinato sulla finestra (`SDL_EVENT_DROP_FILE`, oggi usato per il dump) va a `installa_archivio`
-     quando la scheda Mods è aperta.
-   - Cartelle: `kernel::config_root() + "/mods"` e `"/mods-copia"`.
-3. `menu.cpp`, dopo il lavoro sulle texture: voce **Mod / Mods** nella pagina principale, prima di "Riavvia il gioco".
-   Pagina con due parti, come nel launcher: "Installate" (una riga per mod, "Accesa/Spenta", "Apri la cartella" con
-   `SDL_OpenURL` e `file:///`) e "Da GameBanana" (riga "Cerca", poi l'elenco; scegliendo, licenza, file e
-   "Installa (x MB)"). Si installa senza uscire dal gioco. L'archivio lasciato sulla finestra va a `trascina` mentre la
-   pagina è aperta. Senza mod: "Nessuna mod installata." / "No mods installed.". Serve una casella di testo per la
-   ricerca (il menu ne ha già il supporto per la tastiera; col solo controller non è verificato come si scrive).
-4. Area gioco (`fs.cpp`): leggere i file di `mods/<nome>/romfs/` al posto di quelli del gioco, saltando le cartelle con
-   `disattivata`, e decidere l'ordine quando due mod cambiano lo stesso file.
+- GameBanana si interroga solo premendo "Mostra le mod di GameBanana", non aprendo la scheda.
+- Nel menu F1 non c'è GameBanana: si installa dal launcher.
+- Non ci sono ancora la casella di ricerca e le miniature nella schermata.
