@@ -13,6 +13,8 @@ namespace gpu {
 // -1 not told (a captured picture)
 inline std::atomic<int> g_scene_place{-1};
 void init();
+// the shaders known at startup: how many are built, of how many (0 of 0 where the backend does not say)
+void prepare_progress(u32 *done, u32 *total);
 void process_command_list(u32 paddr, u32 size_bytes);
 void memory_fill(u32 start_paddr, u32 end_paddr, u32 value, u32 control);
 void display_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims, u32 flags);

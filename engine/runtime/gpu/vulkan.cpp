@@ -2053,6 +2053,8 @@ void vs_kernels_init() {
     LOG("gpu vulkan: %zu known vertex programs (%zu shipped, %zu in %s), compiling in the background\n", vk_cache.size(), vs_list.shipped, vs_list.items.size() - vs_list.shipped, vs_list.user_path.c_str());
 }
 
+#include "vk_prepare.inl"
+
 void pipelines_init() {
     sync_shaders = getenv("GPU_SYNC_SHADERS") != nullptr;
     verify_keys = getenv("GPU_VERIFY_KEYS") != nullptr;
@@ -2092,6 +2094,7 @@ void pipelines_init() {
         LOG("gpu vulkan: %zu pipelines listed in %s\n", pipe_list.shipped, pipe_list.shipped_path.c_str());
     std::lock_guard<std::mutex> lk(pipe_mtx);
     for (auto &k : pipe_list.items) {
+        if (fs_key(decode_key(k)) != k) continue;  // (a damaged list)
         auto &p = pipe_cache[k];
         if (p) continue;
         p = std::make_unique<Pipe>();
@@ -4254,6 +4257,7 @@ const HwBackend *vulkan_backend() {
         .present_images_done = nullptr,
         .set_interpolation = vk_set_interpolation,
         .show_halfway = vk_show_halfway,
+        .prepare_progress = vk_prepare_progress,
     };
     return &b;
 }

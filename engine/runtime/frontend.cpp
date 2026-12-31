@@ -33,6 +33,7 @@
 #include "loader.h"
 #include "hud.h"
 #include "onescreen.h"
+#include "prepare.h"
 #include "profile.h"
 #include "lag.h"
 #include "lang.h"
@@ -402,6 +403,7 @@ void frontend_init() {
     if (g_settings.split) frontend_set_split(true);
     profile::load();
     stacks::init();
+    prepare::run(window, renderer, frontend_quit);  // (the known shaders, before the game starts)
 }
 
 // ---- what the in-game menu changes (runtime/menu.mm)
