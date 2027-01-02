@@ -72,6 +72,21 @@ Before starting over, PlanetPort was an app built on the [Azahar](https://github
 no longer developed or distributed; its code remains in the
 [history](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/tree/cba66f3).
 
+## Roadmap
+
+**Already in the game:** Full HD and 4K textures, texture packs, mods and skins, resolution up to 4K, 120 frames per
+second, graphics prepared at the first start, "Lowest delay", full screen with the game's own shape, remappable
+controls, motion controls, achievements, hard story and experimental online co-op.
+
+**Next, in 0.2.5:** Linux and Mac.
+
+**Later, without a date:** everything on a single screen, 16:9 and wider screens, 3D, new graphics beyond stage 1-1, and
+the American edition of the game.
+
+**Asked for, not decided:** HDR, amiibo and StreetPass.
+
+Where to find each feature, and what has not been tested: [full roadmap](https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/blob/main/ROADMAP.md).
+
 ## How it works
 
 1. **Translation.** A tool reads the game's ARM code and turns it into code that can be compiled for PC, Android and
