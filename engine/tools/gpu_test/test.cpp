@@ -2,10 +2,16 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "cityhash/cityhash.h"
 #include "gpu/pica.h"
+#include "gpu/texpack.h"
+#include "gpu_iface.h"
+#include "settings.h"
 
 using namespace gpu;
 
@@ -929,18 +935,8 @@ static void test_depth_stencil() {
 }
 
 // ---------------------------------------------------------------- texturing through the pipeline
-static void test_texturing() {
-    const u32 TEX = 0x18200000;
-    // 8x8 RGBA8: memory row 0 red, rest blue
-    u8 *t = mem::paddr_ptr(TEX);
-    for (u32 y = 0; y < 8; y++)
-        for (u32 x = 0; x < 8; x++) {
-            u8 *p = t + ref_morton(x, y) * 4;
-            u32 c = y == 0 ? rgba(255, 0, 0, 255) : rgba(0, 0, 255, 255);
-            p[0] = c >> 24; p[1] = c >> 16; p[2] = c >> 8; p[3] = c;
-        }
-    memset(mem::paddr_ptr(FB), 0, FBW * FBH * 4);
-    Cmd c;
+// the whole framebuffer covered by the 8x8 RGBA8 texture at tex
+static void textured_quad(Cmd &c, u32 tex, u32 side = 8) {
     setup_counting_pipeline(c);
     std::vector<u32> vs;
     for (u32 i = 0; i < 3; i++) vs.push_back(0x13u << 26 | i << 21 | i << 12);
@@ -957,10 +953,10 @@ static void test_texturing() {
     c.reg(R::LOGIC_OP, 3);
     c.reg(R::TEV0, 3 | 3 << 16);  // texture 0
     c.reg(R::TEX_CONFIG, 1);
-    c.reg(R::TEX0 + 1, 8 | 8 << 16);
+    c.reg(R::TEX0 + 1, side | side << 16);
     c.reg(R::TEX0 + 2, 2 << 8 | 2 << 12);  // nearest, repeat
     c.reg(R::TEX0 + 3, 0);
-    c.reg(R::TEX0 + 4, TEX / 8);
+    c.reg(R::TEX0 + 4, tex / 8);
     c.reg(R::TEX0_TYPE, 0);
     c.reg(R::FIXATTR_INDEX, 0xF);
     const float xy[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
@@ -975,6 +971,22 @@ static void test_texturing() {
             for (u32 j = 0; j < 3; j++) c.reg(R::FIXATTR_DATA + j, p[j]);
         }
     }
+}
+
+static void test_texturing() {
+    const u32 TEX = 0x18200000;
+    // 8x8 RGBA8: memory row 0 red, rest blue
+    u8 *t = mem::paddr_ptr(TEX);
+    for (u32 y = 0; y < 8; y++)
+        for (u32 x = 0; x < 8; x++) {
+            u8 *p = t + ref_morton(x, y) * 4;
+            u32 c = y == 0 ? rgba(255, 0, 0, 255) : rgba(0, 0, 255, 255);
+            p[0] = c >> 24; p[1] = c >> 16; p[2] = c >> 8; p[3] = c;
+        }
+    memset(mem::paddr_ptr(FB), 0, FBW * FBH * 4);
+    Cmd c;
+    textured_quad(c, TEX);
+    const float xy[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
     c.run();
     CHECK((fb_pixel(16, 30) & 0xffffff) == 0x0000ff, "top of screen = texture memory row 0 %08x",
           fb_pixel(16, 30));
@@ -1196,11 +1208,234 @@ static int bench(int frames) {
     return 0;
 }
 
+// ---------------------------------------------------------------- texture packs: gpu_test texpack
+// A pack made here: "pictures" are files with their size, the top half green and the bottom half white; one of them is
+// damaged. The backend must draw the game's texture until the picture is read, then the picture, and the game's texture
+// again when its content changes or the pack is turned off
+static std::string pack_name(const std::vector<u8> &bytes, const char *fmt) {
+    char s[64];
+    snprintf(s, sizeof s, "tex1_8x8_%016llX_%s.png", (unsigned long long)city::hash64((const char *)bytes.data(), bytes.size()), fmt);
+    return s;
+}
+static int test_texpack(bool new_hash) {
+    namespace fs = std::filesystem;
+    const u32 TEX = 0x18200000, OUT = 0x20300000;
+    u8 *t = mem::paddr_ptr(TEX);
+    // three contents: red over blue, all red, all blue
+    const auto fill = [&](int n) {
+        for (u32 y = 0; y < 8; y++)
+            for (u32 x = 0; x < 8; x++) {
+                const u32 c = n == 1 || (n == 0 && y < 4) ? rgba(255, 0, 0, 255) : rgba(0, 0, 255, 255);
+                u8 *p = t + ref_morton(x, y) * 4;
+                p[0] = c >> 24; p[1] = c >> 16; p[2] = c >> 8; p[3] = c;
+            }
+        invalidate_memory(TEX, 256);
+    };
+    const auto bytes = [&] {  // as the names have them: as stored, or by rows from the bottom one
+        std::vector<u8> b(256);
+        for (u32 y = 0; y < 8; y++)
+            for (u32 x = 0; x < 8; x++) memcpy(&b[new_hash ? ref_morton(x, y) * 4 : ((7 - y) * 8 + x) * 4], t + ref_morton(x, y) * 4, 4);
+        return b;
+    };
+    const fs::path dir = fs::temp_directory_path() / (new_hash ? "texpack-new" : "texpack-old"), in = dir / "world 1";
+    fs::remove_all(dir);
+    fs::create_directories(in);
+    const auto file = [](const fs::path &p, const char *text) {
+        FILE *f = fopen(p.string().c_str(), "wb");
+        fputs(text, f);
+        fclose(f);
+    };
+    fill(0);
+    file(in / pack_name(bytes(), "0"), "32 32");
+    fill(1);
+    file(in / pack_name(bytes(), "0"), "damaged");
+    file(in / "tex1_8x8_1234_99.png", "32 32");
+    file(in / "readme.txt", "");
+    file(dir / "pack.json", new_hash ? "{\"options\": {\"use_new_hash\": true, \"flip_png_files\": true}}" : "{\"options\": {\"use_new_hash\" : false}}");
+    static std::atomic<int> reads{0};
+    static std::atomic<bool> hold{true};
+    g_read_png = [](const std::string &path, u32 &w, u32 &h, std::vector<u32> &px) {
+        while (hold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        FILE *f = fopen(path.c_str(), "rb");
+        const bool ok = f && fscanf(f, "%u %u", &w, &h) == 2;
+        if (f) fclose(f);
+        if (ok) px.assign((size_t)w * h, rgba(255, 255, 255, 255)), std::fill_n(px.begin(), px.size() / 2, rgba(0, 255, 0, 255));
+        reads++;
+        return ok;
+    };
+    // a pack to choose: a picture with a texture's name in the folder or below, or any one that a pack.json can name
+    const fs::path none = dir / "none";
+    CHECK(!texpack_there(none.string()), "a pack in a folder that is not there");
+    fs::create_directories(none);
+    file(none / "cover.png", "32 32");
+    CHECK(!texpack_there(none.string()), "a pack without a texture's picture");
+    file(none / "pack.json", "{}");
+    CHECK(texpack_there(none.string()), "no pack with pack.json and a picture");
+    fs::remove_all(none);
+    CHECK(texpack_there(dir.string()), "the pack is not seen");
+    CHECK(texpack_open(dir.string()) == 2, "textures in the pack: %u", texpack_count());
+
+    const auto draw = [&](u32 &top, u32 &bottom) {
+        Cmd c;
+        textured_quad(c, TEX);
+        c.run();
+        display_transfer(FB, OUT, FBW | FBH << 16, FBW | FBH << 16, 0);
+        flush();
+        const u8 *o = mem::paddr_ptr(OUT);
+        const auto at = [&](u32 y) { const u8 *p = o + (y * FBW + 16) * 4; return rgba(p[3], p[2], p[1], 0); };
+        top = at(4), bottom = at(28);
+    };
+    const auto wait = [](int n) {
+        for (int i = 0; reads < n && i < 5000; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    };
+    const u32 red = rgba(255, 0, 0, 0), blue = rgba(0, 0, 255, 0), green = rgba(0, 255, 0, 0), white = rgba(255, 255, 255, 0);
+    u32 a, b;
+    fill(0);
+    draw(a, b);
+    CHECK(a == red && b == blue, "before: %06x %06x", a, b);
+    hold = false;
+    wait(1);
+    draw(a, b);
+    CHECK(a == green && b == white, "from the pack: %06x %06x", a, b);
+    fill(2);
+    draw(a, b);
+    CHECK(a == blue && b == blue, "a content that is not in the pack: %06x %06x", a, b);
+    fill(1);
+    draw(a, b);
+    wait(2);
+    draw(a, b);
+    CHECK(a == red && b == red, "a damaged picture: %06x %06x", a, b);
+    fill(0);
+    draw(a, b);
+    CHECK(a == green && b == white && reads == 2, "back, without reading it again: %06x %06x, %d", a, b, reads.load());
+    texpack_enable(false);
+    draw(a, b);
+    CHECK(a == red && b == blue, "turned off: %06x %06x", a, b);
+    texpack_enable(true);
+    draw(a, b);
+    CHECK(a == green && b == white, "on again: %06x %06x", a, b);
+    fs::remove_all(dir);
+    printf("%d/%d checks passed\n", checks - failures, checks);
+    fflush(stdout);
+    _Exit(failures ? 1 : 0);  // (the reading threads are still there)
+}
+
+// ---------------------------------------------------------------- the image network's sizes: gpu_test texai
+// A 16x16 texture of soft blocks, redrawn at once: as the game's, at 2x (Full HD) and at 4x (4K)
+Settings::Settings() {}  // (the binds are not needed here: settings.cpp is not linked)
+static int test_texai() {
+    // the player's one choice, "Textures": Original, Full HD, 4K, Pack
+    for (int c = 0; c < 4; c++) {
+        Settings s;
+        set_texture_choice(s, c);
+        CHECK(texture_choice(s) == c, "choice %d reads back as %d", c, texture_choice(s));
+        CHECK(s.tex_filter == (c ? 3 : 0) && s.texture_size == (c == 1 ? 2 : 4) && s.texture_packs == (c == 3),
+              "choice %d: %d %d %d", c, s.tex_filter, s.texture_size, (int)s.texture_packs);
+    }
+    // without a pack its choice is off: skipped both ways, and shown as the 4K it draws
+    for (int pack = 0; pack < 2; pack++)
+        for (int d : {1, -1}) {
+            Settings s;
+            std::string seen;
+            for (int i = 0; i < 4; i++) turn_texture_choice(s, d, pack), seen += (char)('0' + shown_texture_choice(s, pack));
+            const char *want = pack ? (d > 0 ? "1230" : "3210") : d > 0 ? "1201" : "2102";
+            CHECK(seen == want, "choices %s, not %s", seen.c_str(), want);
+        }
+    Settings kept;
+    set_texture_choice(kept, 3);
+    CHECK(shown_texture_choice(kept, false) == 2 && shown_texture_choice(kept, true) == 3, "a pack that went away");
+    CHECK(texture_choice(Settings()) == 0, "not the game's own textures by default");
+    const u32 TEX = 0x18200000, OUT = 0x20300000;
+    u8 *t = mem::paddr_ptr(TEX);
+    for (u32 y = 0; y < 16; y++)
+        for (u32 x = 0; x < 16; x++) {
+            const u32 v = (x + y / 2) % 3 == 0 ? 190 : 60;
+            u8 *p = t + ((y / 8) * 2 + x / 8) * 256 + ref_morton(x & 7, y & 7) * 4;  // (8x8 tiles, 2 across)
+            p[0] = 255; p[1] = v; p[2] = v; p[3] = v;
+        }
+    invalidate_memory(TEX, 1024);
+    const auto draw = [&](int filter, int size) {
+        set_texture_filter(filter);
+        set_texture_size(size);
+        flush();  // (the settings are taken up here)
+        Cmd c;
+        textured_quad(c, TEX, 16);
+        c.run();
+        display_transfer(FB, OUT, FBW | FBH << 16, FBW | FBH << 16, 0);
+        flush();
+        const u8 *o = mem::paddr_ptr(OUT);
+        return std::vector<u8>(o, o + FBW * FBH * 4);
+    };
+    const auto lo_hi = [](const std::vector<u8> &p, const char *what) {
+        int lo = 255, hi = 0;
+        for (size_t i = 0; i < p.size(); i += 4) lo = std::min<int>(lo, p[i + 1]), hi = std::max<int>(hi, p[i + 1]);
+        printf("%s: %d..%d\n", what, lo, hi);
+        return std::pair{lo, hi};
+    };
+    const auto plain = draw(0, 4), full = draw(3, 2), four = draw(3, 4), again = draw(3, 2);
+    lo_hi(plain, "original");
+    for (const auto &[picture, what] : {std::pair{&full, "2x"}, {&four, "4x"}}) {
+        // the strong network invents no black outlines or white rims: the game's tones, a little beyond at most
+        const auto [lo, hi] = lo_hi(*picture, what);
+        const char *net = getenv("GPU_TF_AI_NET");  // (the light network is left as it was)
+        if (!net || strcmp(net, "light"))
+        CHECK(lo >= 28 && hi <= 222,  // (a quarter of the game's spread)
+               "%s: tones %d..%d, the game's are 60..190", what, lo, hi);
+    }
+    CHECK(full != plain, "Full HD draws the game's texture unchanged");
+    CHECK(four != plain, "4K draws the game's texture unchanged");
+    CHECK(four != full, "4K and Full HD are the same picture");
+    CHECK(again == full, "back to Full HD: another picture");
+    // faint grain on a coloured surface (grass, rust), which the networks wipe: it comes back crisp, not interpolated
+    // from the game's texels, and in the game's tones
+    u32 seed = 1;
+    for (u32 i = 0; i < 256; i++) {
+        seed = seed * 1103515245 + 12345;
+        const u32 v = 100 + (seed >> 16) % 40;
+        t[i * 4] = 255; t[i * 4 + 1] = 40; t[i * 4 + 2] = v; t[i * 4 + 3] = 60;
+    }
+    invalidate_memory(TEX, 1024);
+    const auto grain = [](const std::vector<u8> &p) {  // how much the green changes from pixel to pixel
+        double sum = 0;
+        for (u32 y = 0; y + 1 < FBH; y++)
+            for (u32 x = 0; x + 1 < FBW; x++) {
+                const size_t i = (size_t)(y * FBW + x) * 4 + 2;
+                sum += abs(p[i] - p[i + 4]) + abs(p[i] - p[i + FBW * 4]);
+            }
+        return sum / (2.0 * FBW * FBH);
+    };
+    const auto g0 = draw(0, 4), g4 = draw(3, 4);
+    const char *network = getenv("GPU_TF_AI_NET");
+    const bool net_light = network && !strcmp(network, "light");  // (it gives less back)
+    int lo = 255, hi = 0;
+    for (size_t i = 0; i < g4.size(); i += 4) lo = std::min<int>(lo, g4[i + 2]), hi = std::max<int>(hi, g4[i + 2]);
+    printf("grain: original %.2f, 4x %.2f, tones %d..%d\n", grain(g0), grain(g4), lo, hi);
+    CHECK(grain(g4) > (net_light ? 0.7 : 0.96) * grain(g0), "grain: %.2f at 4x, %.2f in the game's texture", grain(g4), grain(g0));
+    CHECK(lo >= 90 && hi <= 149, "grain: tones %d..%d, the game's are 100..139", lo, hi);
+    // the outline between two colours: steep at 4x, with no tone outside theirs
+    for (u32 i = 0; i < 256; i++) t[i * 4] = 255, t[i * 4 + 1] = 40, t[i * 4 + 2] = i & 16 ? 170 : 80, t[i * 4 + 3] = 60;
+    invalidate_memory(TEX, 1024);
+    const auto e4 = draw(3, 4);
+    u32 between = 0, beyond = 0;
+    for (size_t i = 0; i < e4.size(); i += 4) between += e4[i + 2] > 95 && e4[i + 2] < 155, beyond += e4[i + 2] < 72 || e4[i + 2] > 178;
+    printf("outline: %.1f%% of the picture in between, %.1f%% beyond\n", between * 100.0 / (FBW * FBH), beyond * 100.0 / (FBW * FBH));
+    CHECK(between < FBW * FBH * 0.14 && beyond < FBW * FBH * 0.08, "outline: %u in between, %u beyond", between, beyond);
+    printf("%d/%d checks passed\n", checks - failures, checks);
+    fflush(stdout);
+    _Exit(failures ? 1 : 0);
+}
+
 int main(int argc, char **argv) {
-    setenv("GPU_BACKEND", "sw", 0);  // the unit tests check the software renderer bit-exactly
+    const bool packs = argc > 1 && std::string(argv[1]) == "texpack", ai = argc > 1 && std::string(argv[1]) == "texai";
+    if (ai) setenv("GPU_TF_AI", "2", 0), setenv("GPU_SYNC_SHADERS", "1", 0);
+    if (packs) setenv("GPU_SYNC_SHADERS", "1", 0);
+    setenv("GPU_BACKEND", packs || ai ? "vulkan" : "sw", 0);  // the unit tests check the software renderer bit-exactly
     mem::init();
     init();
     if (argc > 1 && std::string(argv[1]) == "bench") return bench(argc > 2 ? atoi(argv[2]) : 10);
+    if (packs) return test_texpack(argc > 2);
+    if (ai) return test_texai();
     test_float_formats();
     test_morton_and_decode();
     test_etc1();

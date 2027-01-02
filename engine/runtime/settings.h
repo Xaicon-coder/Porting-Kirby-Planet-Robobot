@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "mods.h"
 #include "platform.h"
 
 #include "rt.h"
@@ -19,6 +20,8 @@ struct Settings {
     int scale = 0;          // internal resolution: 0 auto (from the window), 1-9 (up to gpu::max_scale)
     int fps = 60;           // 120: a picture in between the game's own ones, on displays fast enough for it
     bool vsync = true;      // presents wait for the display's refresh
+    int new_graphics = 0;   // the new engine, a test on Robobot's 1-1: 0 off, 1 very low to 5 ultra (GPU_LEVEL; applies at launch)
+    bool low_delay = false; // the controls' delay before all: no vsync, no pictures in between, each one shown once ready
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
     int aniso = 16;         // max anisotropy: 1 (off), 2, 4, 8, 16 (applies at launch)
     int layout = HOST_MOBILE ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)
@@ -43,6 +46,8 @@ struct Settings {
     // how the game's textures look (gpu::texture_filter_name): 0 as on the 3DS, 3 redrawn by the image network (what
     // the backend has instead, where it cannot); 1 and 2, plain filters, are not in the menus
     int tex_filter = 0;
+    bool texture_packs = false;   // the pictures of an emulator's texture pack, if the player has put one in textures/
+    int texture_size = 4;         // how much larger the network draws them: 2 (Full HD) or 4 (4K)
     bool video_upscaling = true;  // ...of videos too, with a gentler filter (Vulkan)
     bool stack_items = true;   // stacks in the pockets, for games whose profile has them (runtime/stacks.cpp)
     bool free_camera = true;       // the right stick turns the camera, for games whose profile has it (freecam.cpp)
@@ -54,6 +59,7 @@ struct Settings {
     bool launcher_sounds = true;
     bool launcher_motion = true;  // its background moves
     int updates = 0;           // at launch: 0 nothing, 1 look for a new version, 2 install it too
+    std::vector<std::string> mods_off;  // the mods turned off, "mod.<name>=0" (mods.h; applies at launch)
     Settings();                // (the default binds)
     bool camera_invert_y = false;  // ...pushed up, it looks down
     bool goal_notices = true;      // achievements show a notice (goals.h)
@@ -61,11 +67,33 @@ struct Settings {
     int story = 0;                 // story::Mode, for games with a hard story (applies at launch)
 };
 
+// The one choice the menus show, "Textures": 0 the game's own, 1 Full HD, 2 4K (the network's 2x and 4x), 3 the
+// player's pack (what it does not have is drawn at 4K)
+inline int texture_choice(const Settings &s) { return s.texture_packs ? 3 : !s.tex_filter ? 0 : s.texture_size == 2 ? 1 : 2; }
+inline void set_texture_choice(Settings &s, int c) {
+    s.tex_filter = c ? 3 : 0;
+    s.texture_size = c == 1 ? 2 : 4;
+    s.texture_packs = c == 3;
+}
+// The same in a menu, where the pack can be chosen only if there is one: without, a pack chosen before shows as the 4K
+// it is drawn as, and is back with its files
+inline int shown_texture_choice(const Settings &s, bool pack) { return texture_choice(s) == 3 && !pack ? 2 : texture_choice(s); }
+inline void turn_texture_choice(Settings &s, int d, bool pack) {
+    const int n = pack ? 4 : 3;
+    set_texture_choice(s, (shown_texture_choice(s, pack) + d + n) % n);
+}
+
 extern Settings g_settings;
 
 void settings_load();  // also exports the launch-time settings to the GPU backend's environment variables
 void settings_save();
 void settings_export();  // the launch-time settings again, after a change before the GPU backend starts
+
+// The player's mods (mods.h), for the launcher: what is in their folder, whether each is on, and its warnings. A change
+// applies when the game next starts.
+std::string mods_folder();                              // <save dir>/<title id>/mods (it may not exist yet)
+std::vector<mods::Mod> mods_list();                     // in alphabetical order
+void mods_turn(const std::string &name, bool on);       // and saves the settings
 
 // Save management (the menu's Saves page): the game's save data is <save root>/savedata and extdata/.
 struct SaveBackup {

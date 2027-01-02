@@ -22,16 +22,20 @@
 #include <vector>
 
 #include "aim.h"
+#include "alarm.h"
 #include "freecam.h"
 #include "goals.h"
 #include "rdoc_capture.h"
 #include "audio_iface.h"
+#include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "kernel.h"
 #include "loader.h"
 #include "hud.h"
 #include "onescreen.h"
+#include "prepare.h"
 #include "profile.h"
+#include "lag.h"
 #include "lang.h"
 #include "menu.h"
 #include "motion.h"
@@ -190,7 +194,7 @@ static bool drawable(SDL_Window *w) { return w && !(SDL_GetWindowFlags(w) & SDL_
 // how many presents waited for vsync
 struct UiTimes {
     double get, get_max, present, present_max;
-    int frames, vsynced;
+    int frames, vsynced, queued;  // (queued: pictures left out, see would_queue)
 } ui_times;
 static void present_renderer(SDL_Renderer *r) {
     const bool switched = vsync_switched > 0;
@@ -309,6 +313,24 @@ static bool SDLCALL app_events(void *, SDL_Event *ev) {
 static void det_vblank();
 static void hid_tick();
 
+// a texture pack made for the emulators, from the textures folder beside settings.ini (or PLANETPORT_TEXTURES)
+static void open_texture_pack() {
+    gpu::g_read_png = [](const std::string &path, u32 &w, u32 &h, std::vector<u32> &px) {
+        SDL_Surface *s = SDL_LoadPNG(path.c_str());
+        SDL_Surface *c = s ? SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32) : nullptr;
+        SDL_DestroySurface(s);
+        if (!c) return false;
+        w = (u32)c->w, h = (u32)c->h;
+        px.resize((size_t)w * h);
+        for (u32 y = 0; y < h; y++) memcpy(&px[(size_t)y * w], (const u8 *)c->pixels + (size_t)y * c->pitch, (size_t)w * 4);
+        SDL_DestroySurface(c);
+        return true;
+    };
+    const char *own = getenv("PLANETPORT_TEXTURES");
+    gpu::texpack_enable(g_settings.texture_packs);
+    gpu::texpack_open(own ? own : kernel::config_root() + "/textures");
+}
+
 void frontend_init() {
     if (kernel::deterministic()) {
         // the same pictures every run: GPU work done before the game hears it is (transfers, shaders), at a fixed
@@ -370,7 +392,9 @@ void frontend_init() {
     audio::init();
     if (gpu::scale()) scale_mode = gpu::scale_is_auto() ? 0 : gpu::scale();
     if (scale_mode == 0 && g_settings.scale) frontend_set_scale_mode(g_settings.scale);
+    gpu::set_texture_size(g_settings.texture_size);
     if (g_settings.tex_filter && !getenv("GPU_TEX_FILTER")) gpu::set_texture_filter(g_settings.tex_filter);
+    open_texture_pack();
     audio::set_volume(g_settings.volume / 100.0f);
     menu::init(window, renderer);
     touch::init(window, renderer);
@@ -379,6 +403,7 @@ void frontend_init() {
     if (g_settings.split) frontend_set_split(true);
     profile::load();
     stacks::init();
+    prepare::run(window, renderer, frontend_quit);  // (the known shaders, before the game starts)
 }
 
 // ---- what the in-game menu changes (runtime/menu.mm)
@@ -712,20 +737,50 @@ static float display_rate() {
     const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
     return m ? m->refresh_rate : 0;
 }
+static float display_rate_now() {  // (asked for once a second)
+    static float hz;
+    static u64 asked;
+    if (!asked || frame_count - asked >= 60) hz = display_rate(), asked = frame_count + 1;
+    return hz;
+}
+// With vsync the system shows one picture per refresh and keeps the others waiting: after a hitch the pictures come one
+// right after the other, and on a display hardly faster than the game (60 Hz, 59.83 pictures) each stays queued for
+// seconds, a refresh of delay apiece. So a picture that would wait behind another is left out: the next one is newer.
+static bool would_queue(steady_clock::time_point t) {
+    static steady_clock::time_point last;
+    static double waiting;  // refreshes until the pictures handed over have been shown
+    const float hz = vsync ? display_rate_now() : 0;
+    if (hz <= 0) {
+        waiting = 0;
+        return false;
+    }
+    const double left = std::max(0.0, waiting - duration<double>(t - last).count() * hz);
+    constexpr double kLate = 0.5;  // (pictures do not come at even times)
+    if (left > kLate) return true;
+    waiting = left + 1;
+    last = t;
+    return false;
+}
+// "Lowest delay": the picture that the game has asked to show at the next VBlank, as soon as the GPU has drawn it
+static bool show_next;         // the picture being drawn is that one
+static u32 shown_early[2];     // the framebuffers shown so, until their VBlank
+static kernel::FramebufferInfo shown_framebuffer(int screen) {
+    kernel::FramebufferInfo f;
+    return show_next && kernel::gsp_next_framebuffer(screen, f) ? f : kernel::gsp_framebuffer(screen);
+}
 constexpr float kFastDisplay = 118;  // (119.88 Hz displays too)
 std::string frontend_fps_note() {
     if (!gpu::can_interpolate()) return lang::T("Serve la grafica Vulkan: qui resta a 60.", "Needs the Vulkan graphics backend: it stays at 60 here.");
     if (g_settings.speed > 100) return lang::T("Non vale mentre il gioco va più veloce del normale.", "Off while the game runs faster than normal.");
+    if (g_settings.low_delay) return lang::T("Con il ritardo minimo resta a 60.", "With the lowest delay it stays at 60.");
     if (const float hz = display_rate(); hz < kFastDisplay)
         return lang::T("Questo schermo è a ", "This display refreshes ") + std::to_string((int)std::lround(hz)) + lang::T(" Hz: qui resta a 60.", " times a second: it stays at 60 here.");
     return "";
 }
 static bool want_doubling() {
     static const bool force = getenv("RECOMP_FPS120") != nullptr;  // (tests: whatever the display)
-    static float hz;
-    static u64 asked;
-    if (!asked || frame_count - asked >= 60) hz = display_rate(), asked = frame_count + 1;
-    if (g_settings.speed > 100 || !gpu::can_interpolate()) return false;
+    const float hz = display_rate_now();
+    if (g_settings.speed > 100 || g_settings.low_delay || !gpu::can_interpolate()) return false;
     return force || (g_settings.fps > 60 && hz >= kFastDisplay);
 }
 
@@ -734,11 +789,13 @@ static bool want_doubling() {
 // the GPU when it is shown as the backend made it)
 static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires, SDL_Texture *native, u32 *buf) {
     u64 *shown = shown_ver;
-    kernel::FramebufferInfo f = kernel::gsp_framebuffer(screen);
+    kernel::FramebufferInfo f = shown_framebuffer(screen);
+    if (show_next) shown_early[screen] = f.addr_left;
     int width = screen ? 320 : 400;
     const u32 fb = f.valid ? mem::vaddr_to_paddr(f.addr_left) : 0;
     const u64 ver = !fb ? 0 : gpu::use_display_image(fb, f.stride, screen ? 320 : 400, hires.tex && !coop::wants_screen(screen) ? shown[screen] : 0, [&](const gpu::ScreenImage &si) {
         coop::screen(screen, si.px, si.w, si.h, si.pitch);
+        if (screen == 0) lag::image(si.px, si.w, si.h, si.pitch);
         int pitch = si.pitch;
         const u32 *img = screen == 1 ? bottom_stats(si.px, si.w, si.h, pitch) : si.px;
         if (!img) return;  // (keeps the texture as it is)
@@ -784,6 +841,7 @@ static SDL_Texture *upload_screen(SDL_Renderer *r, int screen, ScreenTex &hires,
     if (ver) return hires.tex;
     convert_fb(f, width, buf);
     coop::screen(screen, buf, width, 240, width);
+    if (screen == 0) lag::image(buf, width, 240, width);
     int pitch = width;
     const u32 *pic = screen == 1 ? bottom_stats(buf, width, 240, pitch) : buf;  // (opaque: no alpha in guest memory)
     if (pic) update_screen_tex(native, pic, width, 240, pitch);
@@ -1374,6 +1432,17 @@ static void present(bool between = false) {
     last_drawn = t;
     half_ticks += between || !doubling ? 1 : 0;
     if (!between) half_ticks++;
+    const bool early = !between && shown_early[0] && shown_early[0] == kernel::gsp_framebuffer(0).addr_left &&
+                       shown_early[1] == kernel::gsp_framebuffer(1).addr_left;
+    if (!between) shown_early[0] = shown_early[1] = 0;
+    if (!shot_due(frame_count + 1) && (early || would_queue(t))) {
+        ui_times.queued += !early;
+        if (between) return;
+        frame_count++;
+        g_frame = frame_count;
+        advance_script_clock();
+        return;
+    }
     gpu::show_halfway(!doubling ? gpu::Halfway::Never : halfway() ? gpu::Halfway::Always : gpu::Halfway::WhenNew);
     SDL_Texture *t_top = upload_screen(renderer, 0, hi_top, tex_top, top);
     SDL_Texture *t_bottom = window2 ? upload_screen(renderer2, 1, hi_bottom2, tex_bottom2, bottom)
@@ -1401,6 +1470,7 @@ static void present(bool between = false) {
         present_renderer(renderer2);
     }
     if (drawable(window)) draw_window(t_top, t_bottom);
+    lag::presented(frame_count);
     if (between) return;
     frame_count++;
     g_frame = frame_count;
@@ -1626,9 +1696,11 @@ static void update_aim(float &rsx, float &rsy) {
 }
 
 static void poll_input_devices(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16 &ty);
+static struct { u32 buttons; s16 cx, cy; bool valid; } devices_now;  // as last read (see refresh_input)
 // sx, sy: the right stick as the second circle pad (Circle Pad Pro), unless one-screen play uses it
 static void poll_input(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16 &ty, s16 &sx, s16 &sy) {
     poll_input_devices(buttons, cx, cy, touch, tx, ty);
+    devices_now = {buttons, cx, cy, true};
     float rsx, rsy;
     const u32 host = host_input(rsx, rsy);
     update_aim(rsx, rsy);
@@ -1745,6 +1817,7 @@ static void poll_input_devices(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 
             if (e.cx) cx = (s16)e.cx;
             if (e.cy) cy = (s16)e.cy;
         }
+    lag::poll(buttons);  // (RECOMP_LAG)
     // touch: mouse on the bottom screen
     float mx, my;
     SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);
@@ -1833,13 +1906,44 @@ struct InputSnapshot { u32 buttons; s16 cx, cy; bool touch; u16 tx, ty; s16 sx, 
 static std::mutex input_m;
 static InputSnapshot input_now{};
 
-static void hid_tick() {
+static std::mutex hid_m;  // (one update at a time, with the newest snapshot)
+static void hid_publish(bool extra) {
+    std::lock_guard<std::mutex> one(hid_m);
     InputSnapshot s;
     {
         std::lock_guard<std::mutex> lk(input_m);
         s = input_now;
     }
-    kernel::hid_update(s.buttons, s.cx, s.cy, s.touch, s.tx, s.ty, s.sx, s.sy);
+    kernel::hid_update(s.buttons, s.cx, s.cy, s.touch, s.tx, s.ty, s.sx, s.sy, extra);
+}
+static void hid_tick() { hid_publish(false); }
+// Between VBlanks: a button or the circle pad that changed reaches the game at once, not at the next VBlank, since a
+// game may read them later in its frame. Only what plain play uses; the rest is read once per VBlank.
+static void refresh_input() {
+    static steady_clock::time_point last;
+    const auto t = steady_clock::now();
+    if (t - last < milliseconds(g_settings.low_delay ? 1 : 3)) return;
+    last = t;
+#ifndef __APPLE__  // (pumping the macOS event loop is not free)
+    if (!devices_now.valid || paused || aiming || typing || touch::enabled() || onescreen::active() ||
+        menu::keyboard_open() || story::asking())
+        return;
+    SDL_PumpEvents();  // (the events themselves wait for the main loop)
+    u32 b;
+    s16 cx, cy;
+    bool touch;
+    u16 tx = 0, ty = 0;
+    poll_input_devices(b, cx, cy, touch, tx, ty);
+    const u32 changed = b ^ devices_now.buttons;
+    if (!changed && cx == devices_now.cx && cy == devices_now.cy) return;
+    {
+        std::lock_guard<std::mutex> lk(input_m);
+        input_now.buttons ^= changed & (input_now.buttons ^ b);
+        if (cx != devices_now.cx || cy != devices_now.cy) input_now.cx = cx, input_now.cy = cy;
+    }
+    devices_now = {b, cx, cy, true};
+    hid_publish(true);
+#endif
 }
 static void hid_thread() {
     platform::set_thread_name("hid");
@@ -1909,6 +2013,12 @@ void frontend_run() {
     auto next_time = steady_clock::now();
     u64 max_frames = 0;
     bool between_done = true;  // this VBlank's second present
+    Alarm alarm;  // (the system's own sleep is up to 2 ms late on Windows)
+    const auto sleep_until = [&](steady_clock::time_point t) {
+        const auto now = steady_clock::now();
+        if (t > now) alarm.wait((u64)duration_cast<nanoseconds>(t - now).count());
+    };
+    constexpr auto kInputPeriod = nanoseconds(1000000000ll / 234);  // (as often as the console reads its buttons)
     if (const char *s = getenv("RECOMP_FRAMES")) max_frames = strtoull(s, nullptr, 10);
     for (;;) {
         auto now = steady_clock::now();
@@ -1919,14 +2029,29 @@ void frontend_run() {
                 if (doubling && !between_done) {
                     const auto half = next_vblank - frame / 2;
                     if (now < half) {
-                        std::this_thread::sleep_until(half);
+                        refresh_input();
+                        sleep_until(std::min(half, now + kInputPeriod));
                         continue;
                     }
                     between_done = true;
                     if (!in_background) present(true);
                     continue;
                 }
-                std::this_thread::sleep_until(next_vblank);
+                refresh_input();
+                auto wait = kInputPeriod;
+                if (g_settings.low_delay && g_settings.speed <= 100 && !paused && !in_background && !coop::connected()) {
+                    wait = nanoseconds(1000000);
+                    if (kernel::FramebufferInfo f; !shown_early[0]) {
+                        if (kernel::gsp_next_framebuffer(0, f) && kernel::gsp_gx_idle()) {
+                            show_next = true;
+                            present(true);
+                            show_next = false;
+                            continue;
+                        }
+                        wait /= 2;
+                    }
+                }
+                sleep_until(std::min(next_vblank, now + wait));
                 continue;
             }
             // faster than the 3DS: the next VBlank waits until the game has finished its frame (for up to one 3DS
@@ -2131,7 +2256,7 @@ void frontend_run() {
         }
         frame = nanoseconds(16715000ll * 100 / g_settings.speed);
         kernel::set_clock_speed((u32)g_settings.speed);
-        if (const int v = g_settings.vsync && g_settings.speed <= 100 && !det && !getenv("RECOMP_NOVSYNC") && !window_hidden &&
+        if (const int v = g_settings.vsync && !g_settings.low_delay && g_settings.speed <= 100 && !det && !getenv("RECOMP_NOVSYNC") && !window_hidden &&
                           steady_clock::now() >= vsync_held_until;
             v != vsync) {
             vsync = v;
@@ -2160,6 +2285,7 @@ void frontend_run() {
                 std::lock_guard<std::mutex> lk(input_m);
                 input_now = {b, cx, cy, touch, tx, ty, sx, sy};
             }
+            if (!det) hid_publish(true);  // (before the VBlank: a game that reads its buttons right after it finds these)
             if (!paused) kernel::gsp_vblank();  // the game waits for VBlank, so it stops while the menu is open
             profile::update();
             if (!paused) goals::frame();
@@ -2243,8 +2369,8 @@ void frontend_run() {
                         (ns - last_ns) / (span * 1e6));
                     if (ui_times.frames) {
                         const UiTimes &u = ui_times;
-                        LOG("[stats] UI: images %.1f ms (max %.1f), present %.1f ms (max %.1f), %d of %d with vsync\n",
-                            u.get / u.frames, u.get_max, u.present / u.frames, u.present_max, u.vsynced, u.frames);
+                        LOG("[stats] UI: images %.1f ms (max %.1f), present %.1f ms (max %.1f), %d of %d with vsync, %d left out\n",
+                            u.get / u.frames, u.get_max, u.present / u.frames, u.present_max, u.vsynced, u.frames, u.queued);
                         ui_times = {};
                     }
                     {

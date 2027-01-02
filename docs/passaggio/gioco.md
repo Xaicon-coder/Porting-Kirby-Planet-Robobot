@@ -12,7 +12,9 @@ scattano al momento giusto.
   due case, un router vero, controller veri del secondo giocatore, boss, resto della storia.
 - **Obiettivi:** 23, in `main` (PR 27), non ancora pubblicati. Provati con Kirby il boss dell'area 1 e il decimo cubo (questo
   chiamando a mano le funzioni del gioco). Gli altri non sono verificati.
-- **Non iniziati:** cronometro, passaggio dei salvataggi tra PC e telefono, mod (issue 38): decise per la 0.2, cartella `mods` con i file del gioco sostituiti da quelli del giocatore, da accendere e spegnere; le mod che cambiano il codice non sono possibili, perché il gioco è ricompilato.
+- **Mod dei giocatori** (issue 38, per la 0.2): scritte nel motore, spiegate in `MODS.md`, provate con `prova_mods.py` e file
+  inventati. Mai provate con Kirby; manca la schermata nel launcher (`mods_list` e `mods_turn` in `settings.h`).
+- **Non iniziati:** cronometro, passaggio dei salvataggi tra PC e telefono.
 
 ## File coinvolti
 In `engine/runtime/`: `story.*`, `story_rules.cpp`, `story_choice.*`, `coop.*`, `kirby2.*`, `goals*`. Poi `planetport/rete/`,

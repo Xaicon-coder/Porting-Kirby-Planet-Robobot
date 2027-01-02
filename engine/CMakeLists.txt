@@ -63,6 +63,7 @@ file(GLOB RT_VULKAN CONFIGURE_DEPENDS runtime/gpu/vulkan*.cpp runtime/gpu/vk_*.c
 list(TRANSFORM RT_APPLE_ONLY PREPEND ${CMAKE_SOURCE_DIR}/)
 list(TRANSFORM RT_OTHER_ONLY PREPEND ${CMAKE_SOURCE_DIR}/)
 list(REMOVE_ITEM RT_SRC ${RT_APPLE_ONLY} ${RT_OTHER_ONLY})
+list(FILTER RT_VULKAN EXCLUDE REGEX "vk_texmat\\.cpp$")  # (no Vulkan in it: fsgen.cpp needs its GLSL)
 if(NOT RECOMP_VULKAN AND RT_VULKAN)
   list(REMOVE_ITEM RT_SRC ${RT_VULKAN})
 endif()
@@ -116,6 +117,7 @@ list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/scena.cpp ${PLANETPORT_DIR}/launch
 if(NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android" AND EXISTS ${PLANETPORT_DIR}/launcher)
   list(APPEND RT_SRC ${PLANETPORT_DIR}/launcher/launcher_pc.cpp ${PLANETPORT_DIR}/launcher/aggiorna.cpp
        ${PLANETPORT_DIR}/launcher/suoni.cpp
+       ${PLANETPORT_DIR}/launcher/mods_rete.cpp ${PLANETPORT_DIR}/launcher/mods_installa.cpp ${PLANETPORT_DIR}/launcher/mods_stato.cpp
        ${PLANETPORT_DIR}/filmati/filmati_hd.cpp
        ${PLANETPORT_DIR}/prepara/prepara.cpp)
   file(STRINGS ${PLANETPORT_DIR}/VERSION PLANETPORT_VERSION LIMIT_COUNT 1)
@@ -214,7 +216,7 @@ elseif(ANDROID)
                         ${ANDROID_DEPS}/lib/libshaderc.a vulkan android log z)
 elseif(APPLE)
   find_package(SDL3 REQUIRED CONFIG)
-  target_link_libraries(${APP} PRIVATE SDL3::SDL3 "-framework Metal" "-framework Foundation" "-framework AppKit" "-framework CoreText" "-framework CoreVideo" "-framework AudioToolbox" "-Wl,-export_dynamic")
+  target_link_libraries(${APP} PRIVATE SDL3::SDL3 "-framework Metal" "-framework Foundation" "-framework AppKit" "-framework CoreText" "-framework CoreVideo" "-framework AudioToolbox" "-lcurl" "-Wl,-export_dynamic")
 else()
   # Linux: the executable's symbols are exported (-rdynamic) for game modules, lazily recompiled code and the
   # thread dumps' symbol names (dladdr)

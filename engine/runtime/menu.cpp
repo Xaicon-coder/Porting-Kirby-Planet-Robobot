@@ -17,6 +17,7 @@
 #include "coop.h"
 #include "freecam.h"
 #include "goals.h"
+#include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "kirby2.h"
 #include "lang.h"
@@ -80,7 +81,7 @@ struct Row {
     bool header = false;              // section title, not selectable
     int star = -1;                    // a star before the label: 1 full, 0 empty
 };
-enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, COOP, CONFIRM };
+enum Page { MAIN, GOALS, SAVES, BACKUP, CLOCK, GRAPHICS, SCREENS, CONTROLS, SPEED, MODS, COOP, CONFIRM };
 struct Level {
     Page page;
     int sel = 0;
@@ -179,7 +180,8 @@ std::string goals_count() { return std::to_string(goals::earned_count()) + " / "
 bool story_pending() { return story::available() && g_settings.story != story::active(); }
 bool restart_pending() {
     const Settings &s = g_settings;
-    return s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling;
+    auto sorted = [](std::vector<std::string> v) { return std::sort(v.begin(), v.end()), v; };
+    return sorted(s.mods_off) != sorted(at_launch.mods_off) || s.msaa != at_launch.msaa || s.aniso != at_launch.aniso || s.video_upscaling != at_launch.video_upscaling || s.new_graphics != at_launch.new_graphics;
 }
 
 void restart_for_graphics() {
@@ -201,6 +203,8 @@ void apply(const Settings &old) {
     const Settings &s = g_settings;
     if (s.scale != old.scale) frontend_set_scale_mode(s.scale);
     if (s.tex_filter != old.tex_filter) gpu::set_texture_filter(s.tex_filter);
+    if (s.texture_size != old.texture_size) gpu::set_texture_size(s.texture_size);
+    if (s.texture_packs != old.texture_packs) gpu::texpack_enable(s.texture_packs);
     if (s.layout != old.layout) frontend_set_layout(s.layout);
     if (s.split != old.split) frontend_set_split(s.split);
     if (s.fullscreen != old.fullscreen) frontend_set_fullscreen(s.fullscreen);
@@ -416,7 +420,12 @@ std::vector<Row> rows(Page p) {
     case CONTROLS:
         launcher_rows(r, launcher_pc::PAGINA_COMANDI);
         break;
+    case MODS:
+        launcher_rows(r, launcher_pc::PAGINA_MOD);
+        if (restart_pending()) r.push_back({T("Riavvia ora per applicare", "Restart now to apply"), "", "", nullptr, restart_for_graphics});
+        break;
 #else
+    case MODS: break;
     case SCREENS:
     case CONTROLS: break;  // (computers only: here the layouts are in GRAPHICS, and the controls on the screen)
     case GRAPHICS: {
@@ -434,16 +443,25 @@ std::vector<Row> rows(Page p) {
                                 : T("60 è il ritmo del gioco. 120 aggiunge un'immagine intermedia.", "As the game draws it. 120 draws a picture in between."),
                      [&s](int d) { cycle(s.fps, {60, 120}, d); }});
         r.push_back({T("Sincronia verticale", "Vertical sync"), onoff(s.vsync), T("Spenta: meno ritardo, ma l'immagine può spezzarsi.", "Off: less delay, but the picture may tear."), [&s](int) { s.vsync = !s.vsync; }});
+        r.push_back({T("Ritardo minimo", "Lowest delay"), onoff(s.low_delay),
+                     T("Comandi più pronti. Costa la sincronia verticale (l'immagine può spezzarsi) e i 120 fps.",
+                       "Quicker controls. The price: no vertical sync (the picture may tear) and no 120 fps."),
+                     [&s](int) { s.low_delay = !s.low_delay; }});
         r.push_back({T("Bordi levigati", "Anti-aliasing"), s.msaa > 1 ? std::to_string(s.msaa) + "× MSAA" : T("Spento", "Off"),
                      s.msaa != at_launch.msaa ? T("Vale dopo un riavvio.", "Applies after a restart.") : "", [&s](int d) { cycle(s.msaa, {1, 2, 4, 8}, d); }});
         r.push_back({T("Filtro delle texture", "Texture filtering"), s.aniso > 1 ? std::to_string(s.aniso) + T("× anisotropico", "× anisotropic") : T("Normale", "Standard"),
                      s.aniso != at_launch.aniso ? T("Vale dopo un riavvio.", "Applies after a restart.") : "",
                      [&s](int d) { cycle(s.aniso, {1, 2, 4, 8, 16}, d); }});
-        if (gpu::texture_filter_count() > 1)
-            r.push_back({T("Stile grafico", "Graphics style"),
-                         !s.tex_filter ? T("Originale 3DS", "Original 3DS") : gpu::texture_filter_count() > 3 ? T("Upscaling AI", "AI upscaling") : T("Contorni lisci", "Smooth contours"),
-                         T("I disegni del gioco come sul 3DS, o rifatti più grandi mentre giochi.", "The game's pictures as on the 3DS, or redrawn larger as you play."),
-                         [&s](int) { s.tex_filter = s.tex_filter ? 0 : 3; }});
+        if (gpu::texture_filter_count() > 1) {
+            static const char *const names[4] = {"Original", "Full HD", "4K", "Pack"};
+            const bool pack = gpu::texpack_count() > 0;
+            const int c = shown_texture_choice(s, pack);
+            r.push_back({T("Texture", "Textures"), c == 0 ? T("Originali", "Original") : c == 3 ? T("Pacchetto", "Pack") : names[c],
+                         c == 3 ? T("Le immagini del tuo pacchetto; quelle che mancano sono ridisegnate in 4K.", "Your pack's pictures; what it lacks is redrawn in 4K.")
+                         : pack ? T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.", "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card.")
+                                : T("Full HD e 4K ridisegnano le immagini del gioco. Pacchetto è spento: nessun file PNG nella cartella textures.", "Full HD and 4K redraw the game's pictures. Pack is off: no PNG files in the textures folder."),
+                         [&s, pack](int d) { turn_texture_choice(s, d, pack); }});
+        }
 #if !HOST_MOBILE
         r.push_back({T("Finestre separate", "Separate windows"), s.split ? T("Una per schermo", "One per screen") : T("Spento", "Off"),
                      T("Per mettere i due schermi su due monitor. F11 porta a schermo intero la finestra in uso.", "Put each screen on its own display; F11 makes the window you are in fullscreen."), [&s](int) {
@@ -537,6 +555,7 @@ const char *title(Page p) {
     case GRAPHICS: return T("Grafica", "Graphics");
     case SCREENS: return T("Schermi", "Screens");
     case CONTROLS: return T("Comandi", "Controls");
+    case MODS: return T("Mod", "Mods");
     case SPEED: return T("Velocità e audio", "Speed & audio");
     case COOP: return T("Gioca con un amico", "Play with a friend");
     case CONFIRM: return T("Confermi?", "Are you sure?");
@@ -648,7 +667,7 @@ void act(int dir) {  // dir 0: activate, else change
 // the settings are one row of pages, as in the launcher
 const std::vector<Page> &tabs() {
 #ifdef PLANETPORT_LAUNCHER
-    static const std::vector<Page> t{GRAPHICS, SCREENS, SPEED, CONTROLS};
+    static const std::vector<Page> t{GRAPHICS, SCREENS, SPEED, CONTROLS, MODS};
 #else
     static const std::vector<Page> t{GRAPHICS, SPEED};
 #endif
@@ -1113,7 +1132,7 @@ static void draw_page() {
     if (scritte::ren != menu::ren || W != (float)ow || H != (float)oh || k != l.k) svuota_testi();
     scritte::ren = menu::ren, W = (float)ow, H = (float)oh, k = l.k;
     scena::carattere(true);
-    static const bool still = getenv("RECOMP_DETERMINISTIC") != nullptr;
+    static const bool still = getenv("RECOMP_DETERMINISTIC") || (getenv("PLANETPORT_PROVA_LAUNCHER") && !getenv("PLANETPORT_PROVA_ANIMAZIONI"));  // (tests: the same pictures)
     const bool moving = g_settings.launcher_motion && !still;
     static Uint64 last;
     const Uint64 now = SDL_GetTicks();
@@ -1121,7 +1140,8 @@ static void draw_page() {
     last = now;
     gear = !moving || std::abs(gear_to - gear) <= 90 * step ? gear_to : gear + (gear_to > gear ? 90 : -90) * step;
     fill(0, 0, W, H, {8, 20, 48, (Uint8)(120 * t)});  // the game, further back
-    scena::campo(menu::ren, {W, H, k, H / 2, 0}, gear, 1 - (1 - t) * (1 - t));
+    const float turning = moving ? (float)std::fmod(SDL_GetTicksNS() / 1e9, 240.0) : 0;  // (240 s: one whole turn)
+    scena::campo(menu::ren, {W, H, k, H / 2, turning}, gear, 1 - (1 - t) * (1 - t));
     if (t < 0.6f) return;
 
     const Page p = stack.back().page;

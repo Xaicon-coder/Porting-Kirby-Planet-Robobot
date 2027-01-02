@@ -185,21 +185,32 @@ int main(int argc, char **argv) {
 #else
         const auto needed = fs::exists(fs::path(dir) / "exheader.bin") ? preparazione::Serve::Niente : preparazione::Serve::Dump;
 #endif
-        if (needed != preparazione::Serve::Niente && platform::other_launcher()) {
-            // our own window never shows there: without a file of "done" that launcher runs --prepare again by itself
-            std::error_code ec;
-            fs::remove(fs::path(game) / "gioco.txt", ec);
-            const char *title = "PlanetPort", *text = launcher_pc::T(
-                "Il gioco va completato. Premi di nuovo Gioca in RecompLauncher: ci pensa lui, senza chiederti altro.",
-                "The game needs a last step. Press Play again in RecompLauncher: it does the rest by itself.");
-            fprintf(stderr, "%s\n", text);
+        auto say = [](const std::string &text) {
+            fprintf(stderr, "%s\n", text.c_str());
             const char *video = getenv("SDL_VIDEO_DRIVER");  // (a test without a screen has nobody to press OK)
             if (!video || (strcmp(video, "dummy") && strcmp(video, "offscreen")))
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, nullptr);
-            return 1;
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "PlanetPort", text.c_str(), nullptr);
+        };
+        if (needed != preparazione::Serve::Niente && platform::other_launcher()) {
+            // without a file of "done" that launcher runs --prepare again by itself: if this start does not get to the
+            // end (closed half way), the next Play there completes the game
+            std::error_code ec;
+            fs::remove(fs::path(game) / "gioco.txt", ec);
+            if (needed == preparazione::Serve::Dump) {  // (only that launcher can ask it which file)
+                say(launcher_pc::T(
+                    "Manca la copia del gioco. In RecompLauncher, nella pagina del gioco, scegli di nuovo il file della tua copia di Kirby: Planet Robobot, poi premi Gioca.",
+                    "Your copy of the game is missing. In RecompLauncher, on the game's page, choose the file of your copy of Kirby: Planet Robobot again, then press Play."));
+                return 1;
+            }
         }
-        if (needed != preparazione::Serve::Niente && launcher) {
+        // only the code to be made (an update, a setup stopped half way): done here, with its progress, and the game starts
+        if (needed != preparazione::Serve::Niente && (launcher || platform::other_launcher())) {
             if (!launcher_pc::prepara(game, missing)) return 0;
+            if (preparazione::serve(game, missing) != preparazione::Serve::Niente) {  // (never a round of restarts)
+                say(std::string(launcher_pc::T("La preparazione è finita ma il gioco risulta ancora incompleto. Registro: ",
+                                               "The setup ended but the game is still incomplete. Log: ")) + preparazione::registro());
+                return 1;
+            }
             execv(platform::exe_path().c_str(), argv);
             FATAL("cannot restart: %s\n", strerror(errno));
         }

@@ -22,6 +22,7 @@ Gli autori di 3dsrecomp non hanno approvato PlanetPort e non ne sono responsabil
 | Libreria | Cartella | Licenza |
 |---|---|---|
 | Vulkan Memory Allocator | `engine/third_party/vma` | MIT, testo nel file |
+| [CityHash](https://github.com/google/cityhash) di Google, riscritto in un solo file | `engine/third_party/cityhash` | MIT, testo nella cartella |
 | xxHash | `engine/third_party/xxhash` | BSD-2-Clause, testo nel file |
 | [Recomp Achievements](https://github.com/elripalda/RecompAchievements) di Ripalda | `engine/third_party/recomp_achievements` | Recomp Achievements License 1.0, che per i giochi con una licenza approvata da OSI permette di usare la loro |
 | [cJSON](https://github.com/DaveGamble/cJSON) di Dave Gamble | `engine/third_party/recomp_achievements/cjson` | MIT |

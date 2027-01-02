@@ -25,6 +25,7 @@ sì del proprietario.
 | 7 | Motore grafico nuovo | grafica | **anticipato il 30 dicembre: subito dopo la 0.1.2**, prima di schermi larghi, 3D e mod. Si comincia con una prova sull'inizio del livello 1-1 (ombre morbide, luce per pixel, ombre di contatto, bordi lisci); il resto si riscrive solo se la prova convince il proprietario |
 | 8 | Supporto alla versione americana del gioco (richiesto da un giocatore) | gioco | tra le ultime cose |
 | 9 | Niente scatti e meno ritardo dei comandi (chiesto dal proprietario il 30 dicembre) | stabilità | **priorità alta, accanto al motore nuovo.** Shader preparati al primo avvio con una schermata di caricamento, e uno shader generico di riserva per quelli mai visti; ritardo tra tasto e immagine da misurare e poi ridurre |
+| 10 | Icone dei tasti secondo il controller collegato: ✕ ○ □ △ con PlayStation, A B X Y con Xbox, e così per gli altri (chiesto dal proprietario il 30 dicembre) | launcher e grafica | da fare, non iniziato |
 
 Ancora da pubblicare anche le versioni per **Linux** e **Mac** (area distribuzione; nella versione intermedia **0.2.5**, dopo la 0.2).
 Il motore si compila e si prova con il nostro programma; con Kirby non sono provate.

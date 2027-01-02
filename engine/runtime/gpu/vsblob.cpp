@@ -1,7 +1,9 @@
 // Vertex program blobs and lists (vsblob.h), for the GPU backends' vertex kernels.
 #include "gpu/vsblob.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 namespace gpu {
 
@@ -32,6 +34,39 @@ bool parse_vs_blob(const std::string &b, VsBlob &v) {
     memcpy(v.code.data(), b.data() + 12, 4 * v.code_size);
     memcpy(v.swz.data(), b.data() + 12 + 4 * v.code_size, 4 * v.swz_size);
     return true;
+}
+std::string vs_blob_reduced(const std::string &blob) {
+    VsBlob v;
+    if (!parse_vs_blob(blob, v) || !v.spec || v.entry >= v.code_size) return "";
+    const ShaderProgram *p = shader_decode(v.code.data(), v.code_size, v.swz.data());
+    u32 bools, loops, end;
+    const std::vector<bool> seen = shader_reachable(p, v.entry, v.sp.b, &bools, &loops, &end);
+    shader_free(p);
+    std::vector<bool> swz(v.swz_size, false);
+    u32 swz_end = 0;
+    for (u32 i = 0; i < end; i++) {
+        if (!seen[i]) {
+            v.code[i] = 0x22u << 26;  // END
+            continue;
+        }
+        const u32 op = v.code[i] >> 26;
+        if (op >= 0x21 && op <= 0x2d) continue;  // (flow control: no swizzle pattern)
+        const u32 k = v.code[i] & (op >= 0x30 ? 0x1f : 0x7f);
+        if (k < v.swz_size) swz[k] = true, swz_end = std::max(swz_end, k + 1);
+    }
+    for (u32 k = 0; k < swz_end; k++)
+        if (!swz[k]) v.swz[k] = 0;
+    v.sp.b &= bools;
+    for (u32 i = 0; i < 4; i++)
+        if (!(loops >> i & 1)) memset(v.sp.iu[i], 0, sizeof v.sp.iu[i]);
+    std::string b(12 + 4 * (size_t)(end + swz_end) + 4 + sizeof(VsSpec), '\0');
+    const u32 hdr[3] = {v.entry, end, swz_end};
+    memcpy(&b[0], hdr, 12);
+    memcpy(&b[12], v.code.data(), 4 * end);
+    memcpy(&b[12 + 4 * end], v.swz.data(), 4 * swz_end);
+    memcpy(&b[12 + 4 * (end + swz_end)], &kVsSpec, 4);
+    memcpy(&b[16 + 4 * (end + swz_end)], &v.sp, sizeof(VsSpec));
+    return b;
 }
 std::string vs_blob(const ShaderSetup &s, u32 entry, const VsSpec *sp) {
     const size_t base = 12 + 4 * (size_t)(s.code_size + s.swizzle_size);

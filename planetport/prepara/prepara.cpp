@@ -10,6 +10,17 @@
 #include <fstream>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 #include "../launcher/launcher_pc.h"
 #include "platform.h"
 #ifdef PLANETPORT_SENZA_GIOCO
@@ -28,6 +39,7 @@ struct Lavoro {
     SDL_Process *figlio = nullptr;
     std::ofstream registro;
     double byte_attesi = 0;
+    bool attesa = false;    // sta preparando un altro programma
     bool riuscito = false;  // l'ha detto il processo: l'esito, per quelli senza finestra, SDL lo dà sempre come 0
     Vista vista;
 } g;
@@ -41,6 +53,36 @@ std::string leggi_riga(const fs::path &p) {
     while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back();
     return s;
 }
+
+// Un file tenuto per tutta la preparazione: il sistema lo libera anche se il programma muore. false: lo tiene un altro.
+// (Se il file non si può proprio creare si va avanti: l'errore di scrittura esce subito dopo, spiegato.)
+#ifdef _WIN32
+HANDLE blocco = INVALID_HANDLE_VALUE;
+bool blocca(const std::string &cartella) {
+    if (blocco != INVALID_HANDLE_VALUE) return true;
+    blocco = CreateFileW(fs::path(cartella + "-blocco").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (blocco != INVALID_HANDLE_VALUE) return true;
+    const DWORD perche = GetLastError();  // (negato: il file di un altro che si sta cancellando)
+    return perche != ERROR_SHARING_VIOLATION && perche != ERROR_ACCESS_DENIED;
+}
+void sblocca() {
+    if (blocco != INVALID_HANDLE_VALUE) CloseHandle(blocco), blocco = INVALID_HANDLE_VALUE;
+}
+#else
+int blocco = -1;
+bool blocca(const std::string &cartella) {
+    if (blocco >= 0) return true;
+    const int f = open((cartella + "-blocco").c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+    if (f < 0) return true;
+    if (flock(f, LOCK_EX | LOCK_NB) && errno == EWOULDBLOCK) return close(f), false;
+    blocco = f;
+    return true;
+}
+void sblocca() {
+    if (blocco >= 0) close(blocco), blocco = -1;
+}
+#endif
 
 bool lancia(const std::vector<std::string> &comando) {
     std::vector<const char *> args;
@@ -67,6 +109,7 @@ void fallisci(const std::string &perche) {
     if (g.registro) g.registro << "\n== " << perche << std::endl;
     std::error_code ec;
     if (!g.nuova.empty()) fs::remove_all(g.nuova, ec);
+    sblocca();
 }
 
 // Quello che il motore dice in inglese a chi programma, detto a chi gioca
@@ -196,7 +239,7 @@ Serve serve(const std::string &cartella, const std::string &mancanti) {
 
 std::string registro() { return fs::path(g.cartella + "-preparazione.txt").lexically_normal().make_preferred().string(); }
 
-bool in_corso() { return g.figlio != nullptr; }
+bool in_corso() { return g.figlio != nullptr || g.attesa; }
 
 void avvia(const std::string &dump, const std::string &cartella, const std::string &mancanti) {
     if (g.figlio) return;
@@ -205,6 +248,9 @@ void avvia(const std::string &dump, const std::string &cartella, const std::stri
     g.nuova.clear();
     g.vista = Vista{};
     fs::create_directories(fs::path(cartella).parent_path(), ec);
+    // (prima del registro, che si svuota: è di chi sta preparando)
+    g.attesa = !blocca(cartella);
+    if (g.attesa) return void(g.vista.fase = Fase::Attesa);
     g.registro = std::ofstream(registro(), std::ios::binary | std::ios::trunc);
     if (!g.registro) return fallisci(spiega_lettura("cannot write"));
     if (dump.empty()) return void(traduci());
@@ -227,6 +273,18 @@ void avvia(const std::string &dump, const std::string &cartella, const std::stri
 }
 
 Vista aggiorna() {
+    if (g.attesa) {
+        if (!blocca(g.cartella)) return g.vista;
+        g.attesa = false;
+        if (serve(g.cartella, g.mancanti) == Serve::Niente) {  // l'ha fatto l'altro
+            sblocca();
+            g.vista.fase = Fase::Fatto, g.vista.avanzamento = 1;
+        } else {
+            const std::string dump = g.dump, cartella = g.cartella, mancanti = g.mancanti;
+            avvia(serve(cartella, mancanti) == Serve::Dump ? dump : "", cartella, mancanti);
+        }
+        return g.vista;
+    }
     if (!g.figlio) return g.vista;
     // (prima l'esito, poi l'uscita: quello che il processo ha scritto alla fine non va perso)
     int esito = 0;
@@ -252,6 +310,7 @@ Vista aggiorna() {
             traduci();
 #else
             g.vista.fase = Fase::Fatto;
+            sblocca();
 #endif
         }
     } else if (esito || !g.riuscito) {
@@ -260,11 +319,13 @@ Vista aggiorna() {
         g.vista.fase = Fase::Fatto;
         g.vista.avanzamento = 1;
         g.registro.close();  // (il programma sta per riavviarsi)
+        sblocca();
     }
     return g.vista;
 }
 
 void annulla() {
+    if (g.attesa) g.attesa = false, g.vista = Vista{};
     if (!g.figlio) return;
     SDL_KillProcess(g.figlio, true);
     SDL_WaitProcess(g.figlio, true, nullptr);
@@ -273,6 +334,7 @@ void annulla() {
     g.vista = Vista{};
     std::error_code ec;
     if (!g.nuova.empty()) fs::remove_all(g.nuova, ec);
+    sblocca();
 }
 
 int senza_finestra(const std::string &dump, const std::string &cartella, const std::string &mancanti) {
@@ -292,7 +354,8 @@ int senza_finestra(const std::string &dump, const std::string &cartella, const s
         if (const int ora = (int)(v.avanzamento * 100); ora > scritto) {
             char s[32];
             snprintf(s, sizeof s, "progress 0.%02d ", std::min(ora, 99));
-            riga(std::string(s) + (v.fase == Fase::Lettura      ? T("Leggo il gioco", "Reading the game")
+            riga(std::string(s) + (v.fase == Fase::Attesa       ? T("Aspetto l'altra preparazione", "Waiting for the other setup")
+                                   : v.fase == Fase::Lettura    ? T("Leggo il gioco", "Reading the game")
                                    : v.fase == Fase::Traduzione ? T("Traduco il gioco per il PC", "Translating the game for the PC")
                                                                 : T("Costruisco il programma", "Building the program")));
             scritto = ora;
@@ -300,6 +363,7 @@ int senza_finestra(const std::string &dump, const std::string &cartella, const s
         SDL_Delay(50);
     }
     if (v.fase == Fase::Fatto) return riga(std::string("progress 1 ") + T("Pronto", "Ready")), 0;
+    if (!v.file_sbagliato && v.errore.find(registro()) == std::string::npos) v.errore += std::string(T(" Registro: ", " Log: ")) + registro();
     riga((v.file_sbagliato ? "wrong-input game " : "") + v.errore);
     return 1;
 }

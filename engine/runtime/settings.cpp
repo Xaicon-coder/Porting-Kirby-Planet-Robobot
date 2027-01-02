@@ -15,6 +15,7 @@
 #include "cloud.h"
 #include "kernel.h"
 #include "lang.h"
+#include "loader.h"
 #include "profile.h"
 #include "story.h"
 
@@ -43,9 +44,16 @@ static std::string settings_path() { return kernel::config_root() + "/settings.i
 void settings_load() {
     std::ifstream f(settings_path());
     std::map<std::string, std::string> kv;
+    g_settings.mods_off.clear();
     for (std::string line; std::getline(f, line);) {
-        size_t eq = line.find('=');
-        if (eq != std::string::npos && line[0] != '#') kv[line.substr(0, eq)] = line.substr(eq + 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        // a mod's folder may have = in its name: its value is what follows the last one
+        size_t eq = line.rfind("mod.", 0) == 0 ? line.rfind('=') : line.find('=');
+        if (eq == std::string::npos || line[0] == '#') continue;
+        if (line.rfind("mod.", 0) == 0) {
+            if (line.substr(eq + 1) == "0") g_settings.mods_off.push_back(line.substr(4, eq - 4));
+        } else
+            kv[line.substr(0, eq)] = line.substr(eq + 1);
     }
     auto num = [&](const char *k, auto &v) {
         auto it = kv.find(k);
@@ -55,6 +63,7 @@ void settings_load() {
     num("scale", s.scale);
     num("fps", s.fps);
     num("vsync", s.vsync);
+    num("low_delay", s.low_delay);
     num("msaa", s.msaa);
     num("aniso", s.aniso);
     num("layout", s.layout);
@@ -82,6 +91,8 @@ void settings_load() {
     num("auto_focus", s.auto_focus);
     num("hud", s.hud);
     num("texture_graphics", s.tex_filter);  // (a new key: the 3DS's by default, whatever "texture_upscaling" said)
+    num("texture_packs", s.texture_packs);
+    num("texture_size", s.texture_size);
     num("video_upscaling", s.video_upscaling);
     num("item_stacks", s.stack_items);  // (a new key: on by default, whatever "stack_items" said)
     num("free_camera", s.free_camera);
@@ -95,6 +106,7 @@ void settings_load() {
     num("launcher", s.launcher);
     num("launcher_sounds", s.launcher_sounds);
     num("launcher_motion", s.launcher_motion);
+    num("new_graphics", s.new_graphics);
     num("updates", s.updates);
     for (int i = 0; i < BIND_COUNT; i++) num((std::string("key_") + kBindNames[i]).c_str(), s.key[i]);
     for (int i = 0; i < BIND_BUTTONS; i++) num((std::string("pad_") + kBindNames[i]).c_str(), s.pad[i]);
@@ -121,17 +133,24 @@ void settings_load() {
 
 void settings_export() {
     // the GPU backend reads these once at startup; an environment variable given at launch wins
-    static const bool own_msaa = getenv("GPU_MSAA"), own_aniso = getenv("GPU_ANISO"), own_video = getenv("GPU_TF_VIDEO");
-    if (!own_msaa) setenv("GPU_MSAA", std::to_string(g_settings.msaa).c_str(), 1);
-    if (!own_aniso) setenv("GPU_ANISO", std::to_string(g_settings.aniso).c_str(), 1);
-    if (!own_video) setenv("GPU_TF_VIDEO", g_settings.video_upscaling ? "1" : "0", 1);
+    // (a restarted game inherits them: the mark tells them apart from the ones given at launch)
+    auto own = [](const char *name) { return getenv(name) && !getenv((std::string(name) + "_SAVED").c_str()); };
+    static const bool own_msaa = own("GPU_MSAA"), own_aniso = own("GPU_ANISO"), own_video = own("GPU_TF_VIDEO"), own_level = own("GPU_LEVEL");
+    auto put = [](const char *name, const std::string &value) {
+        setenv(name, value.c_str(), 1);
+        setenv((std::string(name) + "_SAVED").c_str(), "1", 1);
+    };
+    if (!own_msaa) put("GPU_MSAA", std::to_string(g_settings.msaa));
+    if (!own_aniso) put("GPU_ANISO", std::to_string(g_settings.aniso));
+    if (!own_video) put("GPU_TF_VIDEO", g_settings.video_upscaling ? "1" : "0");
+    if (!own_level) put("GPU_LEVEL", std::to_string(std::clamp(g_settings.new_graphics, 0, 5)));  // (0: off)
 }
 
 void settings_save() {
     const Settings &s = g_settings;
     std::ofstream f(settings_path());
     f << "# written by the in-game menu (F1)\n"
-      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout << "\nlayout_kept=1"
+      << "scale=" << s.scale << "\nfps=" << s.fps << "\nvsync=" << s.vsync << "\nlow_delay=" << s.low_delay << "\nmsaa=" << s.msaa << "\naniso=" << s.aniso << "\nlayout=" << s.layout << "\nlayout_kept=1"
       << "\nfullscreen=" << s.fullscreen << "\nsplit=" << s.split << "\nfullscreen2=" << s.fullscreen2
       << "\nwindow=" << s.geom[0] << ',' << s.geom[1] << ',' << s.geom[2] << ',' << s.geom[3]
       << "\nwindow2=" << s.geom2[0] << ',' << s.geom2[1] << ',' << s.geom2[2] << ',' << s.geom2[3] << "\nspeed=" << s.speed << "\nvolume=" << s.volume
@@ -139,13 +158,26 @@ void settings_save() {
       << "\nforgive_unsaved=" << s.forgive_unsaved
       << "\npip=" << s.pip << "\npip_corner=" << s.pip_corner << "\npip_x=" << s.pip_x << "\npip_y=" << s.pip_y
       << "\npip_size=" << s.pip_size << "\nauto_focus=" << s.auto_focus << "\nhud=" << s.hud
-      << "\ntexture_graphics=" << s.tex_filter << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
+      << "\ntexture_graphics=" << s.tex_filter << "\ntexture_packs=" << s.texture_packs << "\ntexture_size=" << s.texture_size << "\nvideo_upscaling=" << s.video_upscaling << "\nitem_stacks=" << s.stack_items << "\naim_speed=" << s.aim_speed
       << "\nfree_camera=" << s.free_camera << "\ncamera_invert_y=" << s.camera_invert_y
       << "\ndeadzone=" << s.deadzone << "\nmotion=" << s.motion << "\nlauncher=" << s.launcher << "\nlauncher_sounds=" << s.launcher_sounds
-      << "\nlauncher_motion=" << s.launcher_motion << "\nupdates=" << s.updates
+      << "\nlauncher_motion=" << s.launcher_motion << "\nnew_graphics=" << s.new_graphics << "\nupdates=" << s.updates
       << "\ngoal_notices=" << s.goal_notices << "\nstory=" << s.story << "\nstory_choice=" << s.story_choice << "\n";
     for (int i = 0; i < BIND_COUNT; i++) f << "key_" << kBindNames[i] << "=" << s.key[i] << "\n";
     for (int i = 0; i < BIND_BUTTONS; i++) f << "pad_" << kBindNames[i] << "=" << s.pad[i] << "\n";
+    for (const std::string &m : s.mods_off) f << "mod." << m << "=0\n";
+}
+
+// ---- mods
+std::string mods_folder() { return kernel::config_root() + "/mods"; }
+
+std::vector<mods::Mod> mods_list() { return mods::scan(mods_folder(), g_game.program_id, g_settings.mods_off).mods; }
+
+void mods_turn(const std::string &name, bool on) {
+    auto &off = g_settings.mods_off;
+    off.erase(std::remove(off.begin(), off.end(), name), off.end());
+    if (!on) off.push_back(name);
+    settings_save();
 }
 
 // ---- saves

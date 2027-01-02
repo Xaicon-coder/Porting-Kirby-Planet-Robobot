@@ -128,6 +128,9 @@ std::string shader_glsl(const ShaderProgram *p, u32 entry);
 std::string shader_glsl_spec(const ShaderProgram *p, u32 entry, u32 b, const u8 (*iu)[4]);
 // the bool uniforms (bit mask) and int uniforms (*loops, bit mask) the program's flow control reads
 u32 shader_static_uniforms(const ShaderProgram *p, u32 *loops);
+// What a run from `entry` can execute with these bool and int uniforms: which instructions, and which of the uniforms its
+// flow control reads. *end: the program's size with only those (its regions' ends included).
+std::vector<bool> shader_reachable(const ShaderProgram *p, u32 entry, u32 b, u32 *bools, u32 *loops, u32 *end);
 bool shader_run4(const ShaderProgram *p, ShaderUnit4 &u, const V4 *uniforms, const bool *b,
                  const u8 (*i)[4], u32 entry, const V4 (*in)[16], u32 inmask, V4 (*out)[16],
                  u32 outmask);
@@ -159,6 +162,7 @@ struct TexImage {
 struct TexEntry {
     u32 addr = 0, fmt = 0, w = 0, h = 0, levels = 0, size = 0;
     u64 hash = 0;
+    u64 pack = 0;  // the picture a texture pack has for it (gpu/texpack.h), 0: none
     u64 epoch = 0;
     u64 last_use = 0;
     bool stale = true;
@@ -443,6 +447,7 @@ constexpr u32 MIDX_CPU = 0x80000000u;  // index flag: MBatch::cverts, else the c
 struct MSeg {
     const DrawState *ds;
     u32 first, count;  // in MBatch::idx (three per triangle)
+    u64 id;            // which vertices of the game these are, the same in every picture (0: not known)
 };
 // a std::allocator whose resize() leaves new elements uninitialised (buffers filled right after)
 template <class T> struct NoInitAlloc : std::allocator<T> {
@@ -473,13 +478,13 @@ struct MBatch {
         segs.clear();
     }
     // the triangles just appended to idx (from `first`) are drawn with ds
-    void add_seg(const DrawState *ds, u32 first) {
+    void add_seg(const DrawState *ds, u32 first, u64 id = 0) {
         const u32 count = (u32)idx.size() - first;
         if (!count) return;
         if (!segs.empty() && segs.back().ds == ds && segs.back().first + segs.back().count == first)
-            segs.back().count += count;
+            segs.back().count += count, segs.back().id = id && segs.back().id ? segs.back().id * 0x9e3779b97f4a7c15ull + id : 0;
         else
-            segs.push_back({ds, first, count});
+            segs.push_back({ds, first, count, id});
     }
 };
 MBatch &raster_mbatch();  // the current batch's Metal data
@@ -553,6 +558,8 @@ struct HwBackend {
     // frame interpolation (gpu_iface.h; null: not supported)
     void (*set_interpolation)(bool on);
     void (*show_halfway)(Halfway h);
+    void (*prepare_progress)(u32 *done, u32 *total);  // (null: not told)
+    void (*prepare_end)();
 };
 // set_present_extensions' list (for the backend's init)
 const std::vector<std::string> &present_extensions();
@@ -665,4 +672,5 @@ extern double g_tex_decode_ms;
 extern u32 g_tex_decodes;
 double now_ms();
 
+inline std::atomic<int> g_texture_size{4};  // set_texture_size
 }  // namespace gpu

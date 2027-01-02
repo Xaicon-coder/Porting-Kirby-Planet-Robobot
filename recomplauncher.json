@@ -24,7 +24,11 @@
     "env": { "RECOMP_SAVE_DIR": "{data}" },
     "opens": "game"
   },
-  "folders": { "game": [{ "path": "{install}/resources/game" }] },
+  "folders": {
+    "game": [{ "path": "{install}/resources/game" }],
+    "mods": [{ "path": "{data}/0004000000183600/mods" }]
+  },
+  "mods": { "stores": { "gamebanana": 6912 }, "loader": "folder", "starts_with": ["romfs", "exefs"] },
   "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{data}/0004000000183600/settings.ini" }] }],
   "settings": [
     {
@@ -61,19 +65,40 @@
       "defaults": { "msaa": "4" }
     },
     {
-      "id": "texture-graphics", "label": "Graphics style", "group": "Graphics",
-      "help": "AI upscaling redraws the game's pictures while you play. It needs a good graphics card.",
+      "id": "texture-graphics", "label": "Textures", "group": "Graphics",
+      "help": "Full HD and 4K redraw the game's pictures while you play; they need a good graphics card. Pack uses the PNG files you put in the textures folder (none are included).",
       "choices": [
-        { "label": "Original 3DS", "set": { "texture_graphics": "0" } },
-        { "label": "AI upscaling", "set": { "texture_graphics": "3" } }
+        { "label": "Original 3DS", "set": { "texture_graphics": "0", "texture_size": "4", "texture_packs": "0" } },
+        { "label": "Full HD", "set": { "texture_graphics": "3", "texture_size": "2", "texture_packs": "0" } },
+        { "label": "4K", "set": { "texture_graphics": "3", "texture_size": "4", "texture_packs": "0" } },
+        { "label": "Texture pack", "set": { "texture_graphics": "3", "texture_size": "4", "texture_packs": "1" } }
       ],
-      "defaults": { "texture_graphics": "0" }
+      "defaults": { "texture_graphics": "0", "texture_size": "4", "texture_packs": "0" }
+    },
+    {
+      "id": "new-graphics", "label": "New graphics (experimental)", "group": "Graphics",
+      "help": "For now it only works in level 1-1. It needs a powerful graphics card.",
+      "choices": [
+        { "label": "Off", "set": { "new_graphics": "0" } },
+        { "label": "Very low", "set": { "new_graphics": "1" } },
+        { "label": "Low", "set": { "new_graphics": "2" } },
+        { "label": "Medium", "set": { "new_graphics": "3" } },
+        { "label": "High", "set": { "new_graphics": "4" } },
+        { "label": "Ultra", "set": { "new_graphics": "5" } }
+      ],
+      "defaults": { "new_graphics": "0" }
     },
     {
       "id": "vsync", "label": "Vertical sync", "group": "Graphics",
       "help": "On avoids tearing. Off takes a little delay off the controls.",
       "choices": [{ "label": "Off", "set": { "vsync": "0" } }, { "label": "On", "set": { "vsync": "1" } }],
       "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "low-delay", "label": "Lowest delay", "group": "Graphics",
+      "help": "The controls answer sooner. In exchange the picture may tear and the frame rate stays at 60.",
+      "choices": [{ "label": "Off", "set": { "low_delay": "0" } }, { "label": "On", "set": { "low_delay": "1" } }],
+      "defaults": { "low_delay": "0" }
     },
     {
       "id": "fullscreen", "label": "Fullscreen", "group": "Screen",

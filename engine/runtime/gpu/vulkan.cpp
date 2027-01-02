@@ -45,8 +45,12 @@
 #include "gpu/pica.h"
 #include "gpu/vk_shaders.h"
 #include "gpu/vk_texfilter.h"
+#include "gpu/texpack.h"
 #include "gpu/vk_aicache.h"
 #include "gpu/vk_texai.h"
+#include "gpu/vk_round_shaders.h"
+#include "gpu/vk_scene_shaders.h"
+#include "gpu/vk_texmat.h"
 #include "gpu/vk_texnet.h"
 #include "gpu/vsblob.h"
 #include "loader.h"
@@ -194,7 +198,7 @@ Cmd *cur = nullptr;
 std::vector<BufP> chunk_free;
 size_t chunk_off = 0;
 size_t chunk_last = SIZE_MAX;  // offset of the last slice taken from the current chunk (the only one arena_trim may shrink)
-constexpr size_t kChunkBytes = 4u << 20, kMaxFreeChunks = 16;
+constexpr size_t kChunkBytes = 4u << 20, kMaxFreeChunks = 16, kMaxFreeChunk = 16u << 20;
 VkQueryPool qpool = VK_NULL_HANDLE;
 constexpr u32 kQuerySlots = 256;
 u32 qnext = 0;
@@ -231,7 +235,7 @@ void reap(u64 done) {
             }
         }
         for (BufP &b : c->chunks)
-            if (chunk_free.size() < kMaxFreeChunks) chunk_free.push_back(std::move(b));
+            if (chunk_free.size() < kMaxFreeChunks && b->size <= kMaxFreeChunk) chunk_free.push_back(std::move(b));
         c->chunks.clear();
         c->ai_work = 0;
         vkResetCommandBuffer(c->cb, 0);
@@ -493,7 +497,11 @@ VkShaderModule make_module(const std::vector<u32> &spv) {
     ci.codeSize = spv.size() * 4;
     ci.pCode = spv.data();
     VkShaderModule m;
-    VK_CHECK(vkCreateShaderModule(dev, &ci, nullptr, &m));
+    // (no memory for it: its draws are skipped, the game goes on)
+    if (const VkResult r = vkCreateShaderModule(dev, &ci, nullptr, &m); r != VK_SUCCESS) {
+        LOG("gpu vulkan: vkCreateShaderModule failed (%d)\n", (int)r);
+        return VK_NULL_HANDLE;
+    }
     return m;
 }
 
@@ -1072,6 +1080,7 @@ struct VTex {
     int req = 0;               // texture filter requested when it was made (0: none)
     u32 ul = 0;                // log2 of the upscale factor (0: not upscaled)
     u32 wraps = 0;             // wrap modes of the neighbourhood it was upscaled with
+    u64 pack = 0;              // it is this picture of the texture pack (0: it is the game's)
     int mode = 0;              // tf_encode's, that it was upscaled with
     size_t bytes = 0;          // GPU memory of an upscaled texture (with src and mid)
     u64 last_use = 0;          // flush_no
@@ -1086,6 +1095,7 @@ struct VTex {
     bool plain = false;        // the game redraws parts of it: they stay the filter's
 };
 std::unordered_map<std::string, VTex> tex_cache;
+int ai_size = 4;                  // g_texture_size as the textures in use were made with
 std::atomic<int> want_filter{0};  // set_texture_filter (any thread), applied by the GX thread at the next flush
 int tf_mode = 0;
 bool tf_video = true;  // videos too (GPU_TF_VIDEO)
@@ -1102,6 +1112,7 @@ double st_upload_ms = 0, st_upscale_ms = 0;
 u32 tf_factor(const TexEntry *e) {
     const u32 w = e->w, h = e->h, n = w * h;
     if (e->fmt == 6 || n < 256 || (std::min(w, h) < 16 && (w >= 8 * h || h >= 8 * w)) || n > 1024 * 1024) return 0;
+    if (tf_mode == kVkTfAI) return (u32)ai_size;  // the player's choice, whatever the internal scale
     return S > 2 ? 4 : 2;
 }
 // characters rather than a mask or a shadow, among the textures with coverage only: how much it changes from texel to
@@ -1394,7 +1405,7 @@ void ai_ask(const std::string &key, VTex &m, const TexEntry *e, const ImgP &src,
         return;
     }
     if (ai_cache_is_open()) {
-        const u32 id[] = {3 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
+        const u32 id[] = {4 /* changes with what the shaders draw */, ai_strong, e->w, e->h, m.wraps, grey};
         const u64 h[] = {hash_mem((const u8 *)d.data(), d.size() * 4), hash_mem((const u8 *)id, sizeof id)};
         a.file = hash_mem((const u8 *)h, sizeof h);
         a.stored = ai_cache_load(a.file, e->w, e->h);
@@ -1528,6 +1539,56 @@ void verify_partial(const TexEntry *e, const VTex &m, u32 f, u32 u, u32 wraps) {
     }
 }
 
+// makes room for an upscaled texture of so many bytes: false if there is none
+bool tf_room(size_t bytes) {
+    if (tf_bytes + bytes <= tf_budget) return true;
+    for (auto it = tex_cache.begin(); it != tex_cache.end();)
+        if (it->second.bytes && it->second.last_use + 120 < flush_no) {
+            tf_bytes -= it->second.bytes;
+            it = tex_cache.erase(it);
+        } else {
+            ++it;
+        }
+    return tf_bytes + bytes <= tf_budget;
+}
+
+// the texture pack's picture for e, if it is read and there is room for it, becomes m's
+bool draw_pack(const std::string &key, VTex &m, const TexEntry *e) {
+    static u64 frame, full_until;
+    static size_t sent;  // in this frame: a screen's pictures come over a few frames, not all in one
+    if (const u64 now = g_frame.load(std::memory_order_relaxed); frame != now) frame = now, sent = 0;
+    if (sent > (32u << 20) || flush_no < full_until) return false;
+    const auto im = texpack_image(e->pack);
+    if (!im || im->w < e->w || im->h < e->h) return false;
+    const u32 ul = (u32)std::lround(std::log2(std::max((double)im->w / e->w, (double)im->h / e->h)));
+    const u32 levels = std::min(im->levels, ul + (u32)e->lv.size());
+    std::vector<VkBufferImageCopy> cp;
+    size_t bytes = 0;
+    for (u32 l = 0; l < levels; l++) {
+        const u32 w = std::max(1u, im->w >> l), h = std::max(1u, im->h >> l);
+        cp.push_back(buf_copy(bytes, w, h, VK_IMAGE_ASPECT_COLOR_BIT, l));
+        bytes += (size_t)w * h * 4;
+    }
+    m.last_use = flush_no;  // (tf_room must not take m away)
+    if (!tf_room(bytes)) {
+        full_until = flush_no + 120;
+        return false;
+    }
+    std::erase_if(ai_queue, [&](const AiWork &o) { return o.key == key; });
+    tf_bytes += bytes - m.bytes;
+    m = VTex{.hash = e->hash, .tex = make_img(im->w, im->h, VK_FORMAT_R8G8B8A8_UNORM, levels, kTexUsage), .ul = ul, .pack = e->pack,
+             .bytes = bytes, .last_use = flush_no, .changes = m.changes, .win_start = m.win_start, .win_changes = m.win_changes};
+    const Slice s = arena(bytes);
+    memcpy(s.p, im->px.data(), bytes);
+    for (VkBufferImageCopy &c : cp) c.bufferOffset += s.off;
+    VkCommandBuffer cb = rec();
+    barrier(cb);
+    vkCmdCopyBufferToImage(cb, s.buf->b, m.tex->img, VK_IMAGE_LAYOUT_GENERAL, (u32)cp.size(), cp.data());
+    sent += bytes;
+    if (g_stats) LOG("gpu vulkan: texture %08x %ux%u from the pack, %ux%u\n", e->addr, e->w, e->h, im->w, im->h);
+    return true;
+}
+
 // up: the unit sampling it, if it may be upscaled (2D / projected textures); *ul: log2 of the upscale factor
 const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 *ul = nullptr) {
     if (ul) *ul = 0;
@@ -1536,7 +1597,18 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     snprintf(key, sizeof key, "%08x:%u:%u:%u:%u", e->addr, e->w, e->h, e->fmt, e->levels);
     VTex &m = tex_cache[key];
     const int want = up ? tf_mode : 0;
-    if (m.tex && m.hash == e->hash && m.req == want) {
+    if (up && e->pack && texpack_on()) {
+        if (m.tex && m.hash == e->hash && m.pack == e->pack) {
+            m.last_use = flush_no;
+            if (ul) *ul = m.ul;
+            return m.tex.get();
+        }
+        if (draw_pack(key, m, e)) {
+            if (ul) *ul = m.ul;
+            return m.tex.get();
+        }
+    }
+    if (m.tex && m.hash == e->hash && m.req == want && !m.pack) {
         m.last_use = flush_no;
         if (ul) *ul = m.ul;
         return m.tex.get();
@@ -1547,7 +1619,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.last_use = flush_no;
     u32 nl = 0;
     while (nl < e->lv.size() && !e->lv[nl].data.empty() && e->lv[nl].w >= 1) nl++;
-    if (g_hd_video && up && e->fmt == 1 && e->w == kVideoW && e->h == kVideoH && nl == 1)
+    if (g_hd_video && want && e->fmt == 1 && e->w == kVideoW && e->h == kVideoH && nl == 1)
         if (const auto hd = g_hd_video(e->lv[0].data.data())) {
             tf_bytes -= m.bytes;
             m = VTex{.hash = e->hash, .tex = make_img(kHdVideoW, kHdVideoH, VK_FORMAT_R8G8B8A8_UNORM, 1, kTexUsage), .req = want,
@@ -1636,6 +1708,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     m.wraps = wraps;
     m.mode = mode;
     m.hash = e->hash;
+    m.pack = 0;
     m.src = m.mid = nullptr;
     m.prev.clear();
     m.prev.shrink_to_fit();
@@ -1645,16 +1718,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
     size_t bytes = 0;
     for (u32 l = 0; l < nl + u; l++) bytes += (size_t)std::max(1u, (w * f) >> l) * std::max(1u, (h * f) >> l) * 4;
     if (keep) bytes += (size_t)w * h * 4 * (mode == kVkTfSharp && f == 4 ? 5 : 1);
-    if (f && tf_bytes + bytes > tf_budget) {
-        for (auto it = tex_cache.begin(); it != tex_cache.end();)
-            if (it->second.bytes && it->second.last_use + 120 < flush_no) {
-                tf_bytes -= it->second.bytes;
-                it = tex_cache.erase(it);
-            } else {
-                ++it;
-            }
-        if (tf_bytes + bytes > tf_budget) f = 0;
-    }
+    if (f && !tf_room(bytes)) f = 0;
     if (f && tf_ok) {
         ImgP t = make_img(w * f, h * f, VK_FORMAT_R8G8B8A8_UNORM, nl + u, kUpscaledUsage);
         // the decoded texture, upscaled from and copied below the upscaled levels
@@ -1686,7 +1750,7 @@ const Img *get_texture(const TexEntry *e, const TexUnitState *up = nullptr, u32 
             m.mid = mid;
             m.prev = e->lv[0].data;
         }
-        if (tf_mode == kVkTfAI && ai_mode && mode == kModeColour) ai_ask(key, m, e, src, f);
+        if (tf_mode == kVkTfAI && ai_mode && mode == kModeColour && !(e->pack && texpack_on())) ai_ask(key, m, e, src, f);
         if (ul) *ul = u;
         if (log_timing) {
             st_upscaled++;
@@ -1772,6 +1836,7 @@ struct Pipe {
     VkPipeline ps = VK_NULL_HANDLE;
     int state = 0;       // 0 queued, 1 compiling, 2 done (ps is null if it failed)
     bool known = false;  // from a pipeline list: wait for it rather than skipping its draws
+    std::vector<Pipe *> followers;  // keys that make the same pipeline, waiting for this one (see link_pipe)
 };
 // (never destroyed: the workers wait on them until the process ends, and glibc's condition variables cannot be
 // destroyed while waited on)
@@ -1781,14 +1846,18 @@ std::unordered_map<std::string, std::unique_ptr<Pipe>> &pipe_cache = *new std::u
 ShaderList pipe_list;  // known pipelines (hwshared.h)
 std::deque<std::string> &pipe_queue = *new std::deque<std::string>;
 int pipe_workers = 0;
+// (pipe_mtx) once the game runs, two threads at most go on with the known pipelines; after repeated failures (no memory
+// for them), none: each is then built when first drawn
+bool prep_in_game = false, prep_stopped = false;
+int prep_busy = 0, prep_failed = 0;
 struct {
-    u32 built = 0, fresh = 0, waited = 0, skipped = 0;
+    u32 built = 0, shared = 0, fresh = 0, waited = 0, skipped = 0;
     double ms = 0, max_ms = 0, wait_ms = 0;
 } pstats;
 
-VkPipeline build_pipeline(const DrawState &ds) {
+VkPipeline build_pipeline(const DrawState &ds, bool with_scene = false) {
     const double t0 = now_ms();
-    const FsOptions fo{ShaderLang::GLSL, has_logic_op, MS};
+    const FsOptions fo{ShaderLang::GLSL, has_logic_op, MS, with_scene};
     const std::string src = gen_fs(ds, fo);
     if (dump_shaders) LOG("gpu vulkan: new fragment shader:\n%s\n", src.c_str());
     VkShaderModule fs = make_module(compile_glsl(src, shaderc_fragment_shader, "fragment shader"));
@@ -1803,6 +1872,60 @@ VkPipeline build_pipeline(const DrawState &ds) {
     return p;
 }
 
+// Many keys differ only in state that neither the shader nor the blender reads: what a pipeline is really made of is its
+// source and its fixed state (all that make_pipeline() reads), and keys equal in those share one. Each key keeps its own
+// Pipe, which the interpolation tells draws apart by.
+std::unordered_map<std::string, Pipe *> &pipe_by_id = *new std::unordered_map<std::string, Pipe *>;  // (pipe_mtx)
+std::string pipeline_id(const DrawState &ds) {
+    const FsOptions fo{ShaderLang::GLSL, has_logic_op, MS};
+    std::string id = gen_fs(ds, fo);
+    u8 st[9] = {};
+    if (ds.color_write && ds.need_shade) {
+        st[0] = 1;
+        if (fs_hw_blend(ds, fo))
+            for (int i = 0; i < 4; i++) st[1] |= ((ds.color_mask >> (8 * i)) & 0xff) ? 1 << i : 0;
+        else st[1] = 0xf;
+    }
+    if (ds.need_shade && ds.blend && hw_blend(ds)) {
+        const u32 b[6] = {ds.eq_rgb, ds.eq_a, ds.sf_rgb, ds.df_rgb, ds.sf_a, ds.df_a};
+        st[2] = 1;
+        for (int i = 0; i < 6; i++) st[3 + i] = (u8)b[i];
+    } else if (ds.need_shade && !ds.blend && ds.logic_op != 3 && has_logic_op) {
+        st[2] = 2;
+        st[3] = ds.logic_op & 15;
+    }
+    id.append((const char *)st, sizeof st);
+    return id;
+}
+// (pipe_mtx held) True: another key makes this very pipeline, and p has it or will when that one is done.
+bool link_pipe(Pipe &p, const std::string &id) {
+    Pipe *o = pipe_by_id.emplace(id, &p).first->second;
+    if (o == &p) return false;
+    pstats.shared++;
+    p.state = o->state == 2 ? 2 : 1;
+    p.ps = o->ps;
+    if (p.state != 2) o->followers.push_back(&p);
+    return true;
+}
+void finish_pipe(Pipe &p, VkPipeline ps) {  // (pipe_mtx held)
+    p.ps = ps;
+    p.state = 2;
+    for (Pipe *f : p.followers) f->ps = ps, f->state = 2;
+    p.followers.clear();
+    pipe_cv.notify_all();
+}
+void make_pipe_now(Pipe &p, const DrawState &ds, std::unique_lock<std::mutex> &lk) {
+    p.state = 1;
+    if (link_pipe(p, pipeline_id(ds))) {
+        pipe_cv.wait(lk, [&] { return p.state == 2; });
+        return;
+    }
+    lk.unlock();
+    VkPipeline ps = build_pipeline(ds);
+    lk.lock();
+    finish_pipe(p, ps);
+}
+
 // (as platform::set_thread_name, which the gpu_test tools do not link)
 void name_thread(const char *n) {
 #ifdef __APPLE__
@@ -1815,22 +1938,42 @@ void pipe_worker() {
     name_thread("vk-pipelines");
     std::unique_lock<std::mutex> lk(pipe_mtx);
     for (;;) {
-        pipe_cv.wait(lk, [] { return !pipe_queue.empty(); });
+        pipe_cv.wait(lk, [] {
+            if (pipe_queue.empty()) return false;
+            const Pipe &f = *pipe_cache[pipe_queue.front()];
+            return !(f.known && (prep_stopped || (prep_in_game && prep_busy >= 2)));
+        });
         const std::string key = std::move(pipe_queue.front());
         pipe_queue.pop_front();
         Pipe &p = *pipe_cache[key];
         if (p.state != 0) continue;
         p.state = 1;
         lk.unlock();
-        VkPipeline ps = build_pipeline(decode_key(key));
+        const DrawState ds = decode_key(key);
+        const std::string id = pipeline_id(ds);
         lk.lock();
-        p.ps = ps;
-        p.state = 2;
-        pipe_cv.notify_all();
+        if (!link_pipe(p, id)) {
+            const bool known = p.known;
+            prep_busy += known;
+            lk.unlock();
+            VkPipeline ps = VK_NULL_HANDLE;
+            try {
+                ps = build_pipeline(ds);
+            } catch (const std::exception &e) {
+                LOG("gpu vulkan: a pipeline could not be built (%s)\n", e.what());
+            }
+            lk.lock();
+            finish_pipe(p, ps);
+            prep_busy -= known;
+            if (!ps && known && ++prep_failed == 8) {
+                prep_stopped = true;
+                LOG("gpu vulkan: known pipelines keep failing: the rest are left for when they are drawn\n");
+            }
+        }
         static bool reported = false;
-        if (!reported && pipe_queue.empty() && pstats.built == pipe_cache.size() && (reported = true)) {
-            LOG("gpu vulkan: %zu pipelines ready (%.1f ms avg, slowest %.1f ms; draws waited %u times, %.1f ms in all)\n",
-                pipe_cache.size(), pstats.built ? pstats.ms / pstats.built : 0.0, pstats.max_ms, pstats.waited,
+        if (!reported && pipe_queue.empty() && pstats.built + pstats.shared == pipe_cache.size() && (reported = true)) {
+            LOG("gpu vulkan: %zu pipelines ready, %u of them shared (%.1f ms avg, slowest %.1f ms; draws waited %u times, %.1f ms in all)\n",
+                pipe_cache.size(), pstats.shared, pstats.built ? pstats.ms / pstats.built : 0.0, pstats.max_ms, pstats.waited,
                 pstats.wait_ms);
             lk.unlock();
             save_pipeline_cache();
@@ -1841,6 +1984,7 @@ void pipe_worker() {
 void start_workers() {  // (pipe_mtx held)
     if (pipe_workers) return;
     pipe_workers = (int)std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u);
+    if (const char *n = getenv("GPU_PIPE_THREADS")) pipe_workers = std::clamp(atoi(n), 1, 16);  // (for measurements)
     for (int i = 0; i < pipe_workers; i++) std::thread(pipe_worker).detach();
 }
 void record_key(const std::string &key) {  // (pipe_mtx held)
@@ -1863,6 +2007,8 @@ struct VsKern {
 };
 std::recursive_mutex &vk_mtx = *new std::recursive_mutex;
 std::unordered_map<u64, std::unique_ptr<VsKern>> &vk_cache = *new std::unordered_map<u64, std::unique_ptr<VsKern>>;
+// what vk_vs_kernel() looks up (the program memory as it is) -> the kernel of what of it can run (vs_blob_reduced)
+std::unordered_map<u64, VsKern *> &vk_same = *new std::unordered_map<u64, VsKern *>;
 ShaderList vs_list;  // known vertex programs (hwshared.h)
 struct {
     u32 built = 0, fail = 0, cpu_draws = 0;
@@ -1912,12 +2058,15 @@ void vs_compile_async(VsKern *k, std::string blob) {
     vs_queue.emplace_back(k, std::move(blob));
     vs_queue_cv.notify_one();
 }
-VsKern *vs_add(const std::string &blob) {  // (vk_mtx held)
+// the kernel of a blob, new if there was none (*fresh)
+VsKern *vs_add(const std::string &full, bool *fresh = nullptr) {  // (vk_mtx held)
+    const std::string reduced = vs_blob_reduced(full), &blob = reduced.empty() ? full : reduced;
     VsBlob v;
     if (!parse_vs_blob(blob, v)) return nullptr;
     const u64 key = vk_key(vk_hash(v.code.data(), v.code_size, v.swz.data(), v.swz_size), v.entry);
     auto &k = vk_cache[v.spec ? spec_key(key, v.sp) : key];
-    if (k) return nullptr;
+    if (k) return k.get();
+    if (fresh) *fresh = true;
     k = std::make_unique<VsKern>();
     vs_compile_async(k.get(), blob);
     return k.get();
@@ -1928,6 +2077,8 @@ void vs_kernels_init() {
     for (const auto &b : vs_list.items) vs_add(b);
     LOG("gpu vulkan: %zu known vertex programs (%zu shipped, %zu in %s), compiling in the background\n", vk_cache.size(), vs_list.shipped, vs_list.items.size() - vs_list.shipped, vs_list.user_path.c_str());
 }
+
+#include "vk_prepare.inl"
 
 void pipelines_init() {
     sync_shaders = getenv("GPU_SYNC_SHADERS") != nullptr;
@@ -1968,6 +2119,7 @@ void pipelines_init() {
         LOG("gpu vulkan: %zu pipelines listed in %s\n", pipe_list.shipped, pipe_list.shipped_path.c_str());
     std::lock_guard<std::mutex> lk(pipe_mtx);
     for (auto &k : pipe_list.items) {
+        if (fs_key(decode_key(k)) != k) continue;  // (a damaged list)
         auto &p = pipe_cache[k];
         if (p) continue;
         p = std::make_unique<Pipe>();
@@ -1987,8 +2139,14 @@ Pipe *get_pipeline(const DrawState &ds) {
     auto it = pipe_cache.find(key);
     if (it == pipe_cache.end()) {
         if (verify_keys) verify_key(key, ds);
-        record_key(key);
         Pipe &p = *(pipe_cache[key] = std::make_unique<Pipe>());
+        if (link_pipe(p, pipeline_id(ds))) {  // (not listed: the one it shares is)
+            if (p.state != 2 && sync_shaders) pipe_cv.wait(lk, [&] { return p.state == 2; });
+            if (p.state == 2) return &p;
+            pstats.skipped++;
+            return nullptr;
+        }
+        record_key(key);
         pstats.fresh++;
         LOG("gpu vulkan: new pipeline %016llx (%u this session)%s\n", (unsigned long long)fnv64(key), pstats.fresh,
             sync_shaders ? "" : ", compiling in the background");
@@ -1999,13 +2157,7 @@ Pipe *get_pipeline(const DrawState &ds) {
             pstats.skipped++;
             return nullptr;
         }
-        p.state = 1;
-        lk.unlock();
-        VkPipeline ps = build_pipeline(ds);
-        lk.lock();
-        p.ps = ps;
-        p.state = 2;
-        pipe_cv.notify_all();
+        make_pipe_now(p, ds, lk);
         return &p;
     }
     Pipe &p = *it->second;
@@ -2016,13 +2168,7 @@ Pipe *get_pipeline(const DrawState &ds) {
     }
     const double t0 = now_ms();
     if (p.state == 0) {
-        p.state = 1;
-        lk.unlock();
-        VkPipeline ps = build_pipeline(ds);
-        lk.lock();
-        p.ps = ps;
-        p.state = 2;
-        pipe_cv.notify_all();
+        make_pipe_now(p, ds, lk);
     } else {
         pipe_cv.wait(lk, [&] { return p.state == 2; });
     }
@@ -2376,6 +2522,12 @@ VkPipeline make_kernel(const char *src, const char *name, VkPipelineLayout layou
     return p;
 }
 
+u32 scene_level();   // (vk_scene.inl)
+u32 scene_round();
+void scene_place(const MBatch &mb);
+bool scene_here();
+bool scene_wanted() { return getenv("GPU_SCENE") || scene_level(); }
+
 bool init_device() {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "3dsrecomp";
@@ -2636,18 +2788,20 @@ bool init_device() {
         VK_CHECK(vkCreatePipelineLayout(dev, &li, nullptr, &v_layout));
     }
     {
-        VkDescriptorSetLayoutBinding b[19];
-        for (u32 i = 0; i < 19; i++) {
+        VkDescriptorSetLayoutBinding b[27];
+        const u32 nb = scene_wanted() ? 27 : 19;  // (19 to 26: the scene effects, vk_scene.inl)
+        for (u32 i = 0; i < nb; i++) {
             VkDescriptorType t = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            if (i == 0) t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            else if (i <= 2 || i >= 15) t = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            else if (i >= 6 && i <= 8) t = VK_DESCRIPTOR_TYPE_SAMPLER;
+            if (i == 0 || i == 19) t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            else if (i <= 2 || (i >= 15 && i <= 18)) t = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            else if ((i >= 6 && i <= 8) || i == 21 || i == 24 || i == 26) t = VK_DESCRIPTOR_TYPE_SAMPLER;
             else if (i == 14) t = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-            b[i] = {i, t, 1, (VkShaderStageFlags)(i >= 15 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            b[i] = {i, t, 1, (VkShaderStageFlags)(i >= 15 && i <= 18 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            if (i == 19) b[i].stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
         }
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         ci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        ci.bindingCount = 19;
+        ci.bindingCount = nb;
         ci.pBindings = b;
         VK_CHECK(vkCreateDescriptorSetLayout(dev, &ci, nullptr, &g_dsl));
         const VkPushConstantRange pr[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(VsDraw)},
@@ -2662,6 +2816,8 @@ bool init_device() {
     return true;
 }
 
+#include "gpu/vk_round.inl"
+#include "gpu/vk_scene.inl"
 }  // namespace
 
 // the backend's hooks (pica.h's HwBackend; the table is at the end of this file)
@@ -2776,6 +2932,8 @@ bool vk_init() {
         has_logic_op ? "" : ", no logic ops", has_local_read ? "" : ", no blending in shaders");
     if (!has_stencil_export && MS > 1) LOG("gpu vulkan: no stencil export: MSAA stencil restored a bit at a time\n");
     pipelines_init();
+    round_init();
+    scene_init();
     return true;
 }
 
@@ -2850,16 +3008,20 @@ const void *vk_vs_kernel(const ShaderProgram *p, u32 entry, const ShaderSetup &s
     const u64 ph = shader_program_hash(p);
     const VsSpec sp = vs_spec(p, s);
     const u64 key = vk_key(ph, entry);
-    auto it = vk_cache.find(spec_key(key, sp));
-    if (it == vk_cache.end()) {
+    auto it = vk_same.find(spec_key(key, sp));
+    if (it == vk_same.end()) {
         const std::string blob = vs_blob(s, entry, &sp);
-        VsKern *k = vs_add(blob);
-        if (k) vs_list.record(blob);
-        LOG("gpu vulkan: new vertex program %016llx entry %u%s\n", (unsigned long long)ph, entry,
+        bool fresh = false;
+        VsKern *k = vk_same[spec_key(key, sp)] = vs_add(blob, &fresh);
+        if (fresh) {
+            const std::string reduced = vs_blob_reduced(blob);
+            vs_list.record(reduced.empty() ? blob : reduced);
+        }
+        if (fresh) LOG("gpu vulkan: new vertex program %016llx entry %u%s\n", (unsigned long long)ph, entry,
             sync_shaders ? "" : ", compiling in the background");
         if (k && k->done && k->ps) return k;
-    } else if (it->second->done && it->second->ps) {
-        return it->second.get();
+    } else if (it->second && it->second->done && it->second->ps) {
+        return it->second;
     }
     auto g = vk_cache.find(key);
     if (g != vk_cache.end() && g->second->done && g->second->ps) return g->second.get();
@@ -2886,11 +3048,16 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         tf_drop_all();
         gpu_outs.outs.clear();
     }
+    if (const int ws = g_texture_size.load(); ws != ai_size) {
+        ai_size = ws;
+        if (tf_mode == kVkTfAI) tf_drop_all();
+    }
     flush_no++;
     if (ai_mode == 1) ai_step();
     if (const bool wi = want_interp.load(); wi != interp) {
         interp = wi;
         hist_reset();
+        round_forget();
         mid_snaps.clear();
         for (auto &o : rts) o->mid.reset(), o->mid_ms.reset();
         LOG("gpu vulkan: frame interpolation %s\n", interp ? "on" : "off");
@@ -3083,7 +3250,14 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         VkImageView mtv[3];         // (interpolation) the halfway copies' textures
         bool moves = false;         // ... and whether the last picture had this draw, its vertices from `from`
         u32 from = 0;
+        s32 scene = -1;             // (scene effects) its place among the scene's draws
+        const RoundPush *round;     // (model rounding) its finer triangles
+        VkPipeline ps;              // pipe's, or its variant with the scene effects
+        SceneMat mat;               // (scene effects) its material map
     };
+    scene_place(mb);
+    round_begin(mb);
+    scene_begin(mb);
     std::vector<Prep> preps;
     preps.reserve(mb.segs.size());
     size_t uoff = 0;
@@ -3098,6 +3272,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     for (const MSeg &seg : mb.segs) {
         const DrawState &ds = *seg.ds;
         if (ds.skip || ds.shadow_mode || ds.gas) continue;
+        if (scene_skips(ds)) continue;
         Pipe *pipe = get_pipeline(ds);
         if (!pipe || !pipe->ps) {
             col.skipped++;
@@ -3116,6 +3291,13 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         Prep pr{};
         pr.seg = &seg;
         pr.pipe = pipe;
+        pr.ps = pipe->ps;
+        pr.round = round_draw(seg);
+        if (scene.active && (pr.scene = scene_index(seg)) >= 0) {
+            if (const VkPipeline sp = scene_pipeline(ds, scene.share[pr.scene])) pr.ps = sp;
+            else pr.scene = -1;  // (still compiling: as the game draws it)
+            if (pr.scene >= 0) pr.mat = scene_material(ds);
+        }
         pr.fetch = fetch;
         st_fetch += fetch;
         if (fetch && g_stats) LOG("gpu vulkan: draw blending in the shader (logic op %u, blend %u)\n", ds.logic_op, ds.blend);
@@ -3160,7 +3342,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                 const TexUnitState &t = ds.tex[k];
                 if (!ds.need_tex[k] || t.null_tex) continue;
                 // upscaling (texture filter): 2D and projected textures only (not cube or shadow maps)
-                const bool up = tf_mode && (k != 0 || t.type == 0 || t.type == 3);
+                const bool up = (tf_mode || texpack_on()) && (k != 0 || t.type == 0 || t.type == 3);
                 u32 ul = 0;
                 const Img *tex = nullptr;
                 if (t.surf) {
@@ -3205,6 +3387,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                 pr.from = pi->second[now.size()] - seg.first;
             }
             now.push_back(hist_base + seg.first);
+            if (pr.round) pr.moves = round_moves(seg, hk, pr.from);
             (pr.moves ? st_moved : st_still)++;
         }
         preps.push_back(pr);
@@ -3363,9 +3546,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     VkPipeline bound = VK_NULL_HANDLE;
     for (const Prep &pr : preps) {
         const DrawState &ds = *pr.seg->ds;
-        if (pr.pipe->ps != bound) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pr.pipe->ps);
-            bound = pr.pipe->ps;
+        if (pr.ps != bound) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pr.ps);
+            bound = pr.ps;
         }
         vkCmdSetDepthTestEnable(cb, VK_TRUE);
         vkCmdSetDepthCompareOp(cb, ds.depth_test ? cmp_op(ds.depth_func) : VK_COMPARE_OP_ALWAYS);
@@ -3390,9 +3573,9 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
                            {(u32)ds.clip_enable, mid && pr.moves ? 1u : 0u, pr.from, 0}};
         vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof vd, &vd);
         // the draw's resources
-        VkWriteDescriptorSet w[19];
-        VkDescriptorBufferInfo bi[7];
-        VkDescriptorImageInfo ii[12];
+        VkWriteDescriptorSet w[27];
+        VkDescriptorBufferInfo bi[8];
+        VkDescriptorImageInfo ii[19];
         u32 nw = 0, nb = 0, nim = 0;
         auto put_buf = [&](u32 binding, VkDescriptorType t, VkBuffer b, VkDeviceSize off, VkDeviceSize range) {
             bi[nb] = {b, off, range};
@@ -3421,11 +3604,25 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
         for (int k = 0; k < 3; k++) put_img(6 + k, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, pr.sm[k]);
         for (int f = 0; f < 5; f++) put_img(9 + f, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pr.fv[f], VK_NULL_HANDLE);
         if (pr.fetch) put_img(14, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, msaa ? ct.ms->view : ct.tex->view, VK_NULL_HANDLE);
-        if (gbytes) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, gbuf_dev->b, 0, gbytes);  // (kernel-shaded vertices)
+        if (pr.round) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rounding.verts->b, 0, VK_WHOLE_SIZE);
+        else if (gbytes) put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, gbuf_dev->b, 0, gbytes);  // (kernel-shaded vertices)
         else put_buf(15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, dummy_buf->b, 0, VK_WHOLE_SIZE);
         put_buf(16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cbuf.buf->b, cbuf.off, cbytes);
-        put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
-        put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mid && pr.moves ? hist[1].verts->b : dummy_buf->b, 0, VK_WHOLE_SIZE);
+        if (pr.round) put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rounding.ids->b, 0, VK_WHOLE_SIZE);
+        else put_buf(17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, ibuf.buf->b, ibuf.off, ibytes);
+        put_buf(18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, !mid || !pr.moves ? dummy_buf->b : pr.round ? rounding.past[1].verts->b : hist[1].verts->b, 0, VK_WHOLE_SIZE);
+        if (pr.scene >= 0) {
+            put_buf(19, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, scene.u->b, 0, sizeof(SceneU));
+            put_img(20, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.map_img->vdepth, VK_NULL_HANDLE);
+            put_img(21, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, scene.cmp);
+            put_img(22, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.ao2->view, VK_NULL_HANDLE);
+            put_img(23, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, scene.last ? scene.last->view : black->view, VK_NULL_HANDLE);
+            put_img(24, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, scene.linear);
+            put_img(25, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, pr.mat.map ? pr.mat.map->view : black->view, VK_NULL_HANDLE);
+            put_img(26, VK_DESCRIPTOR_TYPE_SAMPLER, VK_NULL_HANDLE, pr.mat.map ? pr.mat.sampler : scene.linear);
+            const u32 fp[4] = {(u32)pr.scene, mid ? 1u : 0u, scene_kind(ds) | (pr.mat.map ? 4u | pr.mat.unit << 3 : 0u), 0};
+            vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(VsDraw), sizeof fp, fp);
+        }
         vkPushDescriptors(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_layout, 0, nw, w);
         if (pr.fetch) {  // the destination as earlier draws left it (draws overlapping themselves: not exact)
             VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -3439,17 +3636,21 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
             di.pMemoryBarriers = &mb;
             vkCmdPipelineBarrier2(cb, &di);
         }
-        vkCmdDraw(cb, pr.seg->count, 1, pr.seg->first, 0);
+        if (pr.round) vkCmdDraw(cb, pr.round->tris * 3 * pr.round->n * pr.round->n, 1, pr.round->to, 0);
+        else vkCmdDraw(cb, pr.seg->count, 1, pr.seg->first, 0);
         if (ds.color_write) wrote_color = true;
         if (ds.depth_write || (ds.stencil && ds.st_mask_w)) wrote_depth = true;
     }
     vkCmdEndRendering(cb);
     };
+    const VkDescriptorBufferInfo sc_gv = gbytes ? VkDescriptorBufferInfo{gbuf_dev->b, 0, gbytes} : VkDescriptorBufferInfo{dummy_buf->b, 0, VK_WHOLE_SIZE};
+    scene_prepare(rt, H, mb, {sc_gv, {cbuf.buf->b, cbuf.off, cbytes}, {ibuf.buf->b, ibuf.off, ibytes}});
     draw_pass({col.tex.get(), col.ms.get(), &col.ms_valid},
               dep ? PassTarget{dep->tex.get(), dep->ms.get(), &dep->ms_valid} : PassTarget{}, false);
     if (interp)
         draw_pass({col.mid.get(), col.mid_ms.get(), &col.mid_ms_valid},
                   dep ? PassTarget{dep->mid.get(), dep->mid_ms.get(), &dep->mid_ms_valid} : PassTarget{}, true);
+    scene_end(*col.tex);
     if (wrote_color) col.gpu_newer = true;
     col.version++;
     if (dep && wrote_depth) dep->gpu_newer = true;
@@ -3590,6 +3791,7 @@ BufP display_mid(VkCommandBuffer cb, GRT &src, u32 rows, u32 TW, u32 flags, u32 
         ended_serial = src.serial;
         ended_version = src.version;
         hist_next_frame();
+        if (interp) round_next_picture();
     }
     return b;
 }
@@ -4080,6 +4282,8 @@ const HwBackend *vulkan_backend() {
         .present_images_done = nullptr,
         .set_interpolation = vk_set_interpolation,
         .show_halfway = vk_show_halfway,
+        .prepare_progress = vk_prepare_progress,
+        .prepare_end = vk_prepare_end,
     };
     return &b;
 }

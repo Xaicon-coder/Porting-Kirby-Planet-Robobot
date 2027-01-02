@@ -178,8 +178,10 @@ std::string title_id_hex() {
 ShaderList load_shader_list(const char *file, const char *user_ext, u32 magic, u32 version) {
     ShaderList l;
     const std::string tid = title_id_hex();
+    // (the last: a package, where the game's files are in resources/game and PlanetPort's in preparazione/games)
     for (const auto &p : {g_game.dir + "/" + file,
-                          g_source_dir.empty() ? std::string() : g_source_dir + "/games/" + tid + "/" + file}) {
+                          g_source_dir.empty() ? std::string() : g_source_dir + "/games/" + tid + "/" + file,
+                          g_game.dir + "/../../preparazione/games/" + tid + "/" + file}) {
         if (p.empty() || !std::filesystem::exists(p)) continue;
         l.items = read_blobs(p, magic, version);
         l.shipped_path = p;

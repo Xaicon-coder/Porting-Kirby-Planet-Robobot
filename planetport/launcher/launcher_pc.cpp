@@ -19,6 +19,8 @@
 #include <unistd.h>
 
 #include "aggiorna.h"
+#include "mods_stato.h"
+#include "gpu/texpack.h"
 #include "gpu_iface.h"
 #include "scena.h"
 #include "scritte.h"
@@ -48,6 +50,7 @@ bool italiano() { return lang::italian(); }
 
 // ---- finestra e disegno
 SDL_Window *fin;
+bool in_gioco = false;  // le righe sono per il menu del gioco (voci)
 std::vector<SDL_Gamepad *> pad;
 using namespace scritte;  // (ren, k, W, H e tutte le lettere)
 
@@ -275,13 +278,14 @@ struct Riga {
     bool riavvio = false;  // (nel menu in gioco: vale dal prossimo avvio)
     bool scelta() const { return !titolo && (cambia || attiva); }
 };
-enum Scheda { GRAFICA, SCHERMI, AUDIO, CONTROLLER, LAUNCHER, SCHEDE };
+enum Scheda { GRAFICA, SCHERMI, AUDIO, CONTROLLER, LAUNCHER, MOD, SCHEDE };
 const char *nome_scheda(int s) {
     switch (s) {
     case GRAFICA: return T("Grafica", "Graphics");
     case SCHERMI: return T("Schermi", "Screens");
     case AUDIO: return T("Audio e velocità", "Audio & speed");
     case CONTROLLER: return T("Comandi", "Controls");
+    case MOD: return T("Mod", "Mods");
     default: return "Launcher";
     }
 }
@@ -548,6 +552,11 @@ void righe_aggiornamenti(std::vector<Riga> &r) {
 
 // ---- l'immagine di sfondo scelta da chi gioca: una copia PNG accanto alle impostazioni, solo su questo computer
 SDL_Texture *immagine_sfondo;
+// (la stessa di open_texture_pack in frontend.cpp)
+std::string cartella_texture() {
+    const char *altra = getenv("PLANETPORT_TEXTURES");
+    return altra ? altra : kernel::config_root() + "/textures";
+}
 std::string file_sfondo() { return kernel::config_root() + "/launcher-background.png"; }
 void carica_sfondo() {
     SDL_DestroyTexture(immagine_sfondo);
@@ -626,6 +635,89 @@ void apri_programma(const std::string &p) {
     SDL_DestroyProcess(q);  // (continua da solo)
 }
 
+// La scheda delle mod: quelle nella cartella (le legge e le accende il motore, settings.h) e, nel launcher, quelle di
+// GameBanana. In rete non va niente finché il giocatore non preme.
+std::filesystem::path da_utf8(const std::string &s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+std::string risultato(const gbmods::Risultato &r) {
+    if (r.esito == gbmods::Esito::Installata) return T("Installata: ", "Installed: ") + r.cartella;
+    return (r.esito == gbmods::Esito::NonCompatibile ? T("Non compatibile: ", "Not compatible: ") : T("Non installata: ", "Not installed: ")) + r.motivo;
+}
+void prepara_mod() { gbmods::stato::cartelle(da_utf8(mods_folder()), da_utf8(kernel::config_root() + "/mods-copia")); }
+std::vector<Riga> righe_mod() {
+    static std::vector<mods::Mod> ci_sono;
+    static Uint64 lette = 0;  // (leggere la cartella vuol dire guardare ogni file: non a ogni fotogramma)
+    if (!lette || SDL_GetTicks() - lette > 2000) ci_sono = mods_list(), lette = SDL_GetTicks();
+    std::vector<Riga> r;
+    r.push_back(titolo(ci_sono.empty() ? T("Nessuna mod installata", "No mods installed") : T("Le tue mod", "Your mods")));
+    for (const mods::Mod &m : ci_sono) {
+        Riga q;
+        q.nome = m.name;
+        q.acceso = m.on;
+        q.nota = !m.warnings.empty() ? T(m.warnings[0].it.c_str(), m.warnings[0].en.c_str())
+                                     : std::to_string(m.files) + T(" file del gioco sostituiti o aggiunti.", " game files replaced or added.");
+        q.cambia = [nome = m.name, accesa = m.on](int) { mods_turn(nome, !accesa), lette = 0; };
+        q.riavvio = true;
+        r.push_back(q);
+    }
+    Riga c;
+    c.nome = T("Apri la cartella delle mod", "Open the mods folder");
+    c.nota = T("Una cartella per mod, con dentro romfs. PlanetPort non ne include.", "One folder per mod, with romfs inside. PlanetPort includes none.");
+    c.attiva = [] {
+        std::error_code e;
+        std::filesystem::create_directories(da_utf8(mods_folder()), e);
+        platform::open_folder(mods_folder());
+    };
+    r.push_back(c);
+    if (in_gioco) return r;
+
+    const gbmods::stato::Vista v = gbmods::stato::vista();
+    r.push_back(titolo("GameBanana", v.lavora ? T("Un momento…", "One moment…") : v.elenco.dalla_copia ? T("Senza rete: elenco salvato", "Offline: saved list") : ""));
+    if (v.elenco.voci.empty()) {
+        Riga a;
+        a.nome = T("Mostra le mod di GameBanana", "Show the mods on GameBanana");
+        a.nota = !v.elenco.errore.empty() ? T("Non riesco a raggiungere GameBanana.", "Can't reach GameBanana.")
+                                          : T("Chiede l'elenco a gamebanana.com. Puoi anche trascinare qui l'archivio di una mod.", "Asks gamebanana.com for the list. You can also drop a mod's archive here.");
+        a.attiva = [] { prepara_mod(), gbmods::stato::apri(); };
+        r.push_back(a);
+    }
+    if (v.fatto && !v.scelta) r.push_back(titolo(risultato(v.esito)));
+    for (const gbmods::Voce &voce : v.elenco.voci) {
+        Riga q;
+        q.nome = voce.nome;
+        q.valore = voce.autore;
+        q.nota = voce.categoria;
+        q.attiva = [id = voce.id] { gbmods::stato::scegli(id); };
+        r.push_back(q);
+        if (v.scelta != voce.id) continue;
+        if (!v.scheda.errore.empty()) r.push_back(titolo(T("Non riesco a raggiungere GameBanana.", "Can't reach GameBanana.")));
+        if (!v.scheda.file.empty())
+            r.push_back(titolo(T("Licenza", "Licence"), v.scheda.licenza.empty() ? T("non dichiarata", "not stated") : v.scheda.licenza.substr(0, v.scheda.licenza.find('\n'))));
+        for (const gbmods::File &f : v.scheda.file) {
+            const std::string peso = std::to_string((f.byte + 999999) / 1000000) + " MB";
+            if (!f.approvato) {
+                r.push_back(titolo(f.nome, T("non controllato", "not checked")));
+                continue;
+            }
+            Riga i;
+            i.nome = T("Installa ", "Install ") + f.nome;
+            i.valore = peso;
+            i.nota = v.lavora  ? T("Un momento…", "One moment…")
+                     : v.fatto ? risultato(v.esito)  // (nella nota: la riga scelta non si sposta)
+                               : T("Si scarica da GameBanana e si controlla prima di installarla.", "Downloaded from GameBanana and checked before it is installed.");
+            i.attiva = [file = f.id] { gbmods::stato::installa(file); };
+            r.push_back(i);
+        }
+        if (voce.pagina.rfind("https://gamebanana.com/", 0) == 0) {
+            Riga p;
+            p.nome = T("Apri la sua pagina", "Open its page");
+            p.nota = T("Descrizione, immagini e crediti, nel browser.", "Description, pictures and credits, in the browser.");
+            p.attiva = [pagina = voce.pagina] { SDL_OpenURL(pagina.c_str()); };
+            r.push_back(p);
+        }
+    }
+    return r;
+}
+
 std::vector<Riga> righe(int scheda) {
     std::vector<Riga> r;
     Settings &s = g_settings;
@@ -670,13 +762,32 @@ std::vector<Riga> righe(int scheda) {
         const int modi = gpu::texture_filter_count();
         const bool ai = modi == 1 || modi > 3;
         Riga tf;
-        tf.nome = T("Stile grafico", "Graphics style");
-        tf.valore = !s.tex_filter ? T("Originale 3DS", "Original 3DS") : ai ? T("Upscaling AI", "AI upscaling") : T("Contorni lisci", "Smooth contours");
-        tf.nota = !s.tex_filter ? T("I disegni del gioco come sul 3DS.", "The game's pictures as on the 3DS.")
-                  : ai ? T("I disegni si affinano mentre giochi. Serve una buona scheda video.", "The pictures get finer as you play. It takes a good graphics card.")
-                       : T("Questa scheda video non regge l'upscaling AI: al suo posto c'è un filtro più semplice.",
-                           "This graphics card can't do AI upscaling: a simpler filter takes its place.");
-        tf.cambia = [](int) { g_settings.tex_filter = g_settings.tex_filter ? 0 : 3; };
+        // (in gioco vale il pacchetto letto all'avvio; nel launcher si guarda la cartella, ogni due secondi)
+        static bool c_e = false;
+        static Uint64 guardata = 0;
+        if (in_gioco) {
+            c_e = gpu::texpack_count() > 0;
+        } else if (!guardata || SDL_GetTicks() - guardata > 2000) {
+            c_e = gpu::texpack_there(cartella_texture());
+            guardata = SDL_GetTicks();
+        }
+        const bool pacchetto = c_e;
+        const int scelta = shown_texture_choice(s, pacchetto);
+        const char *const scelte[] = {T("Originali", "Original"), "Full HD", "4K", T("Pacchetto", "Pack")};
+        tf.nome = T("Texture", "Textures");
+        tf.valore = scelte[scelta];
+        tf.nota = scelta && !ai
+                      ? T("Questa scheda video non regge l'upscaling AI: al suo posto c'è un filtro più semplice.",
+                          "This graphics card can't do AI upscaling: a simpler filter takes its place.")
+                  : scelta == 3
+                      ? T("Usa i file PNG che metti nella cartella textures; quelli che mancano sono ridisegnati in 4K. PlanetPort non ne include.",
+                          "Uses the PNG files you put in the textures folder; what is missing is redrawn in 4K. PlanetPort includes none.")
+                  : pacchetto
+                      ? T("Full HD e 4K ridisegnano le immagini del gioco mentre giochi. Serve una buona scheda video.",
+                          "Full HD and 4K redraw the game's pictures while you play. They need a good graphics card.")
+                      : T("Full HD e 4K ridisegnano le immagini del gioco. Pacchetto è spento: nessun file PNG nella cartella textures.",
+                          "Full HD and 4K redraw the game's pictures. Pack is off: no PNG files in the textures folder.");
+        tf.cambia = [pacchetto](int d) { turn_texture_choice(g_settings, d, pacchetto); };
         r.push_back(tf);
         if (s.tex_filter || filmati_convertiti()) {
             r.push_back(interruttore(filmati_convertiti() ? T("Filmati in Full HD", "Full HD videos") : T("Upscaling dei filmati", "Video upscaling"), s.video_upscaling,
@@ -686,9 +797,23 @@ std::vector<Riga> righe(int scheda) {
                                                               "A gentle filter that does not bring out compression artefacts. Off: as on the 3DS.")));
             r.back().riavvio = true;
         }
+        {
+            const char *const livelli[] = {T("Spenta", "Off"), T("Molto bassa", "Very low"), T("Bassa", "Low"), T("Media", "Medium"), T("Alta", "High"), "Ultra"};
+            Riga n;
+            n.nome = T("Grafica nuova (sperimentale)", "New graphics (experimental)");
+            n.valore = livelli[std::clamp(s.new_graphics, 0, 5)];
+            n.nota = T("Per ora funziona solo nel livello 1-1. Richiede una scheda video potente.",
+                       "For now it only works in level 1-1. It needs a powerful graphics card.");
+            n.cambia = [](int d) { ruota(g_settings.new_graphics, {0, 1, 2, 3, 4, 5}, d); };
+            n.riavvio = true;
+            r.push_back(n);
+        }
         r.push_back(interruttore(T("Sincronia verticale", "Vertical sync"), s.vsync,
                                  T("Accesa evita le righe spezzate. Spenta riduce un po' il ritardo dei comandi.",
                                    "On avoids tearing. Off takes a little delay off the controls.")));
+        r.push_back(interruttore(T("Ritardo minimo", "Lowest delay"), s.low_delay,
+                                 T("I comandi rispondono prima. In cambio l'immagine può spezzarsi e i fotogrammi restano 60.",
+                                   "The controls answer sooner. In exchange the picture may tear and the frame rate stays at 60.")));
         r.push_back(interruttore(T("Schermo intero", "Fullscreen"), s.fullscreen, T("Anche in gioco, con F11.", "In the game too, with F11.")));
         r.push_back(interruttore(T("Mostra i fotogrammi al secondo", "Show the frame rate"), s.show_fps,
                                  T("Un contatore in alto a sinistra.", "A counter in the top left corner.")));
@@ -791,6 +916,7 @@ std::vector<Riga> righe(int scheda) {
         r.push_back(z);
         break;
     }
+    case MOD: return righe_mod();
     case LAUNCHER:
         righe_aggiornamenti(r);
         if (story::available())
@@ -1030,6 +1156,11 @@ struct Launcher {
         if (q.attiva) {
             if (d != 0) return;
             q.attiva();
+            if (pagina == IMPOSTAZIONI && scheda == MOD) {  // (si apre una mod e se ne chiude un'altra: la scelta resta sua)
+                r = le_righe();
+                for (int j = 0; j < (int)r.size(); j++)
+                    if (r[j].scelta() && r[j].nome == q.nome && r[j].valore == q.valore) scelta = j;
+            }
         } else {
             q.cambia(d ? d : 1);
         }
@@ -1187,7 +1318,10 @@ struct Launcher {
                 collega_controller(ev);
                 if (con_righe()) r = le_righe();
                 if (ev.type == SDL_EVENT_QUIT) esito = 0;
-                if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) sfondo_rifiutato = !metti_sfondo(ev.drop.data);
+                if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) {  // nella scheda Mod è l'archivio di una mod, altrove lo sfondo
+                    if (pagina == IMPOSTAZIONI && scheda == MOD) prepara_mod(), gbmods::stato::trascina(da_utf8(ev.drop.data));
+                    else sfondo_rifiutato = !metti_sfondo(ev.drop.data);
+                }
                 if (assegna_evento(ev) || esito >= 0) continue;
                 const float d = SDL_GetWindowPixelDensity(fin);
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) esito = clic(ev.button.x * d, ev.button.y * d);
@@ -1467,10 +1601,11 @@ std::string nome_del_bottone(int b) {
 
 std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
     fin = finestra;
+    in_gioco = true;
     controller_del_gioco();
     assegna_in_corso();
     std::vector<Voce> v;
-    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : CONTROLLER)) {
+    for (Riga &r : righe(p == PAGINA_GRAFICA ? GRAFICA : p == PAGINA_SCHERMI ? SCHERMI : p == PAGINA_MOD ? MOD : CONTROLLER)) {
         if (r.acceso >= 0) r.valore = r.acceso ? T("Acceso", "On") : T("Spento", "Off");  // (il launcher disegna un interruttore)
         if (r.tasto && v.size() && !v.back().attiva)
             v.push_back({T("Tasti: scegli un comando, poi premi il tasto che vuoi", "Buttons: choose one, then press the key you want"), "", "", nullptr, nullptr, true});
@@ -1478,6 +1613,7 @@ std::vector<Voce> voci(Pagina p, SDL_Window *finestra) {
         v.push_back({r.nome, r.valore, r.nota, r.cambia, r.attiva, r.titolo, r.riavvio});
     }
     fin = nullptr;
+    in_gioco = false;
     pad.clear();
     return v;
 }
@@ -1558,6 +1694,12 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
             // i file letti restano buoni anche se la parte dopo si è fermata
             serve_dump = preparazione::serve(cartella, mancanti) == preparazione::Serve::Dump;
             avviso = v.errore;
+            if (!v.file_sbagliato && avviso.find(preparazione::registro()) == std::string::npos)
+                avviso += std::string(T(" Registro: ", " Log: ")) + preparazione::registro();
+            fprintf(stderr, "%s\n", avviso.c_str());
+            // (una prova senza schermo e senza passi non ha nessuno che chiuda la finestra)
+            const char *video = getenv("SDL_VIDEO_DRIVER");
+            if (video && (!strcmp(video, "dummy") || !strcmp(video, "offscreen")) && !getenv("PLANETPORT_PROVA_LAUNCHER")) esci = true;
         }
         fatto = v.fase == Fase::Fatto;
         const bool lavora = preparazione::in_corso();
@@ -1580,7 +1722,8 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
         y = std::max(y + 30, 320.0f);
         zone.clear();
         if (lavora) {
-            lettere(v.fase == Fase::Lettura      ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
+            lettere(v.fase == Fase::Attesa       ? T("Aspetto l'altra preparazione", "Waiting for the other setup")
+                    : v.fase == Fase::Lettura    ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
                     : v.fase == Fase::Traduzione ? T("2 di 3: traduco il gioco per il PC", "2 of 3: translating the game for the PC")
                                                  : T("3 di 3: costruisco il programma", "3 of 3: building the program"),
                     60 * k, Y(y), 21, kNota);

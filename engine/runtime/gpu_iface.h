@@ -2,13 +2,20 @@
 #pragma once
 #include "rt.h"
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace gpu {
+// where the game is, by the files it reads (services/fs.cpp): 1 in a level the scene effects are for, 0 elsewhere,
+// -1 not told (a captured picture)
+inline std::atomic<int> g_scene_place{-1};
 void init();
+// the shaders known at startup: how many are built, of how many (0 of 0 where the backend does not say)
+void prepare_progress(u32 *done, u32 *total);
+void prepare_end();  // the game starts: what is left goes on with less of the processor
 void process_command_list(u32 paddr, u32 size_bytes);
 void memory_fill(u32 start_paddr, u32 end_paddr, u32 value, u32 control);
 void display_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims, u32 flags);
@@ -67,6 +74,8 @@ float busy();  // fraction of the last ~2 s the GPU spent on our work (0 without
 // Texture filter of the Metal backend: upscales the game's textures once when they are loaded (0 = off,
 // the default; GPU_TEX_FILTER=<mode> at launch). Callable from any thread; takes effect at the next draw.
 void set_texture_filter(int mode);
+// how much larger the image network draws the textures: 2 (Full HD) or 4 (4K, the default)
+void set_texture_size(int factor);
 // A better picture for a decoded texture of a video, from the frontend (PlanetPort's planetport/filmati), or null: RGBA
 // of kHdVideoW x kHdVideoH, sampled in place of the RGB8 texture of kVideoW x kVideoH. Set before the game starts;
 // called from the GX thread (Vulkan backend).

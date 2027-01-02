@@ -19,5 +19,14 @@ Appunti di lavoro, non fanno parte del gioco. I percorsi `/tmp/ai` e `/tmp/d` so
 Aggiunte fatte direttamente nel motore, senza prova in Python: le texture grigie salvate in un formato a colori (ombre,
 maschere) hanno la tolleranza delle maschere; nei disegni a colori poco contrastati l'errore pesa di più (fino a 5 volte).
 
+## Perché Full HD e 4K si distinguevano poco (30/12/2026)
+
+Stesso fotogramma del livello 1-1, con risoluzione interna 3×, 5× e 9×: la differenza media dall'originale restava 1,3-1,5
+su 255, quindi non dipendeva dalla risoluzione. La rete cancella la grana (erba, ruggine, metallo) e `kBack` la rimetteva
+interpolata dai texel del gioco, cioè sfocata come senza rete. `kCrisp`, l'ultimo passaggio, alza il contrasto fine di 1,5
+volte sempre tra il minimo e il massimo dei 9 texel vicini, quindi senza aloni; maschere, ombre e immagini grigie no,
+perché si sgranano. Nitidezza (differenza media tra pixel vicini) rispetto all'originale nella stessa scena: Full HD da
+-1% a +10%, 4K da +8% a +25%. Con 3 invece di 1,5 si vedono i quadretti dei texel.
+
 Nel motore il punto 2 vale solo per x4plus-anime; la rete leggera ridà sempre un quarto.
 Provata con Kirby nei menu, nella mappa e all'inizio del primo livello (RTX 5070 Ti).

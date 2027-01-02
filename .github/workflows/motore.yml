@@ -56,6 +56,8 @@ jobs:
           git clone -q --depth 1 -b v1.4.309 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/vh"
           cmake -S "$RUNNER_TEMP/vh" -B "$RUNNER_TEMP/vh-b" && sudo cmake --install "$RUNNER_TEMP/vh-b"
           sudo ldconfig
+      - name: Pacchetti di texture
+        run: make -C engine/tools/gpu_test -j4 test-texpack test-texmat
       - name: Istruzioni ARM a confronto con Unicorn
         working-directory: engine
         run: |
@@ -76,12 +78,15 @@ jobs:
         run: python3 planetport/prova_attese.py
       - name: Comandi di movimento
         run: python3 planetport/prova_movimento.py
+      - name: Mod dei giocatori
+        run: python3 planetport/prova_mods.py
       - name: Preparazione guidata, dal dump al gioco
         run: |
           cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           ninja -C engine/build-senza
           python3 planetport/pacchetto.py engine/build-senza/PlanetPort pacchetto/PlanetPort
           python3 planetport/prova_preparazione.py pacchetto/PlanetPort prova3ds.3dsx --immagini prova-preparazione
+          python3 planetport/prova_ultimo_passo.py pacchetto/PlanetPort prova3ds.3dsx
       - name: Gioco a distanza
         run: |
           cmake -S planetport/rete -B build-rete -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -118,6 +123,8 @@ jobs:
         run: python3 planetport/prova_launcher.py --immagini prova-launcher
       - name: Obiettivi
         run: python3 planetport/prova_obiettivi.py --immagini prova-obiettivi
+      - name: Mod dei giocatori
+        run: python3 planetport/prova_mods.py
       - name: Programma senza gioco e pacchetto
         run: |
           cmake -S engine -B engine/build-senza -G Ninja -DSENZA_GIOCO=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
@@ -125,6 +132,8 @@ jobs:
           python3 planetport/pacchetto.py engine/build-senza/PlanetPort.exe pacchetto/PlanetPort --archivi --comprimi
       - name: Preparazione guidata, dal dump al gioco
         run: python3 planetport/prova_preparazione.py pacchetto/PlanetPort prova3ds.3dsx --immagini prova-preparazione
+      - name: Ultimo passo da RecompLauncher
+        run: python3 planetport/prova_ultimo_passo.py pacchetto/PlanetPort prova3ds.3dsx
       - name: Gioco per il telefono, con il compilatore del pacchetto
         run: |
           python3 engine/tools/extract.py prova3ds.3dsx dati --no-unpack

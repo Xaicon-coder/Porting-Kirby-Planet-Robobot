@@ -57,6 +57,18 @@ build/shader_golden: build/shader_golden.o $(COMMON_OBJ) $(GPU_OBJ)
 test: build/gpu_test
 	./build/gpu_test
 
+# texture packs, drawn by the Vulkan backend (needs a Vulkan 1.3 driver: lavapipe will do)
+test-texpack: build/gpu_test
+	./build/gpu_test texpack
+	./build/gpu_test texpack new
+
+# the material maps' shaders, on made-up textures (a Vulkan 1.3 driver, as above)
+build/texmat: build/texmat.o build/gpu_vk_texmat.o
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+test-texmat: build/texmat
+	./build/texmat
+
 # the fragment shaders of the shipped pipeline lists: MSL (its hash must not change unless the generator's MSL is
 # meant to) and GLSL, compiled to SPIR-V
 golden: build/shader_golden
@@ -68,4 +80,4 @@ golden: build/shader_golden
 clean:
 	rm -rf build
 
-.PHONY: all test clean golden
+.PHONY: all test test-texpack test-texmat clean golden

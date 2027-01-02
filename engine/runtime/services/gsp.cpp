@@ -107,6 +107,22 @@ bool gsp_gx_pending() {
     return !gsp.queue.empty();
 }
 
+bool gsp_gx_idle() {
+    std::lock_guard<std::mutex> lk(gsp.qm);
+    return gsp.done == gsp.queued;
+}
+
+bool gsp_next_framebuffer(int screen, FramebufferInfo &f) {
+    Lock lk(kmutex);
+    const u32 base = shm_base();
+    if (!base) return false;
+    const u32 info = base + 0x200 + gsp.rights_thread * 0x80 + screen * 0x40;
+    if (!r8(info + 1)) return false;
+    const u32 fbi = info + 4 + (r8(info) & 1) * 0x1C;
+    f = {r32(fbi + 4), r32(fbi + 8), r32(fbi + 12), r32(fbi + 16), r32(fbi + 4) != 0};
+    return f.valid;
+}
+
 static u32 va2pa(u32 va) { return mem::vaddr_to_paddr(va); }
 
 GxStats gx_stats;

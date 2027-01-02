@@ -650,7 +650,7 @@ bool gpu_draw(const Loader &L, const ShaderProgram *prog, u32 entry, u32 outmask
     const u32 first = (u32)mb.idx.size();
     s32 kept[2];
     assemble_places(n, P.out_base, mb.idx, kept);
-    mb.add_seg(cur_ds, first);
+    mb.add_seg(cur_ds, first, nr ? ((u64)rs[0].start << 32 | n) ^ (u64)nverts << 24 : 0);
     // vertices carried over to a following draw: shade those on the CPU
     for (u32 k = 0; k < 2; k++) {
         if (kept[k] < 0) continue;
