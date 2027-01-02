@@ -1,4 +1,5 @@
 // PICA200 shader unit: program decoder (to a compact pre-resolved form) and interpreter.
+#include <algorithm>
 #include <unordered_map>
 
 #include "gpu/pica.h"

@@ -1,6 +1,10 @@
 // Elenco, schede e scaricamento da GameBanana (vedi mods_gb.h).
 #include <curl/curl.h>
+#ifdef __APPLE__
+#include <CommonCrypto/CommonDigest.h>
+#else
 #include <openssl/evp.h>
+#endif
 
 #include <cstring>
 #include <fstream>
@@ -147,6 +151,18 @@ std::string senza_html(const std::string &h) {
 
 std::string md5_di(const fs::path &p) {
     std::ifstream f(p, std::ios::binary);
+#ifdef __APPLE__  // (the system's own: the Mac program does not link OpenSSL)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CC_MD5_CTX md;
+    if (!f || CC_MD5_Init(&md) != 1) return "";
+    char b[1 << 16];
+    while (f.read(b, sizeof b), f.gcount() > 0) CC_MD5_Update(&md, b, (CC_LONG)f.gcount());
+    unsigned char h[CC_MD5_DIGEST_LENGTH];
+    const unsigned n = sizeof h;
+    if (CC_MD5_Final(h, &md) != 1) return "";
+#pragma clang diagnostic pop
+#else
     std::unique_ptr<EVP_MD_CTX, void (*)(EVP_MD_CTX *)> md(EVP_MD_CTX_new(), EVP_MD_CTX_free);
     if (!f || !md || EVP_DigestInit_ex(md.get(), EVP_md5(), nullptr) != 1) return "";
     char b[1 << 16];
@@ -154,6 +170,7 @@ std::string md5_di(const fs::path &p) {
     unsigned char h[EVP_MAX_MD_SIZE];
     unsigned n = 0;
     if (EVP_DigestFinal_ex(md.get(), h, &n) != 1) return "";
+#endif
     std::string s;
     for (unsigned i = 0; i < n; i++) s += "0123456789abcdef"[h[i] >> 4], s += "0123456789abcdef"[h[i] & 15];
     return s;
