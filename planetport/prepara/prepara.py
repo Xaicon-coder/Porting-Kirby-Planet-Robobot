@@ -295,8 +295,9 @@ def prepara(gioco, mancanti, processi):
         if mancanti and os.path.exists(mancanti):
             os.remove(mancanti)
         return avanza('unione', 1)
+    # (l'impronta dei file intermedi segue i file veri, non versione.txt: uno riparato fa ritradurre)
     with open(os.path.join(gioco, 'code.bin'), 'rb') as f:
-        impronta = hashlib.sha256(questa.encode() + f.read() + repr(sorted(nuove | note)).encode()).hexdigest()
+        impronta = hashlib.sha256(versione().encode() + f.read() + repr(sorted(nuove | note)).encode()).hexdigest()
 
     segno = os.path.join(lavoro, 'tradotto.txt')
     if not os.path.exists(segno) or open(segno).read().strip() != impronta:

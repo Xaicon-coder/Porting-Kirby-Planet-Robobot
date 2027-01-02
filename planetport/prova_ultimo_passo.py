@@ -47,6 +47,15 @@ def gioco(b, prima=None):
         return esito, os.path.exists(immagine), f.read()
 
 
+def leva(file):
+    for i in range(100):  # (su Windows il gioco avviato prima può essere ancora aperto)
+        try:
+            return os.remove(file)
+        except PermissionError:
+            time.sleep(0.2)
+    os.remove(file)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('pacchetto')
@@ -93,7 +102,7 @@ def main():
     esito, partito, testo = gioco(b)
     controlla(esito == 0 and partito and not os.path.exists(mancanti), 'con del codice mancante lo aggiunge e parte')
 
-    os.remove(libreria)
+    leva(libreria)
     esito, partito, testo = gioco(b)
     controlla(esito == 0 and partito and os.path.exists(libreria), 'senza la libreria la rifà e parte')
 
