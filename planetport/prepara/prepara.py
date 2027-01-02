@@ -85,6 +85,16 @@ def versione():
     return h.hexdigest()[:32]
 
 
+def versione_pacchetto():
+    """Quella che finisce in gioco.txt: nel pacchetto è versione.txt, la stessa che il programma confronta. Calcolata dai
+    file presenti sarebbe un'altra se un aggiornamento ne ha lasciato uno vecchio, e il gioco si rifarebbe per sempre."""
+    try:
+        with open(os.path.join(QUI, 'versione.txt')) as f:
+            return f.read().strip() or versione()
+    except OSError:
+        return versione()
+
+
 def compilatore():
     nel_pacchetto = os.path.join(QUI, 'clang', 'bin', 'clang' + ('.exe' if WINDOWS else ''))
     trovato = nel_pacchetto if os.path.exists(nel_pacchetto) else shutil.which('clang')
@@ -268,7 +278,7 @@ def prepara(gioco, mancanti, processi):
         if not os.path.exists(os.path.join(gioco, nome)):
             raise Errore('dati', nome)
     clang = compilatore()
-    questa = versione()
+    questa = versione_pacchetto()
     lavoro = os.path.join(gioco, 'lavoro')
     # il codice che una partita ha trovato mancante si aggiunge a quello delle volte precedenti
     funzioni = os.path.join(gioco, 'funzioni.txt')
@@ -285,8 +295,9 @@ def prepara(gioco, mancanti, processi):
         if mancanti and os.path.exists(mancanti):
             os.remove(mancanti)
         return avanza('unione', 1)
+    # (l'impronta dei file intermedi segue i file veri, non versione.txt: uno riparato fa ritradurre)
     with open(os.path.join(gioco, 'code.bin'), 'rb') as f:
-        impronta = hashlib.sha256(questa.encode() + f.read() + repr(sorted(nuove | note)).encode()).hexdigest()
+        impronta = hashlib.sha256(versione().encode() + f.read() + repr(sorted(nuove | note)).encode()).hexdigest()
 
     segno = os.path.join(lavoro, 'tradotto.txt')
     if not os.path.exists(segno) or open(segno).read().strip() != impronta:
