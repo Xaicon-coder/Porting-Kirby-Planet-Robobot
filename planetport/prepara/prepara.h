@@ -10,7 +10,7 @@ enum class Serve { Niente, Dump, Codice };  // Codice: i file ci sono, la librer
 // `mancanti`: l'elenco del codice che una partita non ha trovato (engine/runtime/core.cpp), che va aggiunto
 Serve serve(const std::string &cartella, const std::string &mancanti);
 
-enum class Fase { Fermo, Lettura, Traduzione, Compilazione, Unione, Fatto, Errore };
+enum class Fase { Fermo, Attesa, Lettura, Traduzione, Compilazione, Unione, Fatto, Errore };
 struct Vista {
     Fase fase = Fase::Fermo;
     float avanzamento = 0;  // di tutta la preparazione, 0-1
@@ -18,7 +18,8 @@ struct Vista {
     bool file_sbagliato = false;  // l'errore è nel file scelto: se ne può scegliere un altro
 };
 
-// Una alla volta. `dump` vuoto: solo il codice, dai file già letti. Quelli di prima restano finché i nuovi non ci sono.
+// Una alla volta, anche tra due programmi (la finestra e --prepare): chi arriva secondo aspetta, in Fase::Attesa, e se
+// l'altro ha finito non rifà niente. `dump` vuoto: solo il codice, dai file già letti. Quelli di prima restano finché i nuovi non ci sono.
 void avvia(const std::string &dump, const std::string &cartella, const std::string &mancanti);
 bool in_corso();
 Vista aggiorna();  // da chiamare a ogni fotogramma

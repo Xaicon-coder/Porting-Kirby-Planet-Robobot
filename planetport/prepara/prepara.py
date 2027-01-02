@@ -85,6 +85,16 @@ def versione():
     return h.hexdigest()[:32]
 
 
+def versione_pacchetto():
+    """Quella che finisce in gioco.txt: nel pacchetto è versione.txt, la stessa che il programma confronta. Calcolata dai
+    file presenti sarebbe un'altra se un aggiornamento ne ha lasciato uno vecchio, e il gioco si rifarebbe per sempre."""
+    try:
+        with open(os.path.join(QUI, 'versione.txt')) as f:
+            return f.read().strip() or versione()
+    except OSError:
+        return versione()
+
+
 def compilatore():
     nel_pacchetto = os.path.join(QUI, 'clang', 'bin', 'clang' + ('.exe' if WINDOWS else ''))
     trovato = nel_pacchetto if os.path.exists(nel_pacchetto) else shutil.which('clang')
@@ -268,7 +278,7 @@ def prepara(gioco, mancanti, processi):
         if not os.path.exists(os.path.join(gioco, nome)):
             raise Errore('dati', nome)
     clang = compilatore()
-    questa = versione()
+    questa = versione_pacchetto()
     lavoro = os.path.join(gioco, 'lavoro')
     # il codice che una partita ha trovato mancante si aggiunge a quello delle volte precedenti
     funzioni = os.path.join(gioco, 'funzioni.txt')

@@ -1694,6 +1694,12 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
             // i file letti restano buoni anche se la parte dopo si è fermata
             serve_dump = preparazione::serve(cartella, mancanti) == preparazione::Serve::Dump;
             avviso = v.errore;
+            if (!v.file_sbagliato && avviso.find(preparazione::registro()) == std::string::npos)
+                avviso += std::string(T(" Registro: ", " Log: ")) + preparazione::registro();
+            fprintf(stderr, "%s\n", avviso.c_str());
+            // (una prova senza schermo e senza passi non ha nessuno che chiuda la finestra)
+            const char *video = getenv("SDL_VIDEO_DRIVER");
+            if (video && (!strcmp(video, "dummy") || !strcmp(video, "offscreen")) && !getenv("PLANETPORT_PROVA_LAUNCHER")) esci = true;
         }
         fatto = v.fase == Fase::Fatto;
         const bool lavora = preparazione::in_corso();
@@ -1716,7 +1722,8 @@ bool prepara(const std::string &cartella, const std::string &mancanti) {
         y = std::max(y + 30, 320.0f);
         zone.clear();
         if (lavora) {
-            lettere(v.fase == Fase::Lettura      ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
+            lettere(v.fase == Fase::Attesa       ? T("Aspetto l'altra preparazione", "Waiting for the other setup")
+                    : v.fase == Fase::Lettura    ? T("1 di 3: leggo il gioco", "1 of 3: reading the game")
                     : v.fase == Fase::Traduzione ? T("2 di 3: traduco il gioco per il PC", "2 of 3: translating the game for the PC")
                                                  : T("3 di 3: costruisco il programma", "3 of 3: building the program"),
                     60 * k, Y(y), 21, kNota);
