@@ -497,7 +497,11 @@ VkShaderModule make_module(const std::vector<u32> &spv) {
     ci.codeSize = spv.size() * 4;
     ci.pCode = spv.data();
     VkShaderModule m;
-    VK_CHECK(vkCreateShaderModule(dev, &ci, nullptr, &m));
+    // (no memory for it: its draws are skipped, the game goes on)
+    if (const VkResult r = vkCreateShaderModule(dev, &ci, nullptr, &m); r != VK_SUCCESS) {
+        LOG("gpu vulkan: vkCreateShaderModule failed (%d)\n", (int)r);
+        return VK_NULL_HANDLE;
+    }
     return m;
 }
 
@@ -1842,6 +1846,10 @@ std::unordered_map<std::string, std::unique_ptr<Pipe>> &pipe_cache = *new std::u
 ShaderList pipe_list;  // known pipelines (hwshared.h)
 std::deque<std::string> &pipe_queue = *new std::deque<std::string>;
 int pipe_workers = 0;
+// (pipe_mtx) once the game runs, two threads at most go on with the known pipelines; after repeated failures (no memory
+// for them), none: each is then built when first drawn
+bool prep_in_game = false, prep_stopped = false;
+int prep_busy = 0, prep_failed = 0;
 struct {
     u32 built = 0, shared = 0, fresh = 0, waited = 0, skipped = 0;
     double ms = 0, max_ms = 0, wait_ms = 0;
@@ -1930,7 +1938,11 @@ void pipe_worker() {
     name_thread("vk-pipelines");
     std::unique_lock<std::mutex> lk(pipe_mtx);
     for (;;) {
-        pipe_cv.wait(lk, [] { return !pipe_queue.empty(); });
+        pipe_cv.wait(lk, [] {
+            if (pipe_queue.empty()) return false;
+            const Pipe &f = *pipe_cache[pipe_queue.front()];
+            return !(f.known && (prep_stopped || (prep_in_game && prep_busy >= 2)));
+        });
         const std::string key = std::move(pipe_queue.front());
         pipe_queue.pop_front();
         Pipe &p = *pipe_cache[key];
@@ -1941,10 +1953,22 @@ void pipe_worker() {
         const std::string id = pipeline_id(ds);
         lk.lock();
         if (!link_pipe(p, id)) {
+            const bool known = p.known;
+            prep_busy += known;
             lk.unlock();
-            VkPipeline ps = build_pipeline(ds);
+            VkPipeline ps = VK_NULL_HANDLE;
+            try {
+                ps = build_pipeline(ds);
+            } catch (const std::exception &e) {
+                LOG("gpu vulkan: a pipeline could not be built (%s)\n", e.what());
+            }
             lk.lock();
             finish_pipe(p, ps);
+            prep_busy -= known;
+            if (!ps && known && ++prep_failed == 8) {
+                prep_stopped = true;
+                LOG("gpu vulkan: known pipelines keep failing: the rest are left for when they are drawn\n");
+            }
         }
         static bool reported = false;
         if (!reported && pipe_queue.empty() && pstats.built + pstats.shared == pipe_cache.size() && (reported = true)) {
@@ -1960,6 +1984,7 @@ void pipe_worker() {
 void start_workers() {  // (pipe_mtx held)
     if (pipe_workers) return;
     pipe_workers = (int)std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u);
+    if (const char *n = getenv("GPU_PIPE_THREADS")) pipe_workers = std::clamp(atoi(n), 1, 16);  // (for measurements)
     for (int i = 0; i < pipe_workers; i++) std::thread(pipe_worker).detach();
 }
 void record_key(const std::string &key) {  // (pipe_mtx held)
@@ -4258,6 +4283,7 @@ const HwBackend *vulkan_backend() {
         .set_interpolation = vk_set_interpolation,
         .show_halfway = vk_show_halfway,
         .prepare_progress = vk_prepare_progress,
+        .prepare_end = vk_prepare_end,
     };
     return &b;
 }

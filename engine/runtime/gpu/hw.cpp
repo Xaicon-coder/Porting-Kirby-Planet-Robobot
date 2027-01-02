@@ -59,6 +59,9 @@ void prepare_progress(u32 *done, u32 *total) {
     *done = *total = 0;
     if (g_hw && g_hw->prepare_progress) g_hw->prepare_progress(done, total);
 }
+void prepare_end() {
+    if (g_hw && g_hw->prepare_end) g_hw->prepare_end();
+}
 bool present_device(PresentDevice *pd) { return g_hw && g_hw->present_device && g_hw->present_device(pd); }
 u64 present_image_create(int w, int h) { return g_hw && g_hw->present_image_create ? g_hw->present_image_create(w, h) : 0; }
 void present_image_destroy(u64 image) {

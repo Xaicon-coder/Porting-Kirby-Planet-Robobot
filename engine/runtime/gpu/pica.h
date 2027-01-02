@@ -559,6 +559,7 @@ struct HwBackend {
     void (*set_interpolation)(bool on);
     void (*show_halfway)(Halfway h);
     void (*prepare_progress)(u32 *done, u32 *total);  // (null: not told)
+    void (*prepare_end)();
 };
 // set_present_extensions' list (for the backend's init)
 const std::vector<std::string> &present_extensions();

@@ -58,6 +58,9 @@ void run(SDL_Window *window, SDL_Renderer *r, void (*quit)()) {
     gpu::prepare_progress(&done, &total);
     if (done >= total) return;
     const u64 start = SDL_GetTicks();
+    // never longer than this: a slow PC gets to its game, the rest goes on under it
+    const char *max = getenv("PLANETPORT_PREPARE_MAX");  // (seconds, for tests)
+    const u64 limit = (max ? (u64)atoi(max) : 60) * 1000;
     const u32 first = done;
     u64 moved = start;
     u32 last = done;
@@ -82,7 +85,7 @@ void run(SDL_Window *window, SDL_Renderer *r, void (*quit)()) {
         const u64 now = SDL_GetTicks();
         gpu::prepare_progress(&done, &total);
         if (done != last) last = done, moved = now;
-        if (now - moved > 15000) break;  // (stuck: the game must start anyway)
+        if (now - moved > 15000 || now - start >= limit) break;  // (stuck or slow: the game starts anyway)
         if (!shown && (test || now - start >= 400)) {
             // about a second of work or less at the rate so far: no screen
             if (!test && done > first && (double)(total - done) * (now - start) / (done - first) <= 1000) break;
@@ -101,6 +104,7 @@ void run(SDL_Window *window, SDL_Renderer *r, void (*quit)()) {
     }
     if (shown) SDL_SetRenderLogicalPresentation(r, lw, lh, mode);
     for (SDL_Event &e : later) SDL_PushEvent(&e);
+    gpu::prepare_end();
     LOG("prepare: %u of %u shaders ready after %.1f s%s\n", done, total, (SDL_GetTicks() - start) / 1000.0,
         skipped ? " (skipped)" : shown ? "" : " (no screen)");
 }
