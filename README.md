@@ -21,6 +21,7 @@
 
 <p align="center">
   <a href="https://github.com/Xaicon-coder/Porting-Kirby-Planet-Robobot/releases/latest"><b>⬇ Download the beta</b></a> ·
+  <a href="ROADMAP.md"><b>Roadmap: what is in, what comes next</b></a> ·
   <a href="https://recomplauncher.com/game/porting-kirby-planet-robobot">Get it on RecompLauncher</a>
 </p>
 
